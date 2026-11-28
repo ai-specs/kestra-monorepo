@@ -519,7 +519,7 @@ async function makeAdapter(raw,tools,options) {
       assert(await raw.evaluate(scheme => matchMedia('(prefers-color-scheme: ' + scheme + ')').matches,scheme),'requested system color scheme did not take effect')
     }),
     screenshot:() => action('screenshot',() => screenshot()),
-    diagnostics:() => action('diagnostics',async () => {await drain(); return {...collector.snapshot(),artifacts:copy(artifacts)}}),
+    diagnostics:() => action('diagnostics',async () => {await drain(); const unsafe=collector.unsafeSnapshot(); return {...collector.snapshot(),integrity:unsafe.integrity,artifacts:copy(artifacts)}}),
     responseMetadata:({requestId,documentId,url})=>action('responseMetadata',async()=>{
       await drain()
       const response=collector.snapshot().events.findLast(event=>['http-response','http-error'].includes(event.kind)&&event.requestId===requestId&&event.documentId===documentId&&event.url===url)
