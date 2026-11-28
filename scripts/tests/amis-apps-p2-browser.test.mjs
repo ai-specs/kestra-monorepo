@@ -11,7 +11,7 @@ const sessions=['alpha','beta'].map(api=>({key:'amis.execution.v2:company.amis.a
 test('synthetic per API recovery keeps original IDs',()=>assert.deepEqual(verifyP2Recovery(sessions,options),sessions))
 for(const [name,mutate]of Object.entries({crossApi:s=>s[0].value.apiUrl=s[1].value.apiUrl,body:s=>s[0].value.inputs={},unconfirmed:s=>s[0].value.phase='submitting',missingApi:s=>s.pop(),duplicateApi:s=>s[1]=s[0]}))test('recovery rejects '+name,()=>{const s=structuredClone(sessions);mutate(s);assert.throws(()=>verifyP2Recovery(s,options))})
 test('unknown browser case cannot silently run default scenario',async()=>{await assert.rejects(runAmisP2BrowserCase({}, {id:'A-invented',base:'http://synthetic.invalid',account:{},scenario:{},control:async()=>{}}))})
-import {p2Document,p2Locale} from '../amis-apps-p2-browser.mjs'
+import {p2Document,p2Locale,p2FormControl,p2Ready} from '../amis-apps-p2-browser.mjs'
 import {p1ControlSelector} from '../amis-apps-p1-browser.mjs'
 function syntheticNavigation({failClick=false}={}){
  const base='http://synthetic.invalid',prefix='/company.amis.a/multi-app';let current=base+'/oidc/login',time=1,login=true
@@ -23,3 +23,27 @@ function syntheticNavigation({failClick=false}={}){
 }
 test('shared synthetic navigation uses actual adapter click/reload sequence and marks test transport',async()=>{const x=syntheticNavigation();const report=await runAmisP2BrowserCase(x.adapter,x.options);assert.equal(report.synthetic,true);assert.equal(report.scope,'test-transport');assert.equal(report.completed,true);assert.deepEqual(x.actions.filter(a=>a[0]==='click').map(a=>a[1]),['button[type="submit"]','Open detail','Open home']);assert.equal(x.actions.filter(a=>a[0]==='reload').length,1);assert.equal(report.trace.length,0);assert(x.records.length>=7)})
 test('failed native interaction retains partial checks and redacts private credential',async()=>{const x=syntheticNavigation({failClick:true});await assert.rejects(runAmisP2BrowserCase(x.adapter,x.options));const partial=x.records.at(-1);assert.equal(partial.completed,false);assert.equal(partial.failure.phase,'native-detail-navigation');assert.equal(partial.checks.at(-1).status,'failed');assert(!JSON.stringify(partial).includes('private-secret'));assert(x.actions.some(a=>a[0]==='capture-failure'))})
+
+test('P2 controls bind inputs inside rendered AMIS panel without native form element',()=>{
+ const element=({text='',name,button=false})=>({name,textContent:text,dataset:{},getClientRects:()=>[{}],setAttribute(key,value){this.dataset[key]=value}})
+ const input=element({name:'marker'}),button=element({text:'Submit alpha',button:true})
+ const scope={querySelectorAll:selector=>selector==='button'?[button]:selector==='input'?[input]:[],innerText:'Alpha operation'}
+ button.closest=selector=>selector==='.cxd-Panel,.dark-Panel'?scope:null
+ const priorDocument=globalThis.document,priorComputedStyle=globalThis.getComputedStyle
+ globalThis.document={querySelectorAll:selector=>selector==='button'?[button]:[]}
+ globalThis.getComputedStyle=()=>({visibility:'visible'})
+ try{assert.equal(p2FormControl({apiId:'alpha',name:'marker'}),'[data-p2-control="p2-alpha-marker"]')}
+ finally{globalThis.document=priorDocument;globalThis.getComputedStyle=priorComputedStyle}
+})
+
+test('pending readiness requires a confirmed execution identity in recovery storage',()=>{
+ const area={dataset:{apiId:'alpha'},innerText:'Cancel request',querySelectorAll:()=>[]},key='amis.execution.v2:company.amis.a/multi-app/home/alpha'
+ const priorDocument=globalThis.document,priorSessionStorage=globalThis.sessionStorage,priorLocation=globalThis.location,priorComputedStyle=globalThis.getComputedStyle
+ const storage=value=>{const item={[key]:JSON.stringify(value)};Object.defineProperty(item,'getItem',{enumerable:false,value:lookup=>lookup===key?item[key]:null});return item}
+ globalThis.document={querySelector:()=>null,querySelectorAll:()=>[area],body:{innerText:''},getElementById:()=>null}
+ globalThis.sessionStorage=storage({phase:'submitting',apiUrl:'/alpha'})
+ globalThis.location={pathname:'/company.amis.a/multi-app/pages/home'}
+ globalThis.getComputedStyle=()=>({visibility:'visible'})
+ try{assert.equal(p2Ready({apiId:'alpha',pending:true}),false);globalThis.sessionStorage=storage({phase:'pending',apiUrl:'/alpha',executionId:'1',executionUrl:'/alpha/executions/1'});assert.equal(p2Ready({apiId:'alpha',pending:true}),true)}
+ finally{globalThis.document=priorDocument;globalThis.sessionStorage=priorSessionStorage;globalThis.location=priorLocation;globalThis.getComputedStyle=priorComputedStyle}
+})

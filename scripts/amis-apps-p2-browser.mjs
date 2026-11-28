@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {amisP2Cases} from './amis-apps-p2-cases.mjs'
 import {p1ControlSelector,p1NetworkTrace} from './amis-apps-p1-browser.mjs'
+import {setTimeout as wait} from 'node:timers/promises'
 
 // Serialized unchanged by both browser adapters. Never return cookies or CSRF values.
 export function p2Document() {
  const config=document.getElementById('amis-bootstrap')
  const visible=n=>Boolean(n?.getClientRects().length)&&getComputedStyle(n).visibility!=='hidden'
- return {path:location.pathname,url:location.href,timeOrigin:performance.timeOrigin,bootstrap:config?JSON.parse(config.textContent):null,text:document.body?.innerText??'',login:visible(document.querySelector('input[name="password"]')),sessions:Object.keys(sessionStorage).filter(k=>k.startsWith('amis.execution.v2:')).map(key=>({key,value:JSON.parse(sessionStorage.getItem(key))})),formResults:[...document.querySelectorAll('form')].map(form=>{const submit=[...form.querySelectorAll('button')].find(n=>/^Submit (alpha|beta)$/.test(n.textContent.trim()));const apiId=submit?.textContent.trim().split(' ')[1];return {apiId,text:form.innerText,templates:[...form.querySelectorAll('.cxd-TplField,.dark-TplField')].filter(visible).map(n=>n.textContent.trim())}}).filter(r=>r.apiId),apis:[...document.querySelectorAll('[data-api-id]')].map(n=>({apiId:n.dataset.apiId,text:n.innerText,result:n.querySelector('pre')?.textContent??null,active:[...n.querySelectorAll('button')].some(b=>visible(b)&&b.textContent.trim()==='Cancel request')}))}
+ return {path:location.pathname,url:location.href,timeOrigin:performance.timeOrigin,bootstrap:config?JSON.parse(config.textContent):null,text:document.body?.innerText??'',login:visible(document.querySelector('input[name="password"]')),sessions:Object.keys(sessionStorage).filter(k=>k.startsWith('amis.execution.v2:')).map(key=>({key,value:JSON.parse(sessionStorage.getItem(key))})),formResults:[...document.querySelectorAll('.cxd-Panel,.dark-Panel')].map(scope=>{const submit=[...scope.querySelectorAll('button')].find(n=>/^Submit (alpha|beta)$/.test(n.textContent.trim()));const apiId=submit?.textContent.trim().split(' ')[1];if(!apiId)return null;return {apiId,text:scope.innerText,templates:[...scope.querySelectorAll('.cxd-TplField,.dark-TplField')].filter(visible).map(n=>n.textContent.trim())}}).filter(Boolean),apis:[...document.querySelectorAll('[data-api-id]')].map(n=>({apiId:n.dataset.apiId,text:n.innerText,result:n.querySelector('pre')?.textContent??null,active:[...n.querySelectorAll('button')].some(b=>visible(b)&&b.textContent.trim()==='Cancel request')}))}
 }
 export function p2Ready({path,login,authenticated,apiId,text,pending,results}) {
  const visible=n=>Boolean(n?.getClientRects().length)&&getComputedStyle(n).visibility!=='hidden'
@@ -15,8 +16,8 @@ export function p2Ready({path,login,authenticated,apiId,text,pending,results}) {
  if(authenticated&&!document.getElementById('amis-bootstrap')&&!visible(document.querySelector('button[data-testid="return-to-login"]'))&&!document.body?.innerText.includes('Access denied'))return false
  if(path&&location.pathname!==path)return false
  if(text&&!document.body?.innerText.includes(text))return false
- if(apiId){const area=[...document.querySelectorAll('[data-api-id]')].find(n=>n.dataset.apiId===apiId);if(!area)return false;if(pending&&!area.innerText.includes('Cancel request'))return false}
- if(results)for(const api of results){const area=[...document.querySelectorAll('[data-api-id]')].find(n=>n.dataset.apiId===api);const submit=[...document.querySelectorAll('form button')].find(n=>n.textContent.trim()==='Submit '+api);const expected=(api==='alpha'?'Alpha':'Beta')+' result: P2-'+api.toUpperCase()+' / 3 / true';const initial=[...(submit?.closest('form')?.querySelectorAll('.cxd-TplField,.dark-TplField')??[])].some(n=>visible(n)&&n.textContent.trim()===expected);if(!area?.querySelector('pre')&&!initial)return false}
+ if(apiId){const area=[...document.querySelectorAll('[data-api-id]')].find(n=>n.dataset.apiId===apiId);if(!area)return false;if(pending){const key=Object.keys(sessionStorage).find(key=>key.startsWith('amis.execution.v2:')&&key.endsWith('/'+apiId));let value;try{value=key?JSON.parse(sessionStorage.getItem(key)):null}catch{}if(value?.phase!=='pending'||!value.executionId||!value.executionUrl)return false}}
+ if(results)for(const api of results){const area=[...document.querySelectorAll('[data-api-id]')].find(n=>n.dataset.apiId===api);const submit=[...document.querySelectorAll('button')].find(n=>visible(n)&&n.textContent.trim()==='Submit '+api);const scope=submit?.closest('.cxd-Panel,.dark-Panel');const expected=(api==='alpha'?'Alpha':'Beta')+' result: P2-'+api.toUpperCase()+' / 3 / true';const initial=[...(scope?.querySelectorAll('.cxd-TplField,.dark-TplField')??[])].some(n=>visible(n)&&n.textContent.trim()===expected);if(!area?.querySelector('pre')&&!initial)return false}
  return true
 }
 export function p2Locale(){
@@ -27,14 +28,15 @@ export function p2Locale(){
 export function p2FormControl({apiId,name}) {
  const visible=n=>Boolean(n?.getClientRects().length)&&getComputedStyle(n).visibility!=='hidden'
  const button=[...document.querySelectorAll('button')].find(n=>visible(n)&&n.textContent.trim()==='Submit '+apiId)
- const form=button?.closest('form');if(!form)throw Error('Actual AMIS form absent: '+apiId)
- const inputs=[...form.querySelectorAll('input')].filter(n=>n.name===name&&visible(n));if(inputs.length!==1)throw Error('Ambiguous AMIS input: '+name)
+ const scope=button?.closest('.cxd-Panel,.dark-Panel');if(!button||!scope)throw Error('Actual AMIS form absent: '+apiId)
+ const inputs=[...scope.querySelectorAll('input')].filter(n=>n.name===name&&visible(n));if(inputs.length!==1)throw Error('Ambiguous AMIS input: '+name)
  const key='p2-'+apiId+'-'+name;inputs[0].setAttribute('data-p2-control',key);return '[data-p2-control="'+key+'"]'
 }
 export function p2ActionControl({apiId}) {
  const visible=n=>Boolean(n?.getClientRects().length)&&getComputedStyle(n).visibility!=='hidden'
  const button=[...document.querySelectorAll('button')].find(n=>visible(n)&&n.textContent.trim()==='Submit '+apiId)
- const form=button?.closest('form');const labels=[...(form?.querySelectorAll('label')??[])].filter(n=>n.textContent.trim()==='Action')
+ const scope=button?.closest('.cxd-Panel,.dark-Panel');if(!button||!scope)throw Error('Actual AMIS form absent: '+apiId)
+ const labels=[...scope.querySelectorAll('label')].filter(n=>n.textContent.trim()==='Action')
  if(labels.length!==1)throw Error('Actual API Action label absent')
  const select=labels[0].closest('.cxd-Form-item,.dark-Form-item')?.querySelector('.cxd-Select,.dark-Select')
  if(!select||!visible(select))throw Error('Actual AMIS select absent')
@@ -78,7 +80,7 @@ export async function runAmisP2BrowserCase(adapter,options) {
  const clean=value=>JSON.parse(JSON.stringify(value,(_k,v)=>typeof v==='string'?secrets.reduce((s,k)=>s.replaceAll(k,'[redacted]'),v).replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,'[redacted-jwt]'):v))
  let previous=0
  async function retain(){const d=await adapter.diagnostics();assert(d.events.length>=previous,'Immutable collector lost history');previous=d.events.length;report.trace=p1NetworkTrace(d.events,scenario.apis.map(a=>base+api(a.apiId)));report.executionIds=[...new Set(report.trace.flatMap(r=>r.url.match(/\/executions\/([^/?#]+)$/)?.slice(1)??[]))];report.collector=await adapter.diagnosticEvidenceReference();report.artifacts=adapter.artifactReferences();await record(clean(report))}
- async function step(key,action){const row={id:key,status:'running',source:await adapter.evaluate(p2Document)};report.checks.push(row);try{row.observation=await action();row.status='passed';await retain();return row.observation}catch(error){row.status='failed';row.error=String(error.message);report.failure={phase:key,message:row.error};try{await adapter.captureFailure(error,'p2-'+key);await retain()}catch(e){report.retentionError=String(e.message)}error.report=clean(report);throw error}}
+ async function step(key,action){const row={id:key,status:'running',source:await adapter.evaluate(p2Document)};report.checks.push(row);try{row.observation=await action();row.status='passed';await retain();return row.observation}catch(error){row.status='failed';row.error=String(error.message);report.failure={phase:key,message:row.error};try{report.failure.observation=await Promise.race([adapter.evaluate(p2Document),wait(2000).then(()=>{throw Error('Failure DOM observation timed out')})])}catch(e){report.failure.observationError=String(e.message)}try{await adapter.captureFailure(error,'p2-'+key);await retain()}catch(e){report.retentionError=String(e.message)}error.report=clean(report);throw error}}
  const click=async text=>adapter.click(await adapter.evaluate(p1ControlSelector,{kind:'button',text}))
  const http=async(path,status,extra={})=>{const value=await adapter.evaluate(p2Http,{path,...extra});report.requests.push(value);assert.equal(value.status,status,'Unexpected HTTP '+path);return value}
  const rpc=async(action,args={})=>{const value=await control(action,args);report.controls.push({action,...value});return value}
@@ -131,7 +133,11 @@ export async function runAmisP2BrowserCase(adapter,options) {
   if(/parallel|cancel|restart/.test(name)){
    const sessions=await step('confirmed-original-executions',()=>pending(apis));report.confirmed=sessions
    if(name.startsWith('cancel'))await step('cancel-alpha-only',async()=>{await adapter.click(await adapter.evaluate(p2ApiButton,{apiId:'alpha',text:'Cancel request'}));const state=await snapshot();assert(state.apis.find(x=>x.apiId==='beta').active,'Cancelling alpha stopped beta');return state})
-   if(name.startsWith('restart'))await step('owned-jvm-restart',()=>rpc('restart'))
+   if(name.startsWith('restart')){
+   await step('cancel-waiting-before-restart',async()=>{for(const a of apis)await adapter.click(await adapter.evaluate(p2ApiButton,{apiId:a,text:'Cancel request'}));const state=await snapshot();assert(apis.every(a=>!state.apis.find(x=>x.apiId===a)?.active),'Cancel did not stop browser waiting');return state})
+   await step('server-executions-completed',()=>rpc('wait-executions'))
+  await step('owned-jvm-restart',()=>rpc('restart'))
+  }
    await step('reload-without-post',async()=>{const before=report.trace.filter(r=>r.method==='POST').length;await adapter.reload();await loaded();const state=await snapshot();const recovered=verifyP2Recovery(state.sessions,{...scenario,pageId:'home',apiIds:apis});assert.deepEqual(recovered,sessions);await retain();assert.equal(report.trace.filter(r=>r.method==='POST').length,before);return state})
    await step('resume-only-get',()=>resume(apis))
   }else if(name==='flow-revision-change-rejects-stale-page-and-poll'){

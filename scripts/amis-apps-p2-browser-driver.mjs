@@ -22,7 +22,7 @@ export function classifyP2Diagnostics(diagnostics,{base,requests,browser}) {
   const url=new URL(request.url)
   if(url.origin!==base||!/^\/company\.amis\.[ab]\/[^/]+\/apis\//.test(url.pathname))continue
   assert(request.requestId&&request.documentId,'API request source identity absent')
-  assert(events.some((event,index)=>index>events.indexOf(request)&&['http-response','request-failed'].includes(event.kind)&&same(event,request)&&event.method===request.method),'API response closure missing')
+  assert(events.some((event,index)=>index>events.indexOf(request)&&['http-response','http-error','request-failed'].includes(event.kind)&&same(event,request)&&event.method===request.method),'API response closure missing')
  }
  const original=event=>events.find(e=>e.kind==='request'&&same(e,event)&&e.method===event.method)
  const add=(event,kind,proof={})=>{assert(typeof event.id==='string'&&event.id);return classifications.push({id:event.id,kind,requestId:event.requestId,documentId:event.documentId,...proof})}
@@ -34,6 +34,18 @@ export function classifyP2Diagnostics(diagnostics,{base,requests,browser}) {
    const bound=prefix&&['alpha','beta'].some(api=>event.url.startsWith(base+prefix+'/apis/'+api+'/executions/')&&browser.executionIds.includes(event.url.split('/').at(-1)))
    if(original(event)&&bound&&event.method==='GET'&&event.status===409&&['missing-and-invalid-output-fail-closed','flow-revision-change-rejects-stale-page-and-poll'].includes(name)){add(event,'expected-current-declaration-result-refusal',{status:409});continue}
    if(original(event)&&browser?.id==='B-refusal-and-revocation-have-no-delayed-effects'&&event.method==='GET'&&event.status===403&&event.url===base+prefix+'/pages/home'&&browser.identities.some(i=>['amis-entry-only','amis-zero-grant'].includes(i.subject))){add(event,'ordinary-account-page-refusal',{status:403});continue}
+  }
+  if(name==='restart-reloads-declarations-and-confirmed-executions'&&event.kind==='request-failed'&&original(event)&&event.method==='GET'&&event.resourceType==='Fetch'&&event.message==='net::ERR_EMPTY_RESPONSE'&&prefix){
+   const request=original(event),index=events.indexOf(event),sourcePath=new URL(request.documentUrl??base).pathname
+   const exact=['alpha','beta'].some(api=>event.url===base+prefix+'/apis/'+api+'/executions/'+event.url.split('/').at(-1)&&browser.executionIds.includes(event.url.split('/').at(-1)))
+   const next=events.find((e,i)=>i>index&&e.kind==='document-navigation'&&e.documentId!==event.documentId&&e.frameId===request.frameId&&e.url===request.documentUrl)
+   const recovered=next&&events.find((e,i)=>i>events.indexOf(next)&&e.kind==='http-response'&&e.url===event.url&&e.method==='GET'&&e.status===200&&e.documentId===next.documentId)
+   const console=events.find(e=>e.kind==='console-error'&&same(e,event))
+   if(exact&&sourcePath===prefix+'/pages/home'&&next&&recovered){
+    add(event,'restart-in-flight-poll-empty-response-recovered-on-new-document',{requestEventId:request.id,navigationEventId:next.id,recoveryResponseEventId:recovered.id})
+    if(console)add(console,'restart-network-console-bound-to-empty-response-recovery',{requestEventId:request.id,navigationEventId:next.id,recoveryResponseEventId:recovered.id})
+    continue
+   }
   }
   if(event.kind==='request-failed'&&original(event)&&event.method==='GET'&&event.resourceType==='Fetch'&&event.cancelled===true&&event.message==='net::ERR_ABORTED'&&prefix){
    const request=original(event),index=events.indexOf(event),sourcePath=new URL(request.documentUrl??base).pathname
@@ -60,7 +72,7 @@ export function classifyP2Diagnostics(diagnostics,{base,requests,browser}) {
 export function bindP2Requests(requests,events,base) {
  const used=new Set()
  return requests.map(value=>{
-  const pairs=events.filter(e=>e.kind==='http-response'&&e.method===value.method&&e.url===base+value.path&&e.status===value.status&&!used.has(e.requestId+'@'+e.documentId))
+  const pairs=events.filter(e=>['http-response','http-error'].includes(e.kind)&&e.method===value.method&&e.url===base+value.path&&e.status===value.status&&!used.has(e.requestId+'@'+e.documentId))
   assert(pairs.length,'HTTP observation has no matching immutable collector response')
   const response=pairs[0],key=response.requestId+'@'+response.documentId;used.add(key)
   assert(response.requestId&&response.documentId)
@@ -100,7 +112,7 @@ export async function runAmisP2BrowserDriver(options,control) {
  await verifyAmisBrowserRuntime(options,async(command,args)=>{try{return{code:0,stdout:execFileSync(command,args,{encoding:'utf8',timeout:30000,maxBuffer:8_000_000})}}catch{return{code:1,stdout:''}}})
  if(options.driver==='playwright'){
   assert(isAbsolute(options.playwrightModule));const {chromium}=await import(pathToFileURL(options.playwrightModule).href)
-  const browser=await chromium.launch({headless:true});let context
+  const browser=await chromium.launch({headless:true,args:['--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding','--disable-features=CalculateNativeWinOcclusion']});let context
   try{context=await browser.newContext({locale:'en-US'});return await runAmisP2OnPage(await context.newPage(),options,'playwright',control)}finally{await context?.close();await browser.close()}
  }
  // Ego's process is separate. A loopback broker keeps credentials in private memory

@@ -27,6 +27,10 @@ export function amisP2Expected(id,{caller,marker}={}) {
  return {namespace:'company.amis.a',flowId:'multi-app',pageIds:['home','detail'],caller,marker,apis:{alpha:{triggerId:'invokeAlpha',resultOutput:'alphaResponse',newExecutions:alpha,inputs:inputs('alpha')},beta:{triggerId:'invokeBeta',resultOutput:'betaResponse',newExecutions:beta,inputs:inputs('beta')}},newExecutions:alpha+beta,observationWindowMs:amisP2ObservationWindowMs}
 }
 export function p2TypedOutput(api,marker){assert(['alpha','beta'].includes(api));return {api,marker:'P2-'+api.toUpperCase(),inputMarker:marker+'-'+api,quantity:3,enabled:true,tags:['one','two'],...(api==='alpha'?{alphaOnly:'alpha-value'}:{betaOnly:true})}}
+export function assertP2SavedFlowReadback(saved,readback) {
+ const volatile=({updated,...stable})=>stable
+ assert.deepEqual(volatile(readback),volatile(saved))
+}
 export function verifyAmisP2Persisted(value) {
  const {id,expected,before,after,databaseExecutions,persistedReads,outputReads,outputStorage,browser,resultReads}=value
  assert.equal(browser.completed,true);assert.equal(browser.synthetic,false)
@@ -81,7 +85,7 @@ export async function createP2Controls({environment,admin,scenario,selected,acto
  const schemaPath='/api/v1/main/namespaces/'+scenario.namespace+'/files?'+new URLSearchParams({path:scenario.pages.find(p=>p.pageId==='home').namespaceFile})
  let denial,releaseDenial,originalSchema,revoked=false,oauth
  const revocation=createAmisRevocationControls({base:environment.base,admin:environment.current.admin,client:admin})
- async function saved(flow){const r=await admin.request(flowPath,{method:'PUT',headers:{'Content-Type':'application/x-yaml'},body:JSON.stringify(flow)});assert.equal(r.status,200);const value=await r.json();assert(value.revision>0);const back=await admin.request(flowPath+'?source=true');assert.equal(back.status,200);assert.deepEqual(await back.json(),value);return value}
+ async function saved(flow){const r=await admin.request(flowPath,{method:'PUT',headers:{'Content-Type':'application/x-yaml'},body:JSON.stringify(flow)});assert.equal(r.status,200);const value=await r.json();assert(value.revision>0);const back=await admin.request(flowPath+'?source=true');assert.equal(back.status,200);assertP2SavedFlowReadback(value,await back.json());return value}
  async function schemaBytes(){const r=await admin.request(schemaPath);assert.equal(r.status,200);return Buffer.from(await r.arrayBuffer())}
  async function writeSchema(bytes){const body=new FormData();body.append('fileContent',new Blob([bytes],{type:'application/json'}),'schema.json');const r=await admin.request(schemaPath,{method:'POST',body});assert.equal(r.status,200);await r.body?.cancel();assert.deepEqual(await schemaBytes(),Buffer.from(bytes));return{bytesBase64:Buffer.from(bytes).toString('base64'),sha256:sha(bytes)}}
  const observations=[]
@@ -92,6 +96,7 @@ export async function createP2Controls({environment,admin,scenario,selected,acto
    denial=effects().observeDenied(async()=>{entered();return new Promise(r=>{releaseDenial=r})},()=>{}, {windowMs:5000});denial.catch(()=>{});await ready;return{startedAt:Date.now()}
   }
   if(action==='denial-end'){assert(denial&&releaseDenial);releaseDenial({});const pending=denial;denial=undefined;releaseDenial=undefined;try{const sideEffects=verifyAmisP1DeniedEffects((await pending).observation);observations.push({action,sideEffects});return {sideEffects}}catch(error){observations.push({action,sideEffects:error.observation??error.sideEffects,error:String(error.message)});throw error}}
+  if(action==='wait-executions')return await effects().waitForIdle()
   if(action==='variant')return {revision:(await saved(loadP2Variant(selected.amisReleaseDirectory,args.id,scenario.namespace))).revision}
   if(action==='restore'){const response=await admin.request(flowPath);assert([200,404].includes(response.status),'Unexpected Flow restore lookup status');const missing=response.status===404;await response.body?.cancel();let value;if(missing){const r=await admin.request('/api/v1/main/flows',{method:'POST',headers:{'Content-Type':'application/x-yaml'},body:JSON.stringify(scenario.flow)});assert.equal(r.status,200);value=await r.json()}else value=await saved(scenario.flow);return{revision:value.revision}}
   if(action==='schema-bytes'){originalSchema??=await schemaBytes();return{bytesBase64:originalSchema.toString('base64'),sha256:sha(originalSchema)}}

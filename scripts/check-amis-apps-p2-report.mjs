@@ -39,7 +39,7 @@ export function validateP2CaseSpecific(id,e) {
  if(/parallel|cancel|restart/.test(name)){
   const sessions=check('confirmed-original-executions');assert.equal(sessions.length,2);assert.equal(new Set(sessions.map(r=>r.value.executionId)).size,2)
   const reload=check('reload-without-post');assert.deepEqual(reload.sessions.filter(r=>sessions.some(s=>s.key===r.key)),sessions)
-  validateP2VisibleResults(check('resume-only-get'),['alpha','beta'],{recovered:true});if(name.startsWith('cancel'))check('cancel-alpha-only');if(name.startsWith('restart'))assert.equal(check('owned-jvm-restart').restarted,true)
+  validateP2VisibleResults(check('resume-only-get'),['alpha','beta'],{recovered:true});if(name.startsWith('cancel'))check('cancel-alpha-only');if(name.startsWith('restart')){check('cancel-waiting-before-restart');check('server-executions-completed');assert.equal(check('owned-jvm-restart').restarted,true)}
  }
  if(name==='forged-api-and-cross-api-execution-rejected'){check('forged-and-cross-api');required(base+'/apis/alpha','POST',400);assert(requests.some(r=>r.method==='GET'&&r.path.startsWith(base+'/apis/beta/executions/')&&r.status===404))}
  if(name==='cross-flow-and-namespace-execution-rejected'){check('cross-flow-namespace-polls');assert(requests.some(r=>r.path.startsWith('/company.amis.a/other-app/apis/alpha/executions/')&&r.status===404));assert(requests.some(r=>r.path.startsWith('/company.amis.b/multi-app/apis/alpha/executions/')&&r.status===(id.startsWith('B-')?403:404)))}

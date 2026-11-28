@@ -228,9 +228,10 @@ export class AmisSideEffects {
         if (current.hash !== previous.hash) stableSince = performance.now()
         previous = current
       }
-    } catch {
+    } catch (cause) {
       const error = new Error('Stability observation failed; raw diagnostics withheld')
       error.observation = observation
+      error.causeMessage = String(cause?.message ?? cause)
       throw error
     }
     return observation
