@@ -81,7 +81,7 @@ export async function createP2Controls({environment,admin,scenario,selected,acto
  const schemaPath='/api/v1/main/namespaces/'+scenario.namespace+'/files?'+new URLSearchParams({path:scenario.pages.find(p=>p.pageId==='home').namespaceFile})
  let denial,releaseDenial,originalSchema,revoked=false,oauth
  const revocation=createAmisRevocationControls({base:environment.base,admin:environment.current.admin,client:admin})
- async function saved(flow){const r=await admin.request(flowPath,{method:'PUT',headers:{'Content-Type':'application/x-yaml'},body:JSON.stringify(flow)});assert.equal(r.status,200);const value=await r.json();assert(value.revision>0);const back=await admin.request(flowPath);assert.equal(back.status,200);assert.deepEqual(await back.json(),value);return value}
+ async function saved(flow){const r=await admin.request(flowPath,{method:'PUT',headers:{'Content-Type':'application/x-yaml'},body:JSON.stringify(flow)});assert.equal(r.status,200);const value=await r.json();assert(value.revision>0);const back=await admin.request(flowPath+'?source=true');assert.equal(back.status,200);assert.deepEqual(await back.json(),value);return value}
  async function schemaBytes(){const r=await admin.request(schemaPath);assert.equal(r.status,200);return Buffer.from(await r.arrayBuffer())}
  async function writeSchema(bytes){const body=new FormData();body.append('fileContent',new Blob([bytes],{type:'application/json'}),'schema.json');const r=await admin.request(schemaPath,{method:'POST',body});assert.equal(r.status,200);await r.body?.cancel();assert.deepEqual(await schemaBytes(),Buffer.from(bytes));return{bytesBase64:Buffer.from(bytes).toString('base64'),sha256:sha(bytes)}}
  const observations=[]
