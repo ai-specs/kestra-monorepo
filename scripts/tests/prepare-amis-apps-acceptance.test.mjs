@@ -153,9 +153,9 @@ for(const kind of ['outside','symlink','tag','count','extra','env-image'])test(`
 })
 
 test('SYNTHETIC rejects unknown stages and incomplete P1 counts without commands or downloads',async t=>{
-  for(const change of [{stage:undefined},{stage:'P2'},{stage:'p1'},{stage:'P1',expectedJavaTests:374}]){
+  for(const change of [{stage:undefined},{stage:'P3'},{stage:'p1'},{stage:'P1',expectedJavaTests:374}]){
     const f=fixture(t);Object.assign(f.options.selection,change)
-    await assert.rejects(prepareAmisAppsAcceptance(f.options,f.dependencies),/Explicit P0 or P1|P1 requires an exact Java/)
+    await assert.rejects(prepareAmisAppsAcceptance(f.options,f.dependencies),/Explicit P0, P1 or P2|P1 requires an exact Java/)
     assert.equal(f.calls.length,0);assert.equal(f.downloads.length,0)
   }
 })

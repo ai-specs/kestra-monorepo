@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import test from 'node:test'
-import {validateAmisPublishedRelease, unitCounts} from '../amis-apps-release.mjs'
+import {validateAmisPublishedRelease, validateAmisReleaseExpected, unitCounts} from '../amis-apps-release.mjs'
 
 const digest = value => createHash('sha256').update(value).digest('hex')
 const commit = 'a'.repeat(40)
@@ -80,7 +80,7 @@ for (const [name, mutate] of Object.entries({
 
 test('explicit stages reject missing unknown and malformed P1 expected counts before release parsing', t=>{
   const root=buildRelease();t.after(()=>rmSync(root,{recursive:true,force:true}))
-  for(const stage of [undefined,null,'P2','p1','',0])assert.throws(()=>validateAmisPublishedRelease(root,{...expected,stage}),/Explicit P0 or P1/)
+  for(const stage of [undefined,null,'P3','p1','',0])assert.throws(()=>validateAmisPublishedRelease(root,{...expected,stage}),/Explicit P0, P1 or P2/)
   for(const expectedTests of [undefined,374,0,375.5,'375'])assert.throws(()=>validateAmisPublishedRelease(root,{...expected,stage:'P1',expectedTests}),/P1 requires an exact Java test count/)
 })
 
@@ -324,4 +324,9 @@ for(const fault of ['collision','double-layer-residual','unknown-entity','rename
   if(fault==='missing')rows.splice(index,1)
  })
  assert.throws(()=>unitCounts(root,211,true))
+})
+
+test('P2 requires explicit exact enlarged counts and never defaults to P1',()=>{
+ for(const uiUnitTests of [undefined,0,210,211.5,'211'])assert.throws(()=>validateAmisReleaseExpected({stage:'P2',expectedTests:400,uiUnitTests}),/P2 requires/)
+ assert.equal(validateAmisReleaseExpected({stage:'P2',expectedTests:400,uiUnitTests:240}),'P2')
 })

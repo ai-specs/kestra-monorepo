@@ -121,7 +121,7 @@ export async function runAmisP1(options) {
   const committed=execFileSync('git',['ls-tree','HEAD','--',path],{encoding:'utf8',cwd:root}).trim().split(/\s+/)[2]
   assert.equal(committed,selected[key],'P1 selected formal gitlink differs: '+path)
  }
- validateAmisPublishedRelease(selected.amisReleaseDirectory,{...selected,stage:'P1',expectedTests:selected.expectedJavaTests})
+ validateAmisPublishedRelease(selected.amisReleaseDirectory,{...selected,stage:selected.stage??'P1',expectedTests:selected.expectedJavaTests})
  environment=createAmisProductionEnvironment({directory:join(area,'environment'),rootDirectory:root,selected,port:options.port??18129,probeJar:options.probeJar,pollTimeoutMs:5000})
   await environment.startPostgres()
   for(const mode of ['A','B']) {

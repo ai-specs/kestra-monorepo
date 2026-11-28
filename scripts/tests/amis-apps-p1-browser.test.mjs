@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {p1NetworkTrace,runAmisP1BrowserCase,p1ControlSelector,p1ObserveQueryLoading,p1LocaleState,p1SubmitState,p1ObserveStatus,p1VerifyPausedObservation,p1ObservedPausedReady} from '../amis-apps-p1-browser.mjs'
+import {p1NetworkTrace,runAmisP1BrowserCase,p1ControlSelector,p1ObserveQueryLoading,p1LocaleState,p1SubmitState,p1ObserveStatus,p1VerifyPausedObservation,p1ObservedPausedReady,p1PageObservation,p1DomReady} from '../amis-apps-p1-browser.mjs'
 
 const base='http://127.0.0.1:18080'
 const scenario={id:'p1-async',namespace:'company.p1',flowId:'p1-async',pageId:'home',apiId:'run'}
@@ -447,4 +447,20 @@ test('leaving must replace source timeOrigin rather than only return to business
  const page=syntheticCasePage('p1-async'),evaluate=page.adapter.evaluate;let previous
  page.adapter.evaluate=async(fn,arg)=>{const value=await evaluate(fn,arg);if(fn.name==='amisBrowserDocument'){if(value.path==='/ping')value.timeOrigin=previous;else previous=value.timeOrigin}return value}
  await assert.rejects(runAmisP1BrowserCase(page.adapter,{...options,id:'B-double-submit-refresh-and-reentry-do-not-replay',scenario:page.scenario}),/Leaving must replace original document/)
+})
+
+// Exercise the actual DOM wait with synthetic storage; this does not prove production recovery.
+test('P1 observer recognizes both legacy and page/API recovery records after P2 migration',()=>{
+ const originals=Object.fromEntries(['sessionStorage','document','location','getComputedStyle'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]))
+ try {
+  const storage={'amis.execution.v1:company.p1/p1-async/home':JSON.stringify({version:1,phase:'pending',apiUrl:'/company.p1/p1-async/apis/run',executionId:'legacy'}),'amis.execution.v2:company.p1/p1-async/home/run':JSON.stringify({version:2,phase:'pending',apiUrl:'/company.p1/p1-async/apis/run',executionId:'modern'}),'unrelated':'ignore'}
+  Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{...storage,getItem:key=>storage[key]}})
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{body:{innerText:'Saved'},querySelector:()=>null,querySelectorAll:()=>[]}})
+  Object.defineProperty(globalThis,'location',{configurable:true,value:{href:api.replace('/apis/run','/pages/home'),pathname:'/company.p1/p1-async/pages/home',search:'',hash:''}})
+  Object.defineProperty(globalThis,'getComputedStyle',{configurable:true,value:()=>({visibility:'visible'})})
+  assert.deepEqual(p1PageObservation().recovery.map(r=>r.value.executionId),['legacy','modern'])
+  delete storage['amis.execution.v1:company.p1/p1-async/home']; delete globalThis.sessionStorage['amis.execution.v1:company.p1/p1-async/home']
+  assert.equal(p1DomReady({recoveryPending:true,recoveryApiUrl:'/company.p1/p1-async/apis/run'}),true)
+  assert.equal(p1DomReady({recoveryPending:true,recoveryApiUrl:'/company.p1/p1-async/apis/other'}),false)
+ } finally {for(const[k,descriptor]of Object.entries(originals)){if(descriptor)Object.defineProperty(globalThis,k,descriptor);else delete globalThis[k]}}
 })

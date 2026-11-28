@@ -1,3 +1,5 @@
+import {java378Baseline, ui211Baseline} from './amis-apps-p1-named-baseline.mjs'
+import {validateP2PublishedReports} from './amis-apps-p2-published-report.mjs'
 import {java375Baseline, ui189Baseline, validateP1Reports} from './amis-apps-p1-report-validator.mjs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
@@ -56,7 +58,7 @@ print(json.dumps({'members':len(members),'paxCommentMatched':True,'uiSources':le
   return JSON.parse(execFileSync('python3', ['-c', script, path, expectedCommit, JSON.stringify(expectedSources)], {encoding: 'utf8'}))
 }
 
-function xmlCounts(root, retainJava375 = false) {
+function xmlCounts(root, retainJava375 = false, retainP1 = false) {
   const xml = filesUnder(root).filter(path => /(?:java-results|java-reports)\/.*\.xml$/.test(path))
   const script = `import json,sys,xml.etree.ElementTree as ET
 root=sys.argv[1]; suites_seen=set(); total=fail=error=skip=0; identities={}
@@ -79,10 +81,10 @@ for rel in json.loads(sys.stdin.read()):
 for suite,classname,name,count in baseline:
  assert identities.get(json.dumps([suite,classname,name],ensure_ascii=False),0)>=count, 'original Java baseline case missing: '+str([suite,classname,name])
 print(json.dumps({'xmlFiles':len(json.loads(sys.stdin.read())) if False else len(${JSON.stringify(xml)}),'tests':total,'failures':fail,'errors':error,'skipped':skip}))`
-  return JSON.parse(execFileSync('python3', ['-c', script, root, JSON.stringify(retainJava375 ? java375Baseline : [])], {input: JSON.stringify(xml), encoding: 'utf8'}))
+  return JSON.parse(execFileSync('python3', ['-c', script, root, JSON.stringify(retainP1 ? java378Baseline : retainJava375 ? java375Baseline : [])], {input: JSON.stringify(xml), encoding: 'utf8'}))
 }
 
-export function unitCounts(root, expected, retainP0Baseline = false) {
+export function unitCounts(root, expected, retainP0Baseline = false, retainP1 = false) {
   const path = join(root, 'ui-reports/unit.xml')
   assert(existsSync(path), 'ui-reports/unit.xml is missing')
   const script = `import sys,json,xml.etree.ElementTree as ET
@@ -103,7 +105,7 @@ for classname,name in json.loads(sys.argv[3]):
  baseline_raw.add(raw);baseline_canonical.add(ident)
  assert ident in normalized, 'original UI baseline case missing: '+str([classname,name])
 print(json.dumps({'testcases':len(cases),'normalization':{'rule':'one-layer quot/apos in testcase name only','changed':len(changes),'changes':changes,'baselineSource':'formal AMIS 68005440/sourceCI45807945363 unit.xml SHA256 1403da2d7a47b2f91f82b16c5c2eccdd2fc78d0605b8be9d7f347b6376b81366'}}))`
-  const result = JSON.parse(execFileSync('python3', ['-c', script, path, String(expected), JSON.stringify(retainP0Baseline ? ui189Baseline : [])], {encoding: 'utf8'}))
+  const result = JSON.parse(execFileSync('python3', ['-c', script, path, String(expected), JSON.stringify(retainP1 ? ui211Baseline : retainP0Baseline ? ui189Baseline : [])], {encoding: 'utf8'}))
   return {...result, failures: 0, errors: 0, skipped: 0}
 
 }
@@ -136,9 +138,10 @@ const UI_PREFERENCE_CASES = ['FORMAL preference regression: selected locale surv
 // P1 is an explicit input stage, but cannot pass until its published report
 // schema and retained named baseline have been reviewed against real artifacts.
 export function validateAmisReleaseExpected(expected) {
-  assert(expected && ['P0', 'P1'].includes(expected.stage), 'Explicit P0 or P1 stage required')
-  if (expected.stage === 'P1') assert(Number.isSafeInteger(expected.expectedTests) && expected.expectedTests >= 375,
+  assert(expected && ['P0', 'P1', 'P2'].includes(expected.stage), 'Explicit P0, P1 or P2 stage required')
+  if (['P1','P2'].includes(expected.stage)) assert(Number.isSafeInteger(expected.expectedTests) && expected.expectedTests >= 375,
     'P1 requires an exact Java test count retaining at least the original 375 cases')
+  if(expected.stage==='P2')assert(Number.isSafeInteger(expected.uiUnitTests)&&expected.uiUnitTests>=211,'P2 requires an exact UI count retaining the original 211 cases')
   return expected.stage
 }
 
@@ -176,14 +179,14 @@ export function validateAmisPublishedRelease(directory, expected) {
   assert(HEX64.test(uiInputs.sourceSha256), 'UI source hash missing')
   const sourceTar = assertSourceTar(join(root, 'source.tar'), expected.amisCommit, uiInputs.source)
   const jarAudit = assertJar(root, uiInputs)
-  const java = xmlCounts(root, expected.stage === 'P1')
+  const java = xmlCounts(root, ['P1','P2'].includes(expected.stage), expected.stage==='P2')
   assert.equal(java.failures, 0); assert.equal(java.errors, 0); assert.equal(java.skipped, 0)
   if (expected.expectedTests !== undefined) assert.equal(java.tests, expected.expectedTests)
   const translations = loadJson(join(root, 'ui-reports/translations.json'), 'translations report')
   assert.equal(translations.passed, true); assert.equal(translations.reports.length, 13); for (const row of translations.reports) assert.deepEqual(row.errors, [])
-  const unitExpected=expected.stage==='P1'?211:189
+  const unitExpected=expected.stage==='P2'?expected.uiUnitTests:expected.stage==='P1'?211:189
   if(expected.uiUnitTests!==undefined)assert.equal(expected.uiUnitTests,unitExpected,'Stage UI unit count differs')
-  const unit = unitCounts(root, unitExpected, expected.stage==='P1')
+  const unit = unitCounts(root, unitExpected, ['P1','P2'].includes(expected.stage), expected.stage==='P2')
   const ui = loadJson(join(root, 'ui-reports/summary.json'), 'ui summary')
   assert.equal(ui.acceptancePassed, true); assert.deepEqual(ui.failures, [])
   assert.deepEqual(ui.cases.map(row => row.name), UI_RUNTIME_CASES)
@@ -198,8 +201,9 @@ export function validateAmisPublishedRelease(directory, expected) {
   assert.equal(ui.chromiumReportSha256, fileHash(join(root, 'ui-reports/chromium.json')))
   assert.equal(uiInputs.sourceSha256, ui.sourceSha256)
   assert.equal(ui.preferences.reportSha256, fileHash(join(root, 'ui-reports/preferences-red.json')))
-  const p1 = expected.stage === 'P1' ? validateP1Reports(root, expected, uiInputs.sourceSha256, provenance) : undefined
-  return {stage: expected.stage, ...(p1 ? {p1} : {}), commit: provenance.commit, java, ui: {runtime: 35, preferences: 2, unit: unit.testcases, skipped: 0, flaky: 0}, sourceTar, jarAudit, files: actualFiles.length}
+  const p1 = ['P1','P2'].includes(expected.stage) ? validateP1Reports(root, expected, uiInputs.sourceSha256, provenance) : undefined
+  const p2=expected.stage==='P2'?validateP2PublishedReports(root,expected,provenance):undefined
+  return {stage: expected.stage, ...(p1 ? {p1} : {}), ...(p2 ? {p2} : {}), commit: provenance.commit, java, ui: {runtime: 35, preferences: 2, unit: unit.testcases, skipped: 0, flaky: 0}, sourceTar, jarAudit, files: actualFiles.length}
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

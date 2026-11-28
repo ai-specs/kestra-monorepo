@@ -16,7 +16,7 @@ export function p1PageObservation() {
     text: document.body?.innerText ?? '', busy: document.querySelector('main')?.getAttribute('aria-busy'),
     alert: [...document.querySelectorAll('[role="alert"]')].filter(visible).map(n => n.innerText),
     login: visible(document.querySelector('input[name="password"]')),
-    recovery: Object.keys(sessionStorage).filter(k => k.startsWith('amis.execution.v1:')).map(k => ({key:k,value:JSON.parse(sessionStorage.getItem(k))}))}
+    recovery: Object.keys(sessionStorage).filter(k => /^amis\.execution\.v[12]:/.test(k)).map(k => ({key:k,value:JSON.parse(sessionStorage.getItem(k))}))}
 }
 export function p1DomReady({path, text, busy, alert, login, selector, absent, recoveryPending, recoveryApiUrl, settledMarker}) {
   const visible = n => Boolean(n?.getClientRects().length) && getComputedStyle(n).visibility !== 'hidden'
@@ -25,7 +25,7 @@ export function p1DomReady({path, text, busy, alert, login, selector, absent, re
     const alerts=[...document.querySelectorAll('[role="alert"]')].filter(visible)
     return busy==='false' && (alerts.some(n=>n.innerText.includes('Request timed out')) || !alerts.length && document.body?.innerText.includes('Saved: '+settledMarker))
   }
-  if(recoveryPending && !Object.keys(sessionStorage).filter(k=>k.startsWith('amis.execution.v1:')).some(k=>{const value=JSON.parse(sessionStorage.getItem(k));return value.phase==='pending'&&(!recoveryApiUrl||value.apiUrl===recoveryApiUrl)})) return false
+  if(recoveryPending && !Object.keys(sessionStorage).filter(k=>/^amis\.execution\.v[12]:/.test(k)).some(k=>{const value=JSON.parse(sessionStorage.getItem(k));return value.phase==='pending'&&(!recoveryApiUrl||value.apiUrl===recoveryApiUrl)})) return false
   if (path && (location.pathname !== path || location.search || location.hash)) return false
   if (login !== undefined && visible(document.querySelector('input[name="password"]')) !== login) return false
   if (selector && [...document.querySelectorAll(selector)].some(visible) === Boolean(absent)) return false

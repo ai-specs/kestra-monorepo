@@ -49,3 +49,8 @@ test('a newer commit cancels older acceptance in the same single concurrency gro
  assert(text.includes('cancel-in-progress: true'))
  assert(!text.includes('cancel-in-progress: false'))
 })
+
+test('P2 formal selection retains P1 regression on the same jar before P2',t=>{
+ const f=setup(t,'P2');f.run();const options=JSON.parse(readFileSync(join(f.area,'.work/amis-p1-run-options.json')))
+ assert.deepEqual(options.selected,f.prepared.selected);assert.equal(readFileSync(f.output,'utf8'),'required=true\n')
+})
