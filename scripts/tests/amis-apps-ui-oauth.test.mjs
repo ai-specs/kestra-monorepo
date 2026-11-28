@@ -87,6 +87,7 @@ function fixture(config = {}) {
 test('synthetic signed code PKCE and rotated refresh project revoked scopes without secrets', async () => {
   const f = fixture(), session = await f.create()
   const result = await session.refresh()
+  assert.equal(f.calls.find(call => call.url.endsWith('/token') && call.options.body.get('grant_type') === 'refresh_token').options.body.get('scope'), 'openid profile email')
   assert.equal(result.success, true); assert.deepEqual(result.before.scopeKeys, ['entry', 'execute']); assert.deepEqual(result.after.scopeKeys, ['entry'])
   assert(!/private|token|secret|code=/.test(JSON.stringify({result, evidence: session.evidence(), session})))
   await session.requestAccess('/company.amis/acceptance/apis/run', {method: 'POST'})

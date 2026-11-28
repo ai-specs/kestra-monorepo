@@ -136,7 +136,7 @@ export async function createAmisUiOAuth({base, client, clientSecret, namespace, 
     evidence: () => structuredClone({initial, current, refresh: refreshState, explicitConsent}),
     async refresh() {
       refreshState = {attempted: true, success: false}
-      const response = await postToken({grant_type: 'refresh_token', refresh_token: tokens.refresh_token})
+      const response = await postToken({grant_type: 'refresh_token', refresh_token: tokens.refresh_token, scope: 'openid profile email'})
       refreshState.status = response.status
       if (response.status !== 200) return {success: false, status: response.status, before: structuredClone(current)}
       const candidate = await readJSON(response)
