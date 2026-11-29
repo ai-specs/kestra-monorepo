@@ -131,7 +131,7 @@ export async function createP2Controls({environment,admin,scenario,selected,acto
   if(action==='schema-update'){originalSchema??=await schemaBytes();const data=JSON.parse(originalSchema);data.title='P2 中文 schema 独立更新';return writeSchema(Buffer.from(JSON.stringify(data,null,2)+'\n'))}
   if(action==='schema-restore'){assert(originalSchema);return writeSchema(originalSchema)}
   if(action==='prepare-refresh'){const session=await environment.login(actor);oauth=await createAmisUiOAuth({base:environment.base,client:session,clientSecret:environment.privateInputs.clientSecret,namespace:scenario.namespace,flowId:scenario.flowId,expectedSubject:actor.username,groupId:'main',expectedScopeKeys:actor.scopeKeys});return oauth.evidence()}
-  if(action==='refresh'){assert(oauth&&revoked&&denial&&tokenBefore);const before=oauth.evidence();const result=await oauth.refresh();return verifyP2RefreshRejection(result,before,oauth.evidence())}
+  if(action==='refresh'){assert(oauth&&revoked&&denial&&tokenBefore);const before=oauth.evidence();const result=await oauth.refresh({protocolOnly:true});return verifyP2RefreshRejection(result,before,oauth.evidence())}
   if(action==='old-access-denial'){
    assert(oauth&&revoked&&denial&&tokenBefore);const path=`/${scenario.namespace}/${scenario.flowId}/apis/alpha`
    const response=await oauth.requestAccess(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({marker:args.marker})})

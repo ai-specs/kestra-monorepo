@@ -134,9 +134,9 @@ export async function createAmisUiOAuth({base, client, clientSecret, namespace, 
   let refreshState = {attempted: false, success: false}
   return Object.freeze({
     evidence: () => structuredClone({initial, current, refresh: refreshState, explicitConsent}),
-    async refresh() {
+    async refresh({protocolOnly = false} = {}) {
       refreshState = {attempted: true, success: false}
-      const response = await postToken({grant_type: 'refresh_token', refresh_token: tokens.refresh_token})
+      const response = await postToken({grant_type: 'refresh_token', refresh_token: tokens.refresh_token, ...(protocolOnly ? {scope: 'openid profile email'} : {})})
       refreshState.status = response.status
       if (response.status !== 200) {
         // Publish only the exact expected protocol error, never descriptions,

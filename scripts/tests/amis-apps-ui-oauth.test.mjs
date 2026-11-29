@@ -391,3 +391,11 @@ for(const [name,config] of [
  await assert.rejects(session.refresh(),error=>error.message==='Unexpected refresh rejection')
  assert.deepEqual(session.evidence().current,before.current);assert(!JSON.stringify(session.evidence()).includes('private'))
 })
+
+test('explicit protocol-only refresh checks revoked credential independently of removed business scopes', async () => {
+ const f=fixture({refresh400:true}),session=await f.create();
+ const value=await session.refresh({protocolOnly:true});
+ assert.equal(value.error,'invalid_grant');assert.equal(value.credentialsUnchanged,true);
+ const call=f.calls.find(c=>c.url.endsWith('/token')&&c.options.body.get('grant_type')==='refresh_token');
+ assert.equal(call.options.body.get('scope'),'openid profile email');
+});
