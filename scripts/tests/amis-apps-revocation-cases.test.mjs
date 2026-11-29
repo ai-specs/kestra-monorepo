@@ -71,7 +71,8 @@ function fixture(options={}) {
           executionUrl:api+'/executions/execution_'+actor.key,data:{message:input.name}},{status:200})
       }
       return new Response('{}',{status:options.unrevokedStatus??200})
-    },async refresh(){
+    },async refresh(request){
+      assert.deepEqual(request,{protocolOnly:actor.key==='revoke-grant'});
       assert(state.generation>issuedGeneration);assert.equal(state.granted,false)
       state.refreshes++;refreshed=true;events.push(actor.key+':refresh')
       if(options.refreshFailure)return {success:false,status:options.refreshFailure}

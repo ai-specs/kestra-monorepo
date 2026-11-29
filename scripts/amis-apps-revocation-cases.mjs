@@ -63,7 +63,7 @@ export async function runAmisRevocationCases({base, admin, actors, clientSecret,
       })
       row.checks.push({name: 'issued-token-denied-without-side-effects', passed: true, status,
         elapsedMs: Math.ceil(performance.now() - changedAt), sideEffects: denial.observation})
-      const refreshed = await oauth.refresh()
+      const refreshed = await oauth.refresh({protocolOnly: !definition.permissionKey})
       row.refresh = refreshed
       if (refreshed.success) {
         if (!definition.permissionKey) assert.deepEqual(refreshed.after.scopeKeys, [], 'Refresh must not retain revoked user grants')
