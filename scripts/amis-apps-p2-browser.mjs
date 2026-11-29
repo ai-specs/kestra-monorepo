@@ -104,7 +104,7 @@ export async function runAmisP2BrowserCase(adapter,options) {
    await step('revocation-refresh',async()=>{
     await login();await loaded();await rpc('prepare-refresh');await rpc('revoke');await rpc('denial-begin',{tokens:true})
     const refreshed=await rpc('refresh');assert.equal(refreshed.success,false);assert.equal(refreshed.status,400);assert.equal(refreshed.error,'invalid_grant');assert.equal(refreshed.credentialsUnchanged,true);assert.deepEqual(refreshed.after,refreshed.before)
-    await rpc('old-access-denial',{marker});const cookieDenials=[await http(prefix+'/schemas/home',403),await http(api('alpha'),403,{method:'POST',body:{marker}})]
+    await rpc('old-access-denial',{marker});const cookieDenials=[await http(prefix+'/schemas/home',401),await http(api('alpha'),401,{method:'POST',body:{marker}})]
     return {cookieDenials,...await rpc('denial-end')}
    })
    await step('revoked-subject-fresh-login-zero-scope',async()=>{const identity=await login();assert.deepEqual(identity.applicationGroupScopes,[]);await rpc('denial-begin');await http(prefix+'/schemas/home',403);await http(api('alpha'),403,{method:'POST',body:{marker}});return {identity,...await rpc('denial-end')}})
