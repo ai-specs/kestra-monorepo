@@ -57,3 +57,37 @@ for(const [name,mutate]of Object.entries({
  noCookieRead:e=>e.browser.requests.pop(),
  unrestored:e=>e.revocation.operations[0].restored=false,
 }))test('report rejects revoked refresh evidence '+name,()=>{const e=revocationEvidence();mutate(e);assert.throws(()=>validateP2CaseSpecific('B-refusal-and-revocation-have-no-delayed-effects',e))})
+
+import {p2TypedOutput} from '../run-amis-apps-p2.mjs'
+function restartEvidence(){
+ const names=['explicit-submissions','confirmed-original-executions','cancel-waiting-before-restart','server-executions-completed','owned-jvm-restart','reload-without-post','resume-only-get'],e=semanticEvidence(names);e.expected.marker='synthetic'
+ const checks=new Map(e.browser.checks.map(c=>[c.id,c])),base='http://synthetic.invalid',prefix='/company.amis.a/multi-app',sessions=['alpha','beta'].map(apiId=>({key:apiId,value:{executionId:apiId,apiUrl:prefix+'/apis/'+apiId,executionUrl:prefix+'/apis/'+apiId+'/executions/'+apiId}}))
+ for(const [index,name]of names.entries())Object.assign(checks.get(name),{startedAt:100+index*100,completedAt:190+index*100})
+ checks.get('confirmed-original-executions').observation=sessions
+ checks.get('cancel-waiting-before-restart').observation={sessions,before:{apis:['alpha','beta'].map(apiId=>({apiId,active:true}))},apis:['alpha','beta'].map(apiId=>({apiId,active:false})),actions:['alpha','beta'].map(apiId=>({apiId,button:'Cancel request',startedAt:310,completedAt:320}))}
+ const completed={startedAt:400,completedAt:480,timeoutMs:30000,executions:['alpha','beta'].map(apiId=>({id:apiId,apiId,state:'SUCCESS',executionPath:'/api/v1/main/executions/'+apiId,outputPath:'/api/v1/main/outputs/executions/'+apiId,resultOutput:apiId+'Response',outputStatus:200,output:p2TypedOutput(apiId,'synthetic'),observedAt:470}))};checks.get('server-executions-completed').observation=completed
+ const before={containerId:'a'.repeat(64),owner:'synthetic-owner',imageId:'sha256:'+'b'.repeat(64),startedAt:new Date(1).toISOString(),jvmProcesses:['1:100']}
+ checks.get('owned-jvm-restart').observation={hostContainerId:before.containerId,restarted:true,receipt:{operation:'docker-restart-owned-kestra',exitCode:0,startedAt:510,completedAt:580,before,after:{...before,startedAt:new Date(520).toISOString(),jvmProcesses:['1:200']},executions:['alpha','beta'].map(id=>({id,state:'SUCCESS'})),completion:completed}}
+ checks.get('reload-without-post').observation={sessions};checks.get('resume-only-get').observation={apis:['alpha','beta'].map(apiId=>({apiId,result:JSON.stringify(p2TypedOutput(apiId,'synthetic'))}))}
+ e.browser.trace=['alpha','beta'].flatMap(apiId=>[{method:'POST',url:base+prefix+'/apis/'+apiId,observedAt:new Date(150).toISOString(),responses:[{status:202}]},{method:'GET',url:base+prefix+'/apis/'+apiId+'/executions/'+apiId,observedAt:new Date(750).toISOString(),responses:[{status:200}]}]);return e
+}
+test('restart acceptance retains explicit cancel, bounded native success, typed output, JVM change and same-ID UI recovery',()=>assert.doesNotThrow(()=>validateP2CaseSpecific('A-restart-reloads-declarations-and-confirmed-executions',restartEvidence())))
+for(const [name,mutate]of Object.entries({
+ missingCancel:e=>e.browser.checks=e.browser.checks.filter(c=>c.id!=='cancel-waiting-before-restart'),
+ missingNativeSuccess:e=>e.browser.checks=e.browser.checks.filter(c=>c.id!=='server-executions-completed'),
+ cancelledSessionLost:e=>e.browser.checks.find(c=>c.id==='cancel-waiting-before-restart').observation.sessions=[],
+ noRealCancel:e=>e.browser.checks.find(c=>c.id==='cancel-waiting-before-restart').observation.actions[0].button='Other',
+ activeAfterCancel:e=>e.browser.checks.find(c=>c.id==='cancel-waiting-before-restart').observation.apis[0].active=true,
+ runningAtRestart:e=>e.browser.checks.find(c=>c.id==='owned-jvm-restart').observation.receipt.executions[0].state='RUNNING',
+ failedNativeExecution:e=>e.browser.checks.find(c=>c.id==='server-executions-completed').observation.executions[0].state='FAILED',
+ wrongTypedOutput:e=>e.browser.checks.find(c=>c.id==='server-executions-completed').observation.executions[0].output.quantity='3',
+ wrongOriginalId:e=>e.browser.checks.find(c=>c.id==='server-executions-completed').observation.executions[0].id='other',
+ wrongApiBinding:e=>e.browser.checks.find(c=>c.id==='server-executions-completed').observation.executions[0].apiId='beta',
+ wrongOutputEndpoint:e=>e.browser.checks.find(c=>c.id==='server-executions-completed').observation.executions[0].outputPath='/other',
+ overDeadline:e=>e.browser.checks.find(c=>c.id==='server-executions-completed').observation.completedAt=30400,
+ restartBeforeSuccess:e=>e.browser.checks.find(c=>c.id==='owned-jvm-restart').startedAt=470,
+ noRecoveryGet:e=>e.browser.trace=e.browser.trace.filter(r=>r.method==='POST'),
+ oldDocumentGet:e=>e.browser.trace.filter(r=>r.method==='GET').forEach(r=>r.observedAt=new Date(450).toISOString()),
+ extraPost:e=>e.browser.trace.push({...e.browser.trace[0],observedAt:new Date(750).toISOString()}),
+ noRecoveredBusinessResult:e=>e.browser.checks.find(c=>c.id==='resume-only-get').observation.apis[0].result=null,
+}))test('restart checker rejects '+name,()=>{const e=restartEvidence();mutate(e);assert.throws(()=>validateP2CaseSpecific('A-restart-reloads-declarations-and-confirmed-executions',e))})

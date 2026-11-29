@@ -96,7 +96,7 @@ export function verifyP2RestartReceipt(receipt) {
  assert(Date.parse(after.startedAt)>Date.parse(before.startedAt))
  assert(before.jvmProcesses.length&&after.jvmProcesses.length)
  assert.equal(receipt.executions?.length,2);assert.equal(new Set(receipt.executions.map(row=>row.id)).size,2)
- for(const row of receipt.executions){assert.match(row.id,/^[A-Za-z0-9_-]+$/);assert(['CREATED','RUNNING','PAUSED','QUEUED','RESTARTED','RETRYING'].includes(row.state))}
+ for(const row of receipt.executions){assert.match(row.id,/^[A-Za-z0-9_-]+$/);assert.equal(row.state,'SUCCESS')}
  for(const process of [...before.jvmProcesses,...after.jvmProcesses])assert(/^[0-9]+:[0-9]+$/.test(process))
  assert(after.jvmProcesses.every(process=>!before.jvmProcesses.includes(process)),'JVM process identity did not change')
  return receipt
@@ -104,7 +104,7 @@ export function verifyP2RestartReceipt(receipt) {
 export async function createP2Controls({environment,admin,scenario,selected,actor}) {
  const effects=()=>environment.current.effects,flowPath='/api/v1/main/flows/'+scenario.namespace+'/'+scenario.flowId
  const schemaPath='/api/v1/main/namespaces/'+scenario.namespace+'/files?'+new URLSearchParams({path:scenario.pages.find(p=>p.pageId==='home').namespaceFile})
- let denial,releaseDenial,originalSchema,revoked=false,oauth,tokenBefore
+ let denial,releaseDenial,originalSchema,revoked=false,oauth,tokenBefore,restartCompletion
  const revocation=createAmisRevocationControls({base:environment.base,admin:environment.current.admin,client:admin})
  async function saved(flow){const r=await admin.request(flowPath,{method:'PUT',headers:{'Content-Type':'application/x-yaml'},body:JSON.stringify(flow)});assert.equal(r.status,200);const value=await r.json();assert(value.revision>0);const back=await admin.request(flowPath+'?source=true');assert.equal(back.status,200);assertP2SavedFlowReadback(value,await back.json());return value}
  async function schemaBytes(){const r=await admin.request(schemaPath);assert.equal(r.status,200);return Buffer.from(await r.arrayBuffer())}
@@ -148,7 +148,27 @@ export async function createP2Controls({environment,admin,scenario,selected,acto
 
   }
   if(action==='revoke'){assert(!revoked);const result=await revocation.revokeSubjectGrants({operationId:'p2-revoke',subject:actor.username});revoked=true;return result}
+  if(action==='wait-confirmed-executions'){
+   assert(Array.isArray(args.executionIds)&&args.executionIds.length===2&&new Set(args.executionIds).size===2);assert.equal(typeof args.marker,'string')
+   const startedAt=Date.now(),timeoutMs=30000,executions=[]
+   for(const id of args.executionIds){
+    assert.match(id,/^[A-Za-z0-9_-]+$/)
+    while(true){
+     assert(Date.now()-startedAt<timeoutMs,'Confirmed executions did not succeed within 30s')
+     const response=await admin.request('/api/v1/main/executions/'+id);assert.equal(response.status,200);const value=await response.json()
+     assert.equal(value.id,id);assert.equal(value.namespace,scenario.namespace);assert.equal(value.flowId,scenario.flowId)
+     const apiId=value.trigger?.variables?.apiId;assert(['alpha','beta'].includes(apiId));assert.equal(value.inputs.marker,args.marker+'-'+apiId)
+     if(value.state.current==='SUCCESS'){
+      const path='/api/v1/main/outputs/executions/'+id,out=await admin.request(path);assert.equal(out.status,200);const outputs=await out.json(),resultOutput=apiId+'Response'
+      if(Object.hasOwn(outputs,resultOutput)){assert.deepEqual(outputs[resultOutput],p2TypedOutput(apiId,args.marker));executions.push({id,apiId,state:'SUCCESS',executionPath:'/api/v1/main/executions/'+id,outputPath:path,resultOutput,outputStatus:200,output:outputs[resultOutput],observedAt:Date.now()});break}
+     }else assert(['CREATED','RUNNING','PAUSED','QUEUED','RESTARTED','RETRYING'].includes(value.state.current),'Confirmed execution failed before restart')
+     await wait(100)
+    }
+   }
+   assert.deepEqual(executions.map(x=>x.apiId).sort(),['alpha','beta']);restartCompletion={startedAt,completedAt:Date.now(),timeoutMs,executions};assert(restartCompletion.completedAt-startedAt<timeoutMs);return restartCompletion
+  }
   if(action==='restart'){
+   assert(restartCompletion);assert.deepEqual(args.completion,restartCompletion);assert.deepEqual(args.executionIds,restartCompletion.executions.map(row=>row.id))
    const inspected=await environment.manager.inspect();assert.equal(inspected.owner,environment.manager.resources.owner)
    const inspect=()=>{
     const actual=JSON.parse(execFileSync('docker',['inspect',inspected.kestraContainer],{encoding:'utf8',timeout:30000}))[0]
@@ -159,10 +179,10 @@ export async function createP2Controls({environment,admin,scenario,selected,acto
     return {containerId:actual.Id,owner:actual.Config.Labels.owner,imageId:actual.Image,startedAt:actual.State.StartedAt,jvmProcesses}
    }
    assert(Array.isArray(args.executionIds)&&args.executionIds.length===2&&new Set(args.executionIds).size===2)
-   const executions=[];for(const id of args.executionIds){assert.match(id,/^[A-Za-z0-9_-]+$/);const response=await admin.request('/api/v1/main/executions/'+id);assert.equal(response.status,200);const value=await response.json();assert.equal(value.id,id);assert.equal(value.namespace,scenario.namespace);assert.equal(value.flowId,scenario.flowId);assert(['CREATED','RUNNING','PAUSED','QUEUED','RESTARTED','RETRYING'].includes(value.state.current),'Restart must precede execution completion');executions.push({id,state:value.state.current})}
+   const executions=[];for(const id of args.executionIds){assert.match(id,/^[A-Za-z0-9_-]+$/);const response=await admin.request('/api/v1/main/executions/'+id);assert.equal(response.status,200);const value=await response.json();assert.equal(value.id,id);assert.equal(value.namespace,scenario.namespace);assert.equal(value.flowId,scenario.flowId);assert.equal(value.state.current,'SUCCESS','Restart requires confirmed successful executions');executions.push({id,state:value.state.current})}
    const before=inspect(),startedAt=Date.now();await promisify(execFile)('docker',['restart',inspected.kestraContainer],{timeout:120000,maxBuffer:1024*1024})
    const start=performance.now();while(true){try{const r=await fetch(environment.base+'/.well-known/openid-configuration',{signal:AbortSignal.timeout(2000)});if(r.status===200){assert.equal((await r.json()).issuer,environment.base);break}await r.body?.cancel()}catch{}assert(performance.now()-start<90000,'Owned JVM restart did not become healthy');await wait(250)}
-   const receipt=verifyP2RestartReceipt({operation:'docker-restart-owned-kestra',exitCode:0,startedAt,completedAt:Date.now(),before,after:inspect(),executions})
+   const receipt=verifyP2RestartReceipt({operation:'docker-restart-owned-kestra',exitCode:0,startedAt,completedAt:Date.now(),before,after:inspect(),executions,completion:restartCompletion})
    return{hostContainerId:inspected.kestraContainer,restarted:true,receipt}
   }
   if(action==='mutation'){

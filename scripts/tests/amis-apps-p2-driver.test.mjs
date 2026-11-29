@@ -44,30 +44,34 @@ function receiptedRestart(){
  const browser={id:'A-restart-reloads-declarations-and-confirmed-executions',executionIds:[execution,'synthetic-beta'],restartDeployment:{hostContainerId:before.containerId,owner:before.owner,imageId:before.imageId},checks:[{id:'canonical-home',observation:{path:'/company.amis.a/multi-app/pages/home'}},{id:'explicit-submissions',status:'passed',startedAt:100},{id:'confirmed-original-executions',status:'passed',completedAt:170,observation:sessions},{id:'owned-jvm-restart',status:'passed',startedAt:180,completedAt:350,source:{url:documentUrl,timeOrigin:1},observation:{restarted:true,hostContainerId:before.containerId,receipt}},{id:'reload-without-post',status:'passed',startedAt:400,completedAt:440,source:{url:documentUrl},observation:{timeOrigin:2}}]}
  return {events:[request,failed,console,navigation,recovery,response],browser,receipt,request,failed,console,navigation,recovery,response}
 }
-test('exact owned JVM receipt and timed original-poll recovery classify restart transport and console',()=>{const v=receiptedRestart(),result=classifyP2Diagnostics({integrity:[],events:v.events},{base,requests:[],browser:v.browser});assert.deepEqual(result.errors,[]);assert.equal(result.classifications.length,2);assert.equal(result.classifications[0].restartStartedAt,200);assert.equal(result.classifications[1].failureEventId,'failed')})
+test('even a receipted JVM restart cannot classify EMPTY_RESPONSE or its console',()=>{const v=receiptedRestart();assert.deepEqual(classifyP2Diagnostics({integrity:[],events:v.events},{base,requests:[],browser:v.browser}).errors.map(e=>e.id),['failed','network-console'])})
+function cancelledRestart(){
+ const v=receiptedRestart();v.events=v.events.filter(e=>e.id!=='network-console');v.failed.cancelled=true;v.failed.message='net::ERR_ABORTED';v.failed.observedAt=new Date(190).toISOString();v.request.observedAt=new Date(175).toISOString()
+ const sessions=v.browser.checks[2].observation;sessions.forEach((s,i)=>s.key=['alpha','beta'][i]);
+ v.browser.checks.push({id:'cancel-waiting-before-restart',status:'passed',startedAt:180,completedAt:195,source:{url:v.request.documentUrl,timeOrigin:1},observation:{timeOrigin:1,sessions,apis:[{apiId:'alpha',active:false},{apiId:'beta',active:false}],actions:[{apiId:'alpha',button:'Cancel request',startedAt:185,completedAt:192}]}})
+ Object.assign(v.browser.checks[4].observation,{sessions,path:'/company.amis.a/multi-app/pages/home'});v.browser.checks.push({id:'resume-only-get',status:'passed',startedAt:445,completedAt:460})
+ v.recovery.observedAt=new Date(450).toISOString();v.response.observedAt=new Date(455).toISOString()
+ return v
+}
+test('restart cancel abort binds actual action, source document, original ID and new-document GET recovery',()=>{const v=cancelledRestart();const r=classifyP2Diagnostics({integrity:[],events:v.events},{base,requests:[],browser:v.browser});assert.deepEqual(r.errors,[]);assert.equal(r.classifications[0].executionId,'synthetic-alpha')})
 for(const [name,mutate]of Object.entries({
- missingReceipt:v=>delete v.browser.checks[3].observation.receipt,
- wrongOwner:v=>v.receipt.after.owner='other',
- wrongDeploymentOwner:v=>v.browser.restartDeployment.owner='other',
- wrongContainer:v=>v.receipt.after.containerId='c'.repeat(64),
- unchangedJvm:v=>v.receipt.after.jvmProcesses=v.receipt.before.jvmProcesses,
- unchangedStart:v=>v.receipt.after.startedAt=v.receipt.before.startedAt,
- failedRestart:v=>v.receipt.exitCode=1,
- outsideStep:v=>v.browser.checks[3].startedAt=201,
- noRequestTime:v=>delete v.request.observedAt,
- noFailureTime:v=>delete v.failed.observedAt,
- requestBeforeSubmissions:v=>v.request.observedAt=new Date(99).toISOString(),
- failureBeforeRestart:v=>v.failed.observedAt=new Date(199).toISOString(),
- failureAfterRestart:v=>v.failed.observedAt=new Date(301).toISOString(),
- differentOriginalDocument:v=>v.failed.documentUrl=base+'/other',
+ noAction:v=>v.browser.checks[5].observation.actions=[],
+ wrongButton:v=>v.browser.checks[5].observation.actions[0].button='Other',
+ wrongApi:v=>v.browser.checks[5].observation.actions[0].apiId='beta',
+ beforeAction:v=>v.failed.observedAt=new Date(184).toISOString(),
+ afterAction:v=>v.failed.observedAt=new Date(193).toISOString(),
+ requestAfterAction:v=>v.request.observedAt=new Date(186).toISOString(),
+ wrongSource:v=>v.failed.documentUrl=base+'/other',
  missingFrame:v=>delete v.request.frameId,
- wrongNavigationFrame:v=>v.navigation.frameId='other',
- sameRecoveryDocument:v=>v.navigation.documentId='old-document',
- wrongOriginalId:v=>v.browser.checks[2].observation[0].value.executionId='other',
- wrongReceiptExecution:v=>v.receipt.executions[0].id='other',
- recoveryWithoutRequest:v=>v.events.splice(4,1),
- wrongRecoveryId:v=>{v.recovery.url=base+path+'/executions/other';v.response.url=v.recovery.url},
- recoveryBeforeRestartCompleted:v=>v.response.observedAt=new Date(299).toISOString(),
- noRecovery:v=>v.events.splice(4),
-}))test('restart transport proof rejects '+name,()=>{const v=receiptedRestart();mutate(v);const result=classifyP2Diagnostics({integrity:[],events:v.events},{base,requests:[],browser:v.browser});assert(result.errors.some(row=>row.id==='failed'));assert(result.errors.some(row=>row.id==='network-console'))})
-for(const [name,change]of Object.entries({otherSource:{source:'console-api'},otherText:{message:'Unrelated application failure'},otherRequest:{requestId:'foreign'},otherDocument:{documentId:'foreign'},outsideTime:{observedAt:new Date(301).toISOString()},missingTime:{observedAt:undefined}}))test('restart console proof rejects '+name,()=>{const v=receiptedRestart();Object.assign(v.console,change);const result=classifyP2Diagnostics({integrity:[],events:v.events},{base,requests:[],browser:v.browser});assert.deepEqual(result.errors.map(row=>row.id),['network-console'])})
+ wrongFrame:v=>v.navigation.frameId='other',
+ sameDocument:v=>v.navigation.documentId='old-document',
+ activeWait:v=>v.browser.checks[5].observation.apis[0].active=true,
+ changedSession:v=>v.browser.checks[5].observation.sessions=[{key:'alpha',value:{executionId:'other'}}],
+ noRecoveryRequest:v=>v.events.splice(v.events.indexOf(v.recovery),1),
+ noRecoveryResponse:v=>v.events.splice(v.events.indexOf(v.response),1),
+ wrongRecoveryRequest:v=>v.response.requestId='other',
+ beforeResume:v=>v.recovery.observedAt=new Date(414).toISOString(),
+ failedRecovery:v=>v.response.status=202,
+ noResume:v=>v.browser.checks.pop(),
+ unknownTransport:v=>v.failed.message='net::ERR_CONNECTION_RESET',
+}))test('restart cancel proof rejects '+name,()=>{const v=cancelledRestart();mutate(v);let rejected=false;try{rejected=classifyP2Diagnostics({integrity:[],events:v.events},{base,requests:[],browser:v.browser}).errors.some(e=>e.id==='failed')}catch{rejected=true}assert(rejected)})

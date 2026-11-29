@@ -141,7 +141,11 @@ export async function runAmisP2BrowserCase(adapter,options) {
   if(/parallel|cancel|restart/.test(name)){
    const sessions=await step('confirmed-original-executions',()=>pending(apis));report.confirmed=sessions
    if(name.startsWith('cancel'))await step('cancel-alpha-only',async()=>{await adapter.click(await adapter.evaluate(p2ApiButton,{apiId:'alpha',text:'Cancel request'}));const state=await snapshot();assert(state.apis.find(x=>x.apiId==='beta').active,'Cancelling alpha stopped beta');return state})
-   if(name.startsWith('restart'))await step('owned-jvm-restart',async()=>{const state=await snapshot();assert(apis.every(a=>state.apis.find(x=>x.apiId===a)?.active),'Restart requires active browser waits');return rpc('restart',{executionIds:sessions.map(row=>row.value.executionId)})})
+   if(name.startsWith('restart')){
+    await step('cancel-waiting-before-restart',async()=>{const before=await snapshot(),actions=[];for(const apiId of apis){const startedAt=Date.now();await adapter.click(await adapter.evaluate(p2ApiButton,{apiId,text:'Cancel request'}));actions.push({apiId,button:'Cancel request',startedAt,completedAt:Date.now()})}const state=await snapshot();assert(apis.every(a=>!state.apis.find(x=>x.apiId===a)?.active),'Cancel did not stop browser waiting');assert.deepEqual(verifyP2Recovery(state.sessions,{...scenario,pageId:'home',apiIds:apis}),sessions);return {before,actions,...state}})
+    const completed=await step('server-executions-completed',()=>rpc('wait-confirmed-executions',{executionIds:sessions.map(row=>row.value.executionId),marker}))
+    await step('owned-jvm-restart',()=>rpc('restart',{executionIds:sessions.map(row=>row.value.executionId),completion:completed}))
+   }
    await step('reload-without-post',async()=>{const before=report.trace.filter(r=>r.method==='POST').length;await adapter.reload();await loaded();const state=await snapshot();const recovered=verifyP2Recovery(state.sessions,{...scenario,pageId:'home',apiIds:apis});assert.deepEqual(recovered,sessions);await retain();assert.equal(report.trace.filter(r=>r.method==='POST').length,before);return state})
    await step('resume-only-get',()=>resume(apis))
   }else if(name==='flow-revision-change-rejects-stale-page-and-poll'){

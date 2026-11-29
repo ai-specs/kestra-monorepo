@@ -36,48 +36,32 @@ export function classifyP2Diagnostics(diagnostics,{base,requests,browser}) {
    if(original(event)&&bound&&event.method==='GET'&&event.status===409&&['missing-and-invalid-output-fail-closed','flow-revision-change-rejects-stale-page-and-poll'].includes(name)){add(event,'expected-current-declaration-result-refusal',{status:409});continue}
    if(original(event)&&browser?.id==='B-refusal-and-revocation-have-no-delayed-effects'&&event.method==='GET'&&event.status===403&&event.url===base+prefix+'/pages/home'&&browser.identities.some(i=>['amis-entry-only','amis-zero-grant'].includes(i.subject))){add(event,'ordinary-account-page-refusal',{status:403});continue}
   }
-  if(name==='restart-reloads-declarations-and-confirmed-executions'&&event.kind==='request-failed'&&event.method==='GET'&&event.resourceType==='Fetch'&&event.cancelled===false&&event.message==='net::ERR_EMPTY_RESPONSE'&&prefix){
-   // Collector observedAt is an ISO wall-clock time, shared by both adapters.
-   // An existing poll may precede the restart command. Bound its creation to
-   // this case's original submissions, and the failure to the command window.
-   let proof
-   try{
-    const step=browser.checks.find(row=>row.id==='owned-jvm-restart'&&row.status==='passed'),receipt=verifyP2RestartReceipt(step?.observation?.receipt)
-    const deployment=browser.restartDeployment;assert(deployment)
-    assert.equal(receipt.before.containerId,deployment.hostContainerId);assert.equal(receipt.before.owner,deployment.owner);assert.equal(receipt.before.imageId,deployment.imageId)
-    assert.equal(step.observation.hostContainerId,receipt.before.containerId);assert.equal(step.observation.restarted,true)
-    assert(step.startedAt<=receipt.startedAt&&receipt.completedAt<=step.completedAt)
-    const submitted=browser.checks.find(row=>row.id==='explicit-submissions'&&row.status==='passed'),confirmed=browser.checks.find(row=>row.id==='confirmed-original-executions'&&row.status==='passed')
-    assert(submitted?.startedAt>0&&submitted.startedAt<=receipt.startedAt&&confirmed.completedAt<=step.startedAt)
-    const request=original(event),index=events.indexOf(event),at=value=>Date.parse(value.observedAt)
-    assert(request?.frameId&&request.documentId&&request.documentUrl===base+prefix+'/pages/home'&&step.source.url===request.documentUrl)
-    assert(request.documentId===event.documentId&&event.documentUrl===request.documentUrl)
-    assert(events.indexOf(request)<index&&submitted.startedAt<=at(request)&&at(request)<=at(event))
-    assert(receipt.startedAt<=at(event)&&at(event)<=receipt.completedAt)
-    const session=confirmed.observation.filter(row=>event.url===base+row.value.executionUrl)
-    assert.equal(session.length,1);const executionId=session[0].value.executionId
-    assert(browser.executionIds.includes(executionId)&&receipt.executions.some(row=>row.id===executionId))
-    assert(['alpha','beta'].some(api=>event.url===base+prefix+'/apis/'+api+'/executions/'+executionId&&session[0].value.apiUrl===prefix+'/apis/'+api))
-    assert.deepEqual(receipt.executions.map(row=>row.id).sort(),confirmed.observation.map(row=>row.value.executionId).sort())
-    const reload=browser.checks.find(row=>row.id==='reload-without-post'&&row.status==='passed')
-    assert(reload.startedAt>=step.completedAt&&reload.source.url===request.documentUrl&&reload.observation.timeOrigin>step.source.timeOrigin)
-    const next=events.find((row,i)=>i>index&&row.kind==='document-navigation'&&row.documentId!==event.documentId&&row.frameId===request.frameId&&row.url===request.documentUrl&&receipt.completedAt<=at(row)&&at(row)<=reload.completedAt)
-    assert(next)
-    const recoveryRequests=events.filter((row,i)=>i>events.indexOf(next)&&row.kind==='request'&&row.method==='GET'&&row.url===event.url&&row.documentId===next.documentId&&row.frameId===request.frameId&&at(row)>=at(next))
-    const recovered=events.find((row,i)=>row.kind==='http-response'&&row.method==='GET'&&row.status===200&&row.url===event.url&&row.documentId===next.documentId&&recoveryRequests.some(request=>same(request,row)&&events.indexOf(request)<i&&at(request)<=at(row))&&at(row)>=receipt.completedAt)
-    assert(recovered)
-    proof={requestEventId:request.id,restartContainerId:receipt.before.containerId,restartStartedAt:receipt.startedAt,restartCompletedAt:receipt.completedAt,navigationEventId:next.id,recoveryResponseEventId:recovered.id}
-   }catch{ /* Missing or mismatched evidence remains an unclassified failure. */ }
-   if(proof){
-    add(event,'owned-restart-window-original-poll-empty-response-recovered',proof)
-    for(const console of events.filter(row=>row.kind==='console-error'&&same(row,event)&&row.source==='network'&&row.message==='Failed to load resource: net::ERR_EMPTY_RESPONSE'&&Date.parse(row.observedAt)>=proof.restartStartedAt&&Date.parse(row.observedAt)<=proof.restartCompletedAt))add(console,'network-console-bound-to-receipted-restart-failure',{...proof,failureEventId:event.id})
-    continue
-   }
-  }
   if(event.kind==='request-failed'&&original(event)&&event.method==='GET'&&event.resourceType==='Fetch'&&event.cancelled===true&&event.message==='net::ERR_ABORTED'&&prefix){
    const request=original(event),index=events.indexOf(event),sourcePath=new URL(request.documentUrl??base).pathname
    const exact=event.url===base+prefix+'/schemas/home'||['alpha','beta'].some(api=>event.url.startsWith(base+prefix+'/apis/'+api+'/executions/')&&browser.executionIds.includes(event.url.split('/').at(-1)))
    if(exact&&sourcePath===prefix+'/pages/home'){
+    if(name==='restart-reloads-declarations-and-confirmed-executions'){
+     let proof
+     try{
+      const at=row=>Date.parse(row.observedAt),cancel=browser.checks.find(r=>r.id==='cancel-waiting-before-restart'&&r.status==='passed'),confirmed=browser.checks.find(r=>r.id==='confirmed-original-executions'&&r.status==='passed'),resume=browser.checks.find(r=>r.id==='resume-only-get'&&r.status==='passed'),reload=browser.checks.find(r=>r.id==='reload-without-post'&&r.status==='passed')
+      assert(cancel&&confirmed&&resume&&reload);assert(request.frameId&&request.documentId===event.documentId&&request.documentUrl===event.documentUrl&&cancel.source.url===request.documentUrl)
+      const sessions=confirmed.observation.filter(row=>event.url===base+row.value.executionUrl);assert.equal(sessions.length,1);const session=sessions[0],apiId=session.value.apiUrl.split('/').at(-1)
+      assert(['alpha','beta'].includes(apiId));assert(browser.executionIds.includes(session.value.executionId));assert.equal(event.url,base+prefix+'/apis/'+apiId+'/executions/'+session.value.executionId)
+      const action=cancel.observation.actions.find(a=>a.apiId===apiId&&a.button==='Cancel request');assert(action)
+      assert(cancel.startedAt<=action.startedAt&&action.startedAt<=at(event)&&at(event)<=action.completedAt&&action.completedAt<=cancel.completedAt)
+      assert(confirmed.completedAt<=at(request)&&at(request)<=action.startedAt&&events.indexOf(request)<index)
+      assert(cancel.source.timeOrigin===cancel.observation.timeOrigin&&cancel.observation.apis.find(a=>a.apiId===apiId)?.active===false)
+      assert.deepEqual(cancel.observation.sessions.filter(row=>row.key===session.key),[session]);assert.deepEqual(reload.observation.sessions.filter(row=>row.key===session.key),[session])
+      assert(cancel.completedAt<=reload.startedAt&&reload.completedAt<=resume.startedAt&&reload.observation.timeOrigin>cancel.source.timeOrigin)
+      const navigation=events.find((row,i)=>i>index&&row.kind==='document-navigation'&&row.documentId!==event.documentId&&row.frameId===request.frameId&&row.url===request.documentUrl&&reload.startedAt<=at(row)&&at(row)<=reload.completedAt);assert(navigation)
+      const recovery=events.find((row,i)=>i>events.indexOf(navigation)&&row.kind==='request'&&row.method==='GET'&&row.url===event.url&&row.documentId===navigation.documentId&&row.frameId===request.frameId&&resume.startedAt<=at(row)&&at(row)<=resume.completedAt);assert(recovery)
+      const response=events.find((row,i)=>i>events.indexOf(recovery)&&same(row,recovery)&&row.kind==='http-response'&&row.method==='GET'&&row.status===200&&at(recovery)<=at(row)&&at(row)<=resume.completedAt);assert(response)
+      proof={requestEventId:request.id,apiId,executionId:session.value.executionId,cancelStartedAt:action.startedAt,cancelCompletedAt:action.completedAt,navigationEventId:navigation.id,recoveryResponseEventId:response.id}
+     }catch{ /* An abort without the actual cancel action and original-ID recovery remains a failure. */ }
+     if(proof){add(event,'explicit-restart-cancel-with-original-result-recovery',proof);continue}
+     continue
+    }
+
     const reload=browser.checks.find(r=>r.id==='reload-without-post'&&r.status==='passed'&&r.source.url===request.documentUrl&&r.observation.path===sourcePath&&r.observation.timeOrigin>r.source.timeOrigin)
     const next=events.find((e,i)=>i>index&&e.kind==='document-navigation'&&e.documentId!==event.documentId&&e.frameId===request.frameId&&e.url===request.documentUrl)
     const recovered=next&&events.find((e,i)=>i>events.indexOf(next)&&e.kind==='http-response'&&e.url===event.url&&e.method==='GET'&&e.status===200&&e.documentId===next.documentId)

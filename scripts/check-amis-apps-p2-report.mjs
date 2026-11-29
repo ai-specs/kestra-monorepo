@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {p1NetworkTrace} from './amis-apps-p1-browser.mjs'
 import {amisP2Cases,amisP2PerModeCases} from './amis-apps-p2-cases.mjs'
-import {amisP2Expected,verifyAmisP2Persisted,verifyP2RestartReceipt} from './run-amis-apps-p2.mjs'
+import {amisP2Expected,p2TypedOutput,verifyAmisP2Persisted,verifyP2RestartReceipt} from './run-amis-apps-p2.mjs'
 import {classifyP2Diagnostics,bindP2Requests} from './amis-apps-p2-browser-driver.mjs'
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
 export function readP2Evidence(directory,ref) {
@@ -39,7 +39,19 @@ export function validateP2CaseSpecific(id,e) {
  if(/parallel|cancel|restart/.test(name)){
   const sessions=check('confirmed-original-executions');assert.equal(sessions.length,2);assert.equal(new Set(sessions.map(r=>r.value.executionId)).size,2)
   const reload=check('reload-without-post');assert.deepEqual(reload.sessions.filter(r=>sessions.some(s=>s.key===r.key)),sessions)
-  validateP2VisibleResults(check('resume-only-get'),['alpha','beta'],{recovered:true});if(name.startsWith('cancel'))check('cancel-alpha-only');if(name.startsWith('restart')){const restart=check('owned-jvm-restart');assert.equal(restart.restarted,true);verifyP2RestartReceipt(restart.receipt);assert.deepEqual(restart.receipt.executions.map(row=>row.id).sort(),sessions.map(row=>row.value.executionId).sort());assert.equal(restart.hostContainerId,restart.receipt.before.containerId);const step=checks.get('owned-jvm-restart');assert(step.startedAt<=restart.receipt.startedAt&&restart.receipt.completedAt<=step.completedAt);assert(!checks.has('cancel-waiting-before-restart')&&!checks.has('server-executions-completed'),'Restart must preserve the original in-flight recovery coverage')}
+  validateP2VisibleResults(check('resume-only-get'),['alpha','beta'],{recovered:true});if(name.startsWith('cancel'))check('cancel-alpha-only');if(name.startsWith('restart')){
+   const cancel=check('cancel-waiting-before-restart'),completed=check('server-executions-completed'),restart=check('owned-jvm-restart')
+   assert.deepEqual(cancel.sessions.filter(r=>sessions.some(s=>s.key===r.key)),sessions);assert.deepEqual(cancel.actions.map(a=>a.apiId),['alpha','beta'])
+   for(const action of cancel.actions){assert.equal(action.button,'Cancel request');assert(action.startedAt>=checks.get('cancel-waiting-before-restart').startedAt&&action.completedAt>=action.startedAt&&action.completedAt<=checks.get('cancel-waiting-before-restart').completedAt);assert(cancel.before.apis.find(a=>a.apiId===action.apiId)?.active);assert.equal(cancel.apis.find(a=>a.apiId===action.apiId)?.active,false)}
+   assert.equal(completed.timeoutMs,30000);assert(completed.startedAt>=checks.get('cancel-waiting-before-restart').completedAt&&completed.completedAt>=completed.startedAt&&completed.completedAt-completed.startedAt<completed.timeoutMs)
+   assert.deepEqual(completed.executions.map(row=>row.id).sort(),sessions.map(row=>row.value.executionId).sort());assert.deepEqual(completed.executions.map(row=>row.apiId).sort(),['alpha','beta'])
+   for(const row of completed.executions){assert.equal(row.state,'SUCCESS');assert.equal(row.executionPath,'/api/v1/main/executions/'+row.id);assert.equal(row.outputPath,'/api/v1/main/outputs/executions/'+row.id);assert.equal(row.resultOutput,row.apiId+'Response');assert.equal(row.outputStatus,200);assert(row.observedAt>=completed.startedAt&&row.observedAt<=completed.completedAt);assert.equal(sessions.find(s=>s.value.executionId===row.id)?.value.apiUrl,base+'/apis/'+row.apiId);assert.deepEqual(row.output,p2TypedOutput(row.apiId,e.expected.marker))}
+   assert.equal(restart.restarted,true);verifyP2RestartReceipt(restart.receipt);assert.deepEqual(restart.receipt.completion,completed);assert.deepEqual(restart.receipt.executions.map(row=>row.id).sort(),sessions.map(row=>row.value.executionId).sort());assert.equal(restart.hostContainerId,restart.receipt.before.containerId)
+   const step=checks.get('owned-jvm-restart');assert(completed.completedAt<=step.startedAt&&step.startedAt<=restart.receipt.startedAt&&restart.receipt.completedAt<=step.completedAt);assert(checks.get('reload-without-post').startedAt>=step.completedAt);assert(checks.get('resume-only-get').startedAt>=checks.get('reload-without-post').completedAt)
+   const trace=browser.trace,afterCancel=trace.filter(r=>r.method==='POST'&&Date.parse(r.observedAt)>=checks.get('cancel-waiting-before-restart').startedAt);assert.equal(afterCancel.length,0)
+   assert.equal(trace.filter(r=>r.method==='POST').length,2,'Restart recovery must not replay POST')
+   for(const row of completed.executions)assert(trace.some(r=>r.method==='GET'&&new URL(r.url).pathname===base+'/apis/'+row.apiId+'/executions/'+row.id&&Date.parse(r.observedAt)>=checks.get('resume-only-get').startedAt&&Date.parse(r.observedAt)<=checks.get('resume-only-get').completedAt&&r.responses.some(response=>response.status===200)),'Original execution recovery GET missing')
+  }
  }
  if(name==='forged-api-and-cross-api-execution-rejected'){check('forged-and-cross-api');required(base+'/apis/alpha','POST',400);assert(requests.some(r=>r.method==='GET'&&r.path.startsWith(base+'/apis/beta/executions/')&&r.status===404))}
  if(name==='cross-flow-and-namespace-execution-rejected'){check('cross-flow-namespace-polls');assert(requests.some(r=>r.path.startsWith('/company.amis.a/other-app/apis/alpha/executions/')&&r.status===404));assert(requests.some(r=>r.path.startsWith('/company.amis.b/multi-app/apis/alpha/executions/')&&r.status===(id.startsWith('B-')?403:404)))}
