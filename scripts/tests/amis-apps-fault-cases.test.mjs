@@ -256,3 +256,27 @@ test('malformed positive event metadata fails closed and never serializes the re
     assert.equal(error.report.completed,false);assert(!JSON.stringify(error.report).includes('private-never-publish'));return true
   })
 })
+
+test('fault restart passes original generation into the live readiness barrier before checks',async()=>{
+  const {options}=setup('A');let waits=0
+  options.probe.waitForReady=async({previousGeneration})=>{
+    const report=await options.probe.snapshot()
+    assert.notEqual(report.generation,previousGeneration);waits++;return report
+  }
+  const report=await runAmisFaultCases(options)
+  assert.equal(waits,6);assert.equal(report.completed,true)
+})
+test('probe timeout retains exact safe reason, sends no fault requests and restores',async()=>{
+  const {options}=setup('A')
+  options.probe.waitForReady=async()=>{
+    const error=new Error('private-never-publish');error.code='AMIS_PROBE_READINESS_TIMEOUT'
+    error.probeDiagnostic={reason:'listeners:storageListener',timeoutMs:120000};throw error
+  }
+  await assert.rejects(runAmisFaultCases(options),error=>{
+    const fault=error.report.cases[0].faults[0]
+    assert.equal(fault.safeError,'AMIS_PROBE_READINESS_TIMEOUT')
+    assert.deepEqual(fault.probeDiagnostic,{reason:'listeners:storageListener',timeoutMs:120000})
+    assert.deepEqual(fault.checks,[]);assert.equal(fault.restoration.status,'passed')
+    assert(!JSON.stringify(error.report).includes('private-never-publish'));return true
+  })
+})

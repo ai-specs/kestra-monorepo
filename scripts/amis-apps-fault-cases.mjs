@@ -105,7 +105,7 @@ export async function runAmisFaultCases({mode,base,env,originalVariant,account,t
     if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).filter(([key])=>!/password|token|cookie|secret/i.test(key)).map(([key,item])=>[key,clean(item)]))
     return value
   }
-  const safeFailure=error=>['AMIS_EFFECTS_CHANGED','AMIS_OBSERVER_FAILED','AMIS_RESPONSE_ASSERTION','AMIS_REQUEST_FAILED'].includes(error.code)?error.code:error instanceof assert.AssertionError?'AssertionError':error.message==='Native HTTP regression failed'?error.message:'Operation failed; private runner diagnostics retained by caller'
+  const safeFailure=error=>['AMIS_PROBE_READINESS_TIMEOUT','AMIS_EFFECTS_CHANGED','AMIS_OBSERVER_FAILED','AMIS_RESPONSE_ASSERTION','AMIS_REQUEST_FAILED'].includes(error.code)?error.code:error instanceof assert.AssertionError?'AssertionError':error.message==='Native HTTP regression failed'?error.message:'Operation failed; private runner diagnostics retained by caller'
   const save=async()=>{
     try{await persist(clean(structuredClone(report)))}catch(cause){
       report.completed=false;report.persistenceFailure=true
@@ -174,7 +174,7 @@ export async function runAmisFaultCases({mode,base,env,originalVariant,account,t
         entry.preFaultIdentity=structuredClone(session.identity)
         entry.preFaultProbe=snapshot(await probe.snapshot())
         await env.reconfigure(structuredClone(fault.variant))
-        const faultProbe=snapshot(await probe.snapshot())
+        const faultProbe=snapshot(await (probe.waitForReady ? probe.waitForReady({previousGeneration:entry.preFaultProbe.generation}) : probe.snapshot()))
         entry.crossJvm={sourceGeneration:entry.preFaultProbe.generation,faultGeneration:faultProbe.generation,sessionSource:'original-graph-production-login',newIdentityRequestedDuringFault:false}
         assert.notEqual(faultProbe.generation,entry.preFaultProbe.generation,'Fault did not start a new JVM generation')
         entry.baseline=await stable()
@@ -215,7 +215,7 @@ export async function runAmisFaultCases({mode,base,env,originalVariant,account,t
         for(const key of counters)assert.equal(nativeAfter[key],nativeBefore[key],'Native request reached AMIS lookup: '+key)
         entry.native.status='passed'
         entry.status='passed'
-      }catch(error){failed=error;entry.status='failed';entry.safeError=safeFailure(error);if(entry.native?.status==='running')entry.native.status='failed';if(error.nativeReport)entry.native=error.nativeReport}
+      }catch(error){failed=error;entry.status='failed';entry.safeError=safeFailure(error);if(error.code==='AMIS_PROBE_READINESS_TIMEOUT')entry.probeDiagnostic=error.probeDiagnostic;if(entry.native?.status==='running')entry.native.status='failed';if(error.nativeReport)entry.native=error.nativeReport}
       finally {
         try {
           await env.reconfigure(structuredClone(originalVariant))

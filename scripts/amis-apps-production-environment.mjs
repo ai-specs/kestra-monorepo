@@ -13,6 +13,35 @@ import {redactOwnedServiceLog} from './owned-service-log.mjs'
 
 const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex')
 const password = () => randomBytes(24).toString('hex') + 'aA1!'
+const probeListeners = ['flowRepositoryListener', 'flowMetaStoreListener', 'storageListener', 'namespaceFactoryListener', 'authorizationListener']
+const probeCounters = ['flowLookup', 'flowMeta', 'schemaStorage', 'storageCalls', 'namespaceResolve', 'flowAuthorization']
+
+// Retry initialization only. Integrity and malformed evidence must fail immediately.
+export async function waitForAmisProbe({read, previousGeneration, timeoutMs = 120000, intervalMs = 250}) {
+  assert(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 120000)
+  assert(Number.isSafeInteger(intervalMs) && intervalMs > 0)
+  const deadline = Date.now() + timeoutMs
+  let reason = 'unreadable'
+  for (;;) {
+    const report = await read()
+    if (report !== null) {
+      assert.equal(report.integrity, 'ok', 'Probe integrity invalid')
+      assert(typeof report.generation === 'string' && report.generation.length > 0, 'Probe generation missing')
+      assert(Number.isSafeInteger(report.processId) && report.processId > 0, 'Probe process missing')
+      for (const key of probeCounters) assert(Number.isSafeInteger(report[key]) && report[key] >= 0, 'Probe counter invalid: ' + key)
+      const missing = probeListeners.filter(key => report.readiness?.[key] !== true)
+      reason = missing.length ? 'listeners:' + missing.join(',') : report.generation === previousGeneration ? 'stale-generation' : null
+      if (reason === null) return report
+    }
+    if (Date.now() >= deadline) {
+      const error = new Error('Probe readiness timeout: ' + reason)
+      error.code = 'AMIS_PROBE_READINESS_TIMEOUT'
+      error.probeDiagnostic = {reason, timeoutMs}
+      throw error
+    }
+    await wait(Math.min(intervalMs, Math.max(1, deadline - Date.now())))
+  }
+}
 
 /** Root-owned production deployment. Caller first verifies published inputs and
  * pauses any pre-existing PostgreSQL itself. This module never stops user resources.
@@ -188,11 +217,30 @@ export function createAmisProductionEnvironment({directory, rootDirectory, selec
     await active.effects.waitForIdle()
     await active.effects.waitForStable()
   }
-  const probe = {snapshot() {
+  const readProbe = () => {
     assert(active && probeJar, 'Live probe and active deployment required')
-    const report = JSON.parse(docker(['exec', active.deployment.kestraContainer, 'cat', '/tmp/amis-acceptance-probe/counts.json']))
+    return JSON.parse(docker(['exec', active.deployment.kestraContainer, 'cat', '/tmp/amis-acceptance-probe/counts.json']))
+  }
+  const probe = {async waitForReady({previousGeneration}) {
+    const deployment = active.deployment
+    const actual = await manager.inspect()
+    assert.equal(actual.owner, project, 'Probe owner mismatch')
+    assert.equal(actual.kestraContainer, deployment.kestraContainer, 'Probe container mismatch')
+    const report = await waitForAmisProbe({previousGeneration, read: () => {
+      // Missing file is an initialization state; other Docker/JSON failures remain fatal.
+      const present = execute('docker', ['exec', deployment.kestraContainer, 'sh', '-c',
+        'if test -f /tmp/amis-acceptance-probe/counts.json; then cat /tmp/amis-acceptance-probe/counts.json; else printf null; fi'],
+      {encoding:'utf8', timeout:3000, maxBuffer:1024 * 1024})
+      return JSON.parse(present)
+    }})
+    assert.equal(active.deployment, deployment, 'Probe deployment changed while waiting')
+    assert.match(docker(['exec', deployment.kestraContainer, 'readlink', '/proc/' + report.processId + '/exe']), /\/java$/, 'Probe process is not the live JVM')
+    return report
+  }, snapshot() {
+    assert(active && probeJar, 'Live probe and active deployment required')
+    const report = readProbe()
     assert.equal(report.integrity, 'ok')
-    assert(Object.values(report.readiness).every(value => value === true),
+    assert(probeListeners.every(key => report.readiness?.[key] === true),
       'Probe listener not initialized: ' + Object.entries(report.readiness).filter(([, ready]) => ready !== true).map(([name]) => name).join(', '))
     return report
   }}

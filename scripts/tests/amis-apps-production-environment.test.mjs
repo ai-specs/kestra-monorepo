@@ -64,6 +64,8 @@ function setup(t, config = {}) {
       return JSON.stringify(raw)
     }
     assert.equal(args[0],'exec')
+    if(args.includes('sh'))return JSON.stringify(config.probeReport ?? probeReady())
+    if(args.includes('readlink'))return config.probeExecutable ?? '/opt/java/openjdk/bin/java'
     if(args.includes('test'))return ''
     assert(args.includes('sha256sum'))
     const path=args.at(-1)
@@ -112,7 +114,7 @@ function setup(t, config = {}) {
       assert(path.startsWith('/api/v1/main/flows/'));return Response.json(flows.get(path.slice('/api/v1/main/flows/'.length)))
     }
   })
-  const env=createAmisProductionEnvironment({directory:join(parent,'run'),rootDirectory:resolve('.'),selected,...(config.pollTimeoutMs!==undefined?{pollTimeoutMs:config.pollTimeoutMs}:{}),
+  const env=createAmisProductionEnvironment({directory:join(parent,'run'),rootDirectory:resolve('.'),selected,...(config.probe?{probeJar:amisJar}:{}),...(config.pollTimeoutMs!==undefined?{pollTimeoutMs:config.pollTimeoutMs}:{}),
     transport:{execFileSync,managerRunner,effectsRunner,clientFactory,fetch:async()=>Response.json({issuer:base}),
       provisionActors:async()=>({private:{actors:[]},public:{transport:'explicit-test-double'}})}})
   return {env,queries,files,flows,identities,containers,foreign:()=>{foreign=true},wrongDb:()=>{wrongDb=true}}
@@ -263,4 +265,46 @@ test('bounded plugin poll timeout is passed through Compose to the owned host',a
 })
 for(const invalid of [0,-1,300001,0.5,NaN,'5000'])test('reject invalid published poll timeout '+invalid,t=>{
   assert.throws(()=>setup(t,{pollTimeoutMs:invalid}),/poll timeout/)
+})
+
+// Readiness transport only; these checks never start Docker.
+const probeReady = () => ({generation:'new',processId:1,integrity:'ok',
+  readiness:Object.fromEntries(['flowRepositoryListener','flowMetaStoreListener','storageListener','namespaceFactoryListener','authorizationListener'].map(key=>[key,true])),
+  flowLookup:0,flowMeta:0,schemaStorage:0,storageCalls:0,namespaceResolve:0,flowAuthorization:0})
+test('probe barrier waits for file, every listener and a new generation', async()=>{
+  const {waitForAmisProbe}=await import('../amis-apps-production-environment.mjs')
+  const partial=probeReady();delete partial.readiness.storageListener
+  const stale={...probeReady(),generation:'old'}
+  const reads=[null,partial,stale,probeReady()]
+  const result=await waitForAmisProbe({read:()=>reads.shift(),previousGeneration:'old',timeoutMs:1000,intervalMs:1})
+  assert.equal(result.generation,'new');assert.equal(reads.length,0)
+})
+for(const state of ['missing','stale','listener'])test('probe barrier bounded timeout: '+state,async()=>{
+  const {waitForAmisProbe}=await import('../amis-apps-production-environment.mjs')
+  const report=probeReady();if(state==='stale')report.generation='old';if(state==='listener')report.readiness.authorizationListener=false
+  await assert.rejects(waitForAmisProbe({read:()=>state==='missing'?null:report,previousGeneration:'old',timeoutMs:5,intervalMs:1}),error=>{
+    assert.equal(error.code,'AMIS_PROBE_READINESS_TIMEOUT')
+    assert.equal(error.probeDiagnostic.reason,state==='missing'?'unreadable':state==='stale'?'stale-generation':'listeners:authorizationListener')
+    return true
+  })
+})
+for(const broken of ['integrity','processId','flowLookup'])test('probe barrier rejects malformed '+broken+' without retry',async()=>{
+  const {waitForAmisProbe}=await import('../amis-apps-production-environment.mjs')
+  const report=probeReady();report[broken]=broken==='integrity'?'failed':-1
+  let reads=0
+  await assert.rejects(waitForAmisProbe({read:()=>{reads++;return report},timeoutMs:1000,intervalMs:1}))
+  assert.equal(reads,1)
+})
+
+for(const problem of ['none','foreign','process'])test('live probe readiness adapter checks owner and JVM: '+problem,async t=>{
+  const f=setup(t,{probe:true,...(problem==='process'?{probeExecutable:'/usr/bin/sh'}:{})})
+  t.mock.method(AmisSideEffects.prototype,'waitForStable',async function(){return {snapshot:this.snapshot()}})
+  await f.env.startPostgres();await f.env.useMode('A')
+  if(problem==='foreign') {
+    const inspect=f.env.manager.inspect
+    f.env.manager.inspect=async()=>({...await inspect(),owner:'foreign'})
+  }
+  if(problem==='none')assert.equal((await f.env.probe.waitForReady({previousGeneration:'old'})).generation,'new')
+  else await assert.rejects(f.env.probe.waitForReady({previousGeneration:'old'}),problem==='foreign'?/owner mismatch/:/live JVM/)
+  await f.env.manager.cleanup()
 })
