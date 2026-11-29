@@ -1,7 +1,15 @@
 const pathPattern=/^\/company\.amis\.a\/p1-[a-z-]+\/apis\/run\/executions\/([A-Za-z0-9_-]+)$/
 const identity=(a,b)=>a.documentId===b.documentId&&a.requestId===b.requestId&&a.url===b.url&&a.method===b.method
 const sameDocument=(a,b)=>a&&b&&a.url===b.url&&Number.isFinite(a.timeOrigin)&&a.timeOrigin===b.timeOrigin
-const pending=(observation,url,id)=>observation?.recovery?.some(r=>r.value?.version===1&&r.value.phase==='pending'&&r.value.executionId===id&&r.value.executionUrl===new URL(url).pathname&&r.value.apiUrl===new URL(url).pathname.split('/executions/')[0])
+// Recovery versions have distinct storage identities; neither is a wildcard.
+const pendingValue=(value,api,id)=>[1,2].includes(value?.version)&&value.phase==='pending'&&typeof id==='string'&&/^[A-Za-z0-9_-]+$/.test(id)&&value.executionId===id&&value.apiUrl===api&&value.executionUrl===api+'/executions/'+id&&Object.keys(value).every(k=>['version','phase','apiUrl','executionId','executionUrl'].includes(k))
+const pending=(observation,url,id)=>{
+ const execution=new URL(url),page=new URL(observation.url)
+ const route=/^\/([^/]+)\/([^/]+)\/pages\/([^/]+)$/.exec(page.pathname)
+ const api=execution.pathname.split('/executions/')[0],apiId=api.split('/').at(-1)
+ if(!route||page.origin!==execution.origin||page.search||page.hash||api!==`/${route[1]}/${route[2]}/apis/${apiId}`)return false
+ return observation.recovery?.some(({key,value})=>pendingValue(value,api,id)&&key===`amis.execution.v${value.version}:${route[1]}/${route[2]}/${route[3]}`+(value.version===2?`/${apiId}`:''))
+}
 const afterSuccess=(after,marker)=>after?.busy==='false'&&Array.isArray(after.alert)&&after.alert.length===0&&typeof marker==='string'&&marker.length>0&&after.text?.includes('Saved: '+marker)
 
 /** Narrow exception only; returns all unproved request failures as errors.
@@ -66,7 +74,7 @@ export function classifyP1SchemaUnloadDiagnostics({events,base,browser}) {
    const schemaResponse=events.find((e,i)=>i>returnNav&&e.kind==='http-response'&&e.method==='GET'&&e.status===200&&e.url===event.url&&e.documentId===leave.documentId&&events.some((r,j)=>j>returnNav&&j<i&&r.kind==='request'&&r.resourceType==='Fetch'&&r.documentUrl===page&&identity(r,e)))
    if(!schemaResponse||events.some(e=>e.kind==='request-failed'&&e.documentId===leave.documentId&&e.url===event.url))throw Error()
    const confirmed=checks.slice(0,leaveIndex).find(c=>c.id==='confirmed-execution-before-refresh'&&c.status==='passed'&&c.observation?.confirmedBeforeReload===true)?.observation.recovery
-   if(!confirmed||confirmed.phase!=='pending'||confirmed.apiUrl!==api||confirmed.executionUrl!==api+'/executions/'+confirmed.executionId)throw Error()
+   if(!pendingValue(confirmed,api,confirmed?.executionId))throw Error()
    const resumeIndex=checks.findIndex((c,i)=>i>leaveIndex&&c.id==='resume-original'&&c.status==='passed'&&c.observation?.nativeResume===true&&sameDocument(c.sourceDocument,leave.after))
    const marker=checks.find(c=>c.id==='fill-slow'&&c.status==='passed')?.observation?.marker
    const success=checks.find((c,i)=>i>resumeIndex&&resumeIndex>=0&&c.id==='visible-result'&&c.status==='passed'&&sameDocument(c.sourceDocument,leave.after)&&afterSuccess(c.observation?.after??c.observation,marker))
