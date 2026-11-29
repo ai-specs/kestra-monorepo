@@ -16,6 +16,49 @@ function responseFor(e,request){return one(e.diagnostics.responses.filter(r=>sam
 function fixedResponse(e,request){if(request.source==='native-or-business-read'){assert.equal(request.method,'GET');assert(request.reference&&request.bodySha256);assert.equal(request.httpStatus,request.status);return request}return responseFor(e,request)}
 function originalAlpha(e){return one(e.flows.flatMap(f=>f.apis).filter(a=>a.apiId==='alpha').flatMap(a=>a.executionIds),'Original alpha execution required')}
 function cancelledReplacement(e,request){return [p2ProductionIds[12],p2ProductionIds[17]].includes(e.caseId)&&request.method==='GET'&&request.documentId===e.documentReplacement?.before?.documentId&&e.diagnostics.errors.some(error=>error.source==='requestfailed'&&error.failure==='net::ERR_ABORTED'&&same(error,request))}
+// c is the separately downloaded, provenance/hash-checked collector, never e.collectorEvents.
+export function validateP16Recovery(e,c){
+ assert.equal(e.caseId,p2ProductionIds[15]);assert(Array.isArray(c?.events),'External P16 collector required')
+ const actual=value=>{assert(value?.id);assert.deepEqual(one(c.events.filter(x=>x.id===value.id),'P16 external receipt absent'),value);return value}
+ const before=actual(e.pendingBeforeLogout),after=actual(e.cancelledBeforeLogout),cancel=actual(e.reloginCancelAction),stored=actual(e.recoveryBeforeLogout),login=actual(e.recoveryAfterLogin),resume=actual(e.reloginResumeAction),done=actual(e.reloginRecovered)
+ const id=originalAlpha(e);assert.equal(e.sessionLoss?.executionId,id);assert.match(id,/^[A-Za-z0-9_-]+$/)
+ const target=apiPath('alpha')+'/executions/'+id,expected={version:2,phase:'pending',apiUrl:apiPath('alpha'),executionId:id,executionUrl:target}
+ for(const value of [stored,login]){assert.equal(value.kind,'recovery-observation');assert.deepEqual(value.recovery,expected)}
+ for(const value of [before,after,done]){assert.equal(value.kind,'dom-observation');assert(Number.isFinite(value.timeOrigin))}
+ for(const value of [cancel,resume]){assert.equal(value.kind,'user-action');assert.equal(value.apiId,'alpha');assert.equal(value.executionId,id)}
+ assert.equal(cancel.action,'cancel-alpha-request');assert.equal(cancel.button,'Cancel request');assert.equal(cancel.before,before.id);assert.equal(cancel.after,after.id);assert.equal(resume.action,'resume-alpha-query')
+ assert(before.documentId&&[cancel,after,stored].every(x=>x.documentId===before.documentId));assert(login.documentId&&[resume,done].every(x=>x.documentId===login.documentId));assert.notEqual(before.documentId,login.documentId)
+ assert.equal(before.timeOrigin,after.timeOrigin);assert(done.timeOrigin>before.timeOrigin)
+ assert([before,cancel,after,stored,login,resume,done].every(x=>Number.isFinite(x.at)))
+ assert(before.at<=cancel.at&&cancel.at<=after.at&&after.at<=stored.at&&stored.at<=e.logout.at&&e.logout.at<=login.at&&login.at<=resume.at&&resume.at<=done.at)
+ assert(after.at-cancel.at<=30000&&done.at-resume.at<=30000)
+ const region=value=>one(value.apis.filter(a=>a.apiId==='alpha'),'P16 alpha DOM absent')
+ assert(region(before).text.includes(id));assert(region(before).buttons.some(b=>b.text==='Cancel request'&&!b.disabled))
+ assert(region(after).text.includes(id));assert(region(after).buttons.some(b=>b.text==='Resume result query'&&!b.disabled));assert(!region(after).buttons.some(b=>b.text==='Cancel request'))
+ const post=one(e.diagnostics.requests.filter(r=>r.method==='POST'),'P16 exactly one POST required');assert.equal(post.path,apiPath('alpha'));assert.equal(post.documentId,before.documentId);assert.equal(post.inputs.action,'slow')
+ const confirmation=responseFor(e,post);assert.equal(confirmation.httpStatus,202);assert.equal(confirmation.executionId,id);assert.equal(confirmation.resultReady,false);assert(confirmation.at<=before.at)
+ assert(!e.diagnostics.responses.some(r=>r.method==='GET'&&r.path===target&&r.resultReady===true&&r.at<=cancel.at),'P16 result consumed before cancellation')
+ const denied=one(e.diagnostics.requests.filter(r=>r.method==='GET'&&r.path===target&&r.source==='browser-cookie-request-client'&&r.at>=e.logout.at&&r.at<=login.at),'P16 logged-out original ID query absent')
+ assert.equal(responseFor(e,denied).httpStatus,401);assert(responseFor(e,denied).at<=login.at)
+ const gets=e.diagnostics.requests.filter(r=>r.documentId===resume.documentId&&r.at>=resume.at&&r.at<=done.at);assert(gets.length)
+ assert(gets.every(r=>r.method==='GET'&&r.path===target&&r.source!=='browser-cookie-request-client'))
+ const success=one(e.diagnostics.responses.filter(r=>gets.some(q=>same(q,r))&&r.method==='GET'&&r.path===target&&r.httpStatus===200&&r.executionId===id&&r.resultReady===true&&r.at<=done.at),'P16 original ID successful browser recovery absent')
+ const execution=one(e.flows.flatMap(f=>f.apis.flatMap(a=>a.executions)).filter(x=>x.id===id),'P16 original persisted execution absent');assert.equal(execution.inputs.action,'slow')
+ for(const field of ['selectedOutput','persistedOutput','outputApi'])assert.deepEqual(success.data,execution[field])
+ assert(region(done).text.includes(success.data.marker))
+ return {id,target,before,after,cancel,stored,login,resume,done,post}
+}
+export function validateP16Cancellation(e,error,c){
+ const p=validateP16Recovery(e,c);assert.equal(error.source,'requestfailed');assert.equal(error.failure,'net::ERR_ABORTED');assert.equal(error.method,'GET');assert.equal(error.path,p.target)
+ const request=one(e.diagnostics.requests.filter(r=>same(r,error)),'P16 cancelled request absent');assert.equal(request.method,'GET');assert.equal(request.path,p.target);assert.equal(request.documentId,p.cancel.documentId);assert.notEqual(request.source,'browser-cookie-request-client')
+ const raw=one(c.events.filter(r=>r.kind==='request'&&same(r,request)),'P16 raw cancelled request absent');assert.equal(raw.method,'GET');assert.equal(new URL(raw.url).pathname,p.target);assert.equal(raw.at,request.at)
+ const failed=one(c.events.filter(r=>r.kind==='failed'&&same(r,request)),'P16 real cancellation absent');assert.equal(failed.errorText,'net::ERR_ABORTED');assert.equal(failed.cancelled,true)
+ const terminal=one(c.events.filter(r=>r.kind==='playwright-terminal'&&same(r,request)),'P16 failed Playwright terminal absent');assert.equal(terminal.terminal,'failed');assert.equal(terminal.errorText,'net::ERR_ABORTED')
+ assert(request.at<=p.cancel.at&&p.cancel.at-request.at<=30000);assert(error.at>=p.cancel.at&&error.at<=p.after.at);assert(failed.at>=p.cancel.at&&failed.at<=p.after.at);assert(terminal.at>=failed.at&&terminal.at<=p.after.at)
+ assert(!c.events.some(r=>r.kind==='response'&&same(r,request)),'P16 cancelled request already received response');assert(!e.diagnostics.responses.some(r=>same(r,request)))
+ return {reason:'exact-P16-user-cancel-original-alpha-poll',requestId:request.requestId,executionId:p.id,status:'aborted',failure:'net::ERR_ABORTED'}
+}
+function p16Cancelled(e,request){return e.caseId===p2ProductionIds[15]&&request.method==='GET'&&e.diagnostics.errors.some(error=>error.source==='requestfailed'&&error.failure==='net::ERR_ABORTED'&&same(error,request))}
 export function validateP14PauseCancellation(e,error,c){
  assert.equal(e.caseId,p2ProductionIds[13],'P14 cancellation only');assert.equal(error.source,'requestfailed');assert.equal(error.failure,'net::ERR_ABORTED')
  const request=one(e.diagnostics.requests.filter(r=>same(r,error)),'P14 cancelled source request absent');assert.equal(request.method,'GET')
@@ -102,6 +145,7 @@ function closure(e){
   const fault=e.expectedTransportFailure
   if(fault&&same(request,fault)){assert.equal(e.caseId,p2ProductionIds[14]);assert.equal(request.method,'POST');assert.equal(request.path,apiPath('alpha'));assert.equal(e.diagnostics.responses.filter(r=>same(r,request)).length,0,'Dropped response was delivered');continue}
   if(e.abandonedRequests?.some(r=>same(r,request))){assert.equal(e.diagnostics.responses.filter(r=>same(r,request)).length,0);assert([p2ProductionIds[12],p2ProductionIds[17]].includes(e.caseId));assert.equal(request.method,'GET');continue}
+  if(p16Cancelled(e,request)){assert.equal(e.diagnostics.responses.filter(r=>same(r,request)).length,0);continue}
   if(cancelledReplacement(e,request)){assert.equal(e.diagnostics.responses.filter(r=>same(r,request)).length,0);continue}
   if(e.caseId===p2ProductionIds[13]&&request.method==='GET'&&e.diagnostics.errors.some(error=>error.source==='requestfailed'&&error.failure==='net::ERR_ABORTED'&&same(error,request))){assert.equal(e.diagnostics.responses.filter(r=>same(r,request)).length,0);continue}
   responseFor(e,request)
@@ -142,7 +186,7 @@ export function validateP2PublishedCase(id,e,plan) {
    if(id.includes('declared-invalid-output')){assert.equal(x.resultHttpStatus,409);assert.equal(x.resultReady,false)}
    else {for(const field of ['selectedOutput','persistedOutput','outputApi']){assert(object(x[field]));assert.deepEqual(x[field],fixed.expectedOutput)}assert.equal(x.selectedOutput.api,api.apiId);assert.equal(x.selectedOutput.marker,'P2-'+api.apiId.toUpperCase());assert.equal(x.selectedOutput.inputMarker,x.inputs.marker);assert.equal(x.selectedOutput.quantity,3);assert.equal(x.selectedOutput.enabled,true);assert.deepEqual(x.selectedOutput.tags,['one','two']);assert.equal(x.selectedOutput[api.apiId==='alpha'?'alphaOnly':'betaOnly'],api.apiId==='alpha'?'alpha-value':true);assert(!((api.apiId==='alpha'?'betaOnly':'alphaOnly') in x.selectedOutput))}
   }
-  for(const req of api.requests){assert(req.requestId&&req.documentId);assert(req.method==='POST'&&req.path===path||req.method==='GET'&&api.executionIds.some(x=>req.path===path+'/executions/'+x)||attack(e,req),'Unapproved API request');assert(api.responses.some(r=>same(r,req))||e.expectedTransportFailure&&same(e.expectedTransportFailure,req)||e.abandonedRequests?.some(r=>same(r,req))||cancelledReplacement(e,req),'Unpaired request')}
+  for(const req of api.requests){assert(req.requestId&&req.documentId);assert(req.method==='POST'&&req.path===path||req.method==='GET'&&api.executionIds.some(x=>req.path===path+'/executions/'+x)||attack(e,req),'Unapproved API request');assert(api.responses.some(r=>same(r,req))||e.expectedTransportFailure&&same(e.expectedTransportFailure,req)||e.abandonedRequests?.some(r=>same(r,req))||cancelledReplacement(e,req)||p16Cancelled(e,req),'Unpaired request')}
   for(const response of api.responses)assert(api.requests.some(req=>req.requestId===response.requestId&&req.documentId===response.documentId),'Orphan response')
   const confirmed=api.responses.filter(r=>r.method==='POST'&&[200,202].includes(r.httpStatus)).map(r=>r.executionId)
   if(e.expectedTransportFailure&&api.apiId==='alpha')confirmed.push(e.expectedTransportFailure.executionId)
@@ -245,6 +289,7 @@ export function validateP2Errors(e,c){
    const cancelled=e.diagnostics.requests.find(r=>same(r,error))
    if(cancelled&&cancelledReplacement(e,cancelled)){validateP2Abandoned(e,cancelled,c.events,{cancelled:true});proof={reason:'exact-original-poll-cancelled-on-document-replacement',requestId:cancelled.requestId,executionId:cancelled.path.split('/').at(-1)}}
    if(e.caseId===p2ProductionIds[13])proof=validateP14PauseCancellation(e,error,c)
+   if(e.caseId===p2ProductionIds[15])proof=validateP16Cancellation(e,error,c)
   }
   if(error.source==='console'&&error.category==='network-console-error'&&request&&c.events.some(r=>r.kind==='network-console'&&same(r,error))){
    if(refusalStatus&&request.method==='POST'&&request.path===apiPath('alpha')&&response?.httpStatus===refusalStatus)proof={reason:'exact-case-post-refusal-console',requestId:request.requestId,status:refusalStatus}
@@ -359,6 +404,7 @@ export function validateP2PublishedCollector(e,c,{read}={}) {
   const entity=one(c.events.filter(r=>r.kind==='http-entity'&&same(r,request)),'Cookie client raw entity receipt absent');assert.equal(entity.status,response.httpStatus);assert.equal(entity.method,request.method);assert.equal(new URL(entity.url).pathname,request.path);const body=validateP2RawEntity(entity,read)
   const business=request.path.startsWith('/company.p2/')&&request.path.includes('/apis/');for(const key of ['executionId','executionState','resultReady','data'])if(response[key]!==undefined)assert.deepEqual(response[key],body[key]);if(business&&[200,202].includes(response.httpStatus)){assert(response.executionId!==undefined,'Business execution ID absent');assert(response.resultReady!==undefined,'Business readiness absent');assert(response.data!==undefined,'Business data absent')}
  }
+ if(e.caseId===p2ProductionIds[15])validateP16Recovery(e,c)
  validateP2Errors(e,c)
  validateP2NativeEvidence(e,c,read)
  if(e.expectedTransportFailure){const actual=e.expectedTransportFailure.actualResponse;const body=validateP2RawEntity(actual,read);for(const key of ['executionId','executionState','resultReady','executionUrl','status'])assert.deepEqual(actual.body[key],body[key])}

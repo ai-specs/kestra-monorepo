@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {p1NetworkTrace} from './amis-apps-p1-browser.mjs'
 import {amisP2Cases,amisP2PerModeCases} from './amis-apps-p2-cases.mjs'
-import {amisP2Expected,verifyAmisP2Persisted} from './run-amis-apps-p2.mjs'
+import {amisP2Expected,verifyAmisP2Persisted,verifyP2RestartReceipt} from './run-amis-apps-p2.mjs'
 import {classifyP2Diagnostics,bindP2Requests} from './amis-apps-p2-browser-driver.mjs'
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
 export function readP2Evidence(directory,ref) {
@@ -39,7 +39,7 @@ export function validateP2CaseSpecific(id,e) {
  if(/parallel|cancel|restart/.test(name)){
   const sessions=check('confirmed-original-executions');assert.equal(sessions.length,2);assert.equal(new Set(sessions.map(r=>r.value.executionId)).size,2)
   const reload=check('reload-without-post');assert.deepEqual(reload.sessions.filter(r=>sessions.some(s=>s.key===r.key)),sessions)
-  validateP2VisibleResults(check('resume-only-get'),['alpha','beta'],{recovered:true});if(name.startsWith('cancel'))check('cancel-alpha-only');if(name.startsWith('restart')){check('cancel-waiting-before-restart');check('server-executions-completed');assert.equal(check('owned-jvm-restart').restarted,true)}
+  validateP2VisibleResults(check('resume-only-get'),['alpha','beta'],{recovered:true});if(name.startsWith('cancel'))check('cancel-alpha-only');if(name.startsWith('restart')){const restart=check('owned-jvm-restart');assert.equal(restart.restarted,true);verifyP2RestartReceipt(restart.receipt);assert.deepEqual(restart.receipt.executions.map(row=>row.id).sort(),sessions.map(row=>row.value.executionId).sort());assert.equal(restart.hostContainerId,restart.receipt.before.containerId);const step=checks.get('owned-jvm-restart');assert(step.startedAt<=restart.receipt.startedAt&&restart.receipt.completedAt<=step.completedAt);assert(!checks.has('cancel-waiting-before-restart')&&!checks.has('server-executions-completed'),'Restart must preserve the original in-flight recovery coverage')}
  }
  if(name==='forged-api-and-cross-api-execution-rejected'){check('forged-and-cross-api');required(base+'/apis/alpha','POST',400);assert(requests.some(r=>r.method==='GET'&&r.path.startsWith(base+'/apis/beta/executions/')&&r.status===404))}
  if(name==='cross-flow-and-namespace-execution-rejected'){check('cross-flow-namespace-polls');assert(requests.some(r=>r.path.startsWith('/company.amis.a/other-app/apis/alpha/executions/')&&r.status===404));assert(requests.some(r=>r.path.startsWith('/company.amis.b/multi-app/apis/alpha/executions/')&&r.status===(id.startsWith('B-')?403:404)))}
@@ -57,7 +57,16 @@ export function validateP2CaseSpecific(id,e) {
  if(name==='refusal-and-revocation-have-no-delayed-effects'){
   check('positive-control');check('csrf-denial');required(base+'/apis/alpha','POST',403)
   if(id.startsWith('A-')){check('anonymous-denial');required(base+'/apis/alpha','POST',401)}
-  if(id.startsWith('B-')){check('denial-entry-only');check('denial-zero-grant');check('revocation-refresh');const refresh=browser.controls.find(r=>r.action==='refresh');assert(refresh?.signatureVerified===true&&refresh.success===true&&refresh.rotated===true);assert.deepEqual(refresh.after.scopeKeys,[]);assert(refresh.after.authVersion>refresh.before.authVersion);assert(e.revocation.operations.length&&e.revocation.operations.every(r=>r.restored))}
+  if(id.startsWith('B-')){
+   check('denial-entry-only');check('denial-zero-grant');const revoked=check('revocation-refresh'),fresh=check('revoked-subject-fresh-login-zero-scope')
+   const refresh=browser.controls.find(r=>r.action==='refresh');assert.equal(refresh?.success,false);assert.equal(refresh.status,400);assert.equal(refresh.error,'invalid_grant');assert.equal(refresh.credentialsUnchanged,true);assert.deepEqual(refresh.after,refresh.before)
+   const old=browser.controls.find(r=>r.action==='old-access-denial');assert.equal(old?.credential,'original-access');assert.equal(old.method,'POST');assert.equal(old.path,base+'/apis/alpha');assert([401,403].includes(old.status));assert.equal(old.read?.method,'GET');assert.match(old.read.executionId,/^[A-Za-z0-9_-]+$/);assert.equal(old.read.path,base+'/apis/alpha/executions/'+old.read.executionId);assert([401,403].includes(old.read.status))
+   const tokens=revoked.oidcTokens;assert.equal(tokens?.scope,'oidc-token-row-identities-only');assert(Number.isSafeInteger(tokens.before.count)&&tokens.before.count>0);assert.match(tokens.before.idsSha256,/^[a-f0-9]{64}$/);assert.deepEqual(tokens.after,tokens.before)
+   assert.deepEqual(fresh.identity.applicationGroupScopes,[]);assert.equal(fresh.identity.subject,refresh.before.subject);assert.equal(fresh.identity.signatureVerified,true);assert(fresh.identity.authorizationVersion>refresh.before.authVersion)
+   assert.equal(revoked.cookieDenials?.length,2);for(const [index,path,method]of [[0,base+'/schemas/home','GET'],[1,base+'/apis/alpha','POST']]){const row=revoked.cookieDenials[index];assert.equal(row.path,path);assert.equal(row.method,method);assert.equal(row.status,403);assert(requests.some(request=>request.path===path&&request.method===method&&request.status===403&&request.requestId&&request.documentId))}
+   required(base+'/schemas/home','GET',403);delayed(revoked.sideEffects);delayed(fresh.sideEffects)
+   assert(e.revocation.operations.length&&e.revocation.operations.every(r=>r.restored))
+  }
  }
  const denialCases=/forged|cross-flow|missing-and-invalid|revision-change|refusal/.test(name)
  const effects=browser.controls.filter(r=>r.action==='denial-end');if(denialCases)assert(effects.length,'No real delayed denial evidence')
@@ -83,6 +92,7 @@ export function validateAmisP2Report(report,expectedInputs,{directory}={}) {
   const diagnostics=readP2Evidence(directory,browser.diagnostics.finalEvidence);assert.deepEqual(diagnostics.integrity,[])
   assert.deepEqual(browser.trace,p1NetworkTrace(diagnostics.events,['alpha','beta'].map(api=>reportBase(browser)+`/${e.expected.namespace}/${e.expected.flowId}/apis/${api}`)),'Browser trace differs from immutable collector')
   assert.deepEqual(bindP2Requests(browser.requests,diagnostics.events,reportBase(browser)),browser.requests,'Request/source binding changed')
+  if(row.id.slice(2)==='restart-reloads-declarations-and-confirmed-executions')assert.deepEqual(browser.restartDeployment,{hostContainerId:deployment.hostContainerId,owner:deployment.project,imageId:deployment.actualImageId})
   const classified=classifyP2Diagnostics(diagnostics,{base:reportBase(browser),requests:browser.requests,browser});assert.deepEqual(classified.errors,[]);assert.deepEqual(classified.classifications,browser.diagnostics.classifications)
   const credential=diagnostics.events.find(r=>r.kind==='request'&&r.method==='POST'&&r.url===reportBase(browser)+'/oidc/login');assert(credential);assert(diagnostics.events.some(r=>r.kind==='http-response'&&r.status===303&&r.requestId===credential.requestId&&r.documentId===credential.documentId))
   assert.deepEqual(verifyAmisP2Persisted(e),row.executionIds);validateP2CaseSpecific(row.id,e)

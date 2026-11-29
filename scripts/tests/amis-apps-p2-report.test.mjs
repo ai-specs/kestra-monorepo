@@ -24,3 +24,36 @@ test('normal two API results are checked in their own form templates without req
 test('initial sibling form cannot satisfy another API result',()=>{const state=initialFormState();state.formResults[0].templates=state.formResults[1].templates;assert.throws(()=>validateP2VisibleResults(state,['alpha','beta']))})
 test('explicit resume cannot substitute initial form for recovered result',()=>assert.throws(()=>validateP2VisibleResults(initialFormState(),['alpha'],{recovered:true})))
 test('recovered sibling API output cannot satisfy original API',()=>assert.throws(()=>validateP2VisibleResults({apis:[{apiId:'alpha',result:JSON.stringify({api:'beta'})}]},['alpha'],{recovered:true})))
+
+function revocationEvidence(){
+ const e=semanticEvidence(['positive-control','csrf-denial','denial-entry-only','denial-zero-grant','revocation-refresh','revoked-subject-fresh-login-zero-scope'])
+ const sideEffects=denialEvidence().browser.controls[0].sideEffects
+ const before={subject:'actor',scopeKeys:['entry'],authVersion:1}
+ e.browser.controls=[{action:'refresh',success:false,status:400,error:'invalid_grant',credentialsUnchanged:true,before,after:before},{action:'old-access-denial',credential:'original-access',method:'POST',path:'/company.amis.a/multi-app/apis/alpha',status:401,read:{method:'GET',path:'/company.amis.a/multi-app/apis/alpha/executions/positive-alpha',status:401,executionId:'positive-alpha'}},{action:'denial-end',sideEffects}]
+ e.browser.requests=[{path:'/company.amis.a/multi-app/apis/alpha',method:'POST',status:403,requestId:'write',documentId:'old-cookie'},{path:'/company.amis.a/multi-app/schemas/home',method:'GET',status:403,requestId:'schema',documentId:'old-cookie'}]
+ const tokens={count:3,idsSha256:'a'.repeat(64)}
+ e.browser.checks.find(row=>row.id==='revocation-refresh').observation={sideEffects,cookieDenials:[e.browser.requests[1],e.browser.requests[0]],oidcTokens:{scope:'oidc-token-row-identities-only',before:tokens,after:tokens}}
+ e.browser.checks.find(row=>row.id==='revoked-subject-fresh-login-zero-scope').observation={sideEffects,identity:{subject:'actor',signatureVerified:true,applicationGroupScopes:[],authorizationVersion:2}}
+ e.revocation={operations:[{restored:true}]};return e
+}
+test('report requires revoked refresh rejection, old access refusal, token identities and fresh zero-scope login',()=>assert.doesNotThrow(()=>validateP2CaseSpecific('B-refusal-and-revocation-have-no-delayed-effects',revocationEvidence())))
+for(const [name,mutate]of Object.entries({
+ refreshSuccess:e=>e.browser.controls[0].success=true,
+ wrongProtocolError:e=>e.browser.controls[0].error='invalid_scope',
+ replacementCredential:e=>e.browser.controls[0].credentialsUnchanged=false,
+ changedRefreshIdentity:e=>e.browser.controls[0].after={},
+ oldAccessAllowed:e=>e.browser.controls[1].status=200,
+ missingOldAccess:e=>e.browser.controls.splice(1,1),
+ oldBearerReadAllowed:e=>e.browser.controls[1].read.status=200,
+ missingBearerRead:e=>delete e.browser.controls[1].read,
+ foreignBearerRead:e=>e.browser.controls[1].read.path='/other',
+ missingCookieWindow:e=>delete e.browser.checks.find(row=>row.id==='revocation-refresh').observation.cookieDenials,
+ missingTokenEvidence:e=>delete e.browser.checks.find(row=>row.id==='revocation-refresh').observation.oidcTokens,
+ tokenAdded:e=>e.browser.checks.find(row=>row.id==='revocation-refresh').observation.oidcTokens.after={count:4,idsSha256:'b'.repeat(64)},
+ zeroTokenBaseline:e=>{const value=e.browser.checks.find(row=>row.id==='revocation-refresh').observation.oidcTokens;value.before=value.after={count:0,idsSha256:'a'.repeat(64)}},
+ noFreshLogin:e=>e.browser.checks=e.browser.checks.filter(row=>row.id!=='revoked-subject-fresh-login-zero-scope'),
+ freshOldEpoch:e=>e.browser.checks.find(row=>row.id==='revoked-subject-fresh-login-zero-scope').observation.identity.authorizationVersion=1,
+ freshRetainedScopes:e=>e.browser.checks.find(row=>row.id==='revoked-subject-fresh-login-zero-scope').observation.identity.applicationGroupScopes=['entry'],
+ noCookieRead:e=>e.browser.requests.pop(),
+ unrestored:e=>e.revocation.operations[0].restored=false,
+}))test('report rejects revoked refresh evidence '+name,()=>{const e=revocationEvidence();mutate(e);assert.throws(()=>validateP2CaseSpecific('B-refusal-and-revocation-have-no-delayed-effects',e))})

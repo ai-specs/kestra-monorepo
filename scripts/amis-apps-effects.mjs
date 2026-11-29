@@ -231,7 +231,6 @@ export class AmisSideEffects {
     } catch (cause) {
       const error = new Error('Stability observation failed; raw diagnostics withheld')
       error.observation = observation
-      error.causeMessage = String(cause?.message ?? cause)
       throw error
     }
     return observation

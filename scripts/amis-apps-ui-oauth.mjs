@@ -136,9 +136,16 @@ export async function createAmisUiOAuth({base, client, clientSecret, namespace, 
     evidence: () => structuredClone({initial, current, refresh: refreshState, explicitConsent}),
     async refresh() {
       refreshState = {attempted: true, success: false}
-      const response = await postToken({grant_type: 'refresh_token', refresh_token: tokens.refresh_token, scope: 'openid profile email'})
+      const response = await postToken({grant_type: 'refresh_token', refresh_token: tokens.refresh_token})
       refreshState.status = response.status
-      if (response.status !== 200) return {success: false, status: response.status, before: structuredClone(current)}
+      if (response.status !== 200) {
+        // Publish only the exact expected protocol error, never descriptions,
+        // arbitrary server strings or a token-shaped field from an error body.
+        const failure = await readJSON(response)
+        check(response.status === 400 && failure?.error === 'invalid_grant', 'Unexpected refresh rejection')
+        refreshState = {attempted: true, success: false, status: 400, error: 'invalid_grant', credentialsUnchanged: true}
+        return structuredClone({...refreshState, before: current, after: current})
+      }
       const candidate = await readJSON(response)
       check(candidate.refresh_token !== tokens.refresh_token, 'Refresh token did not rotate')
       const after = await validate(candidate)

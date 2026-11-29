@@ -9,7 +9,7 @@ import {createAmisUiOAuth} from '../amis-apps-ui-oauth.mjs'
 const origin = 'https://synthetic.example'
 const {privateKey, publicKey} = generateKeyPairSync('rsa', {modulusLength: 2048})
 const jwk = {...publicKey.export({format: 'jwk'}), kid: 'synthetic', alg: 'RS256', use: 'sig'}
-const response = (status, data) => new Response(JSON.stringify(data), {status})
+const response = (status, data) => new Response(JSON.stringify(data), {status,headers:{'Content-Type':'application/json'}})
 function fixture(config = {}) {
   const origin = config.origin ?? 'https://synthetic.example'
   let nonce, challenge, issue = 0, authorizationState, consentPending = false, consentApproved = false
@@ -75,7 +75,7 @@ function fixture(config = {}) {
       assert.equal(form.get('client_secret'), 'private-secret')
       assert.equal(options.redirect, 'manual'); assert.equal(options.credentials, 'omit')
       if (form.get('grant_type') === 'authorization_code') assert.equal(createHash('sha256').update(form.get('code_verifier')).digest('base64url'), challenge)
-      else if (config.refresh400) return response(400, {error: 'invalid_grant'})
+      else if (config.refresh400) return response(config.refreshStatus ?? 400, config.refreshBody ?? {error: 'invalid_grant'})
       const scopes = issue++ === 0 ? config.initialScopes ?? ['entry', 'execute'] : ['entry']
       const omitId = issue === 1 ? config.initialNoId : config.refreshNoId
       return response(200, {token_type: 'Bearer', access_token: jwt(scopes), ...(omitId ? {} : {id_token: jwt(scopes, true)}), refresh_token: config.sameRefresh ? 'private-refresh' : 'private-refresh-'+issue})
@@ -84,10 +84,10 @@ function fixture(config = {}) {
   }
   return {client, transport, calls, consentCalls, create: (overrides = {}) => createAmisUiOAuth({base: origin, client, clientSecret: 'private-secret', namespace: 'company.amis', flowId: 'acceptance', expectedSubject: 'actor', groupId: 'main', expectedScopeKeys: ['execute', 'entry'], transport, ...overrides})}
 }
-test('synthetic signed code PKCE and rotated refresh project revoked scopes without secrets', async () => {
+test('synthetic signed code PKCE and rotated refresh preserve scope upper bounds without secrets', async () => {
   const f = fixture(), session = await f.create()
   const result = await session.refresh()
-  assert.equal(f.calls.find(call => call.url.endsWith('/token') && call.options.body.get('grant_type') === 'refresh_token').options.body.get('scope'), 'openid profile email')
+  assert.equal(f.calls.find(call => call.url.endsWith('/token') && call.options.body.get('grant_type') === 'refresh_token').options.body.has('scope'), false)
   assert.equal(result.success, true); assert.deepEqual(result.before.scopeKeys, ['entry', 'execute']); assert.deepEqual(result.after.scopeKeys, ['entry'])
   assert(!/private|token|secret|code=/.test(JSON.stringify({result, evidence: session.evidence(), session})))
   await session.requestAccess('/company.amis/acceptance/apis/run', {method: 'POST'})
@@ -98,7 +98,7 @@ for (const [name, config] of [['state', {badState: true}], ['callback', {wrongCa
   test('reject synthetic '+name, async () => { await assert.rejects(fixture(config).create()) })
 test('refresh400 retains previous credentials and reports failure', async () => {
   const f = fixture({refresh400: true}), session = await f.create(), before = session.evidence()
-  assert.equal((await session.refresh()).success, false); assert.deepEqual(session.evidence().current, before.current); assert.equal(session.evidence().refresh.success, false)
+  const result=await session.refresh();assert.equal(result.success,false);assert.equal(result.status,400);assert.equal(result.error,'invalid_grant');assert.equal(result.credentialsUnchanged,true);assert.deepEqual(result.after,result.before); assert.deepEqual(session.evidence().current, before.current); assert.equal(session.evidence().refresh.success, false)
   await session.requestAccess('/company.amis/acceptance/apis/run/executions/abc')
 })
 test('unchanged refresh is rejected and never installed', async () => {
@@ -370,4 +370,24 @@ test('optional refresh ID token must agree with signed access identity when pres
   await assert.rejects(session.refresh(),/Token identities disagree/)
   assert.deepEqual(session.evidence().current,before)
   assert.equal(session.evidence().refresh.success,false)
+})
+
+test('rejected refresh retains exact original Bearer and refresh credentials on repeated attempts',async()=>{
+ const f=fixture({refresh400:true}),session=await f.create()
+ await session.requestAccess('/company.amis/acceptance/apis/run',{method:'POST'})
+ const bearer=f.calls.at(-1).options.headers.get('Authorization'),before=session.evidence()
+ await session.refresh();const originalRefresh=f.calls.at(-1).options.body.get('refresh_token')
+ await session.refresh();assert.equal(f.calls.at(-1).options.body.get('refresh_token'),originalRefresh)
+ await session.requestAccess('/company.amis/acceptance/apis/run',{method:'POST'})
+ assert.equal(f.calls.at(-1).options.headers.get('Authorization'),bearer);assert.deepEqual(session.evidence().current,before.current)
+})
+for(const [name,config] of [
+ ['other error',{refreshBody:{error:'invalid_scope',error_description:'private-secret'}}],
+ ['injected error',{refreshBody:{error:'private-refresh',access_token:'private-secret'}}],
+ ['missing error',{refreshBody:{error_description:'private-secret'}}],
+ ['unexpected status',{refreshStatus:503}],
+])test('refresh rejects '+name+' without disclosing or replacing credentials',async()=>{
+ const f=fixture({refresh400:true,...config}),session=await f.create(),before=session.evidence()
+ await assert.rejects(session.refresh(),error=>error.message==='Unexpected refresh rejection')
+ assert.deepEqual(session.evidence().current,before.current);assert(!JSON.stringify(session.evidence()).includes('private'))
 })
