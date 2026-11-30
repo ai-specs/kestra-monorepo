@@ -1,0 +1,108 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {checkedP3Options,classifyP3Diagnostics,registerP3AutomaticRefusals,visualSubmissionDraft,runP3AdapterCase,createP3PeerSession,retainP3Evidence,bindP3Requests} from '../amis-apps-p3-browser-driver.mjs'
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,realpathSync} from 'node:fs'
+import {resolve,join,dirname,isAbsolute} from 'node:path'
+import {createHash} from 'node:crypto'
+import {amisP3Cases} from '../amis-apps-p3-cases.mjs'
+const base='http://synthetic.invalid'
+const scenario={namespace:'company.amis.a',flowId:'editor-app',pageId:'home',apiId:'run',namespaceFile:'/pages/home.json',otherNamespaceFile:'/pages/other.json'}
+const options=id=>({id,base,deployment:{mode:id[0]},scenario})
+const account={username:'synthetic-user',password:'synthetic-password'}
+test('all 21 fixed cases accepted and unknown/mode/target/credential substitution rejected',()=>{
+ assert.equal(amisP3Cases.length,21)
+ for(const id of amisP3Cases)assert.equal(checkedP3Options(options(id)).id,id)
+ for(const delta of [{id:'A-unknown'},{base:base+'/path'},{deployment:{mode:'B'}},{token:'forged'},
+  {scenario:{...scenario,namespaceFile:'../outside.json'}}])assert.throws(()=>checkedP3Options({...options(amisP3Cases[0]),...delta}))
+})
+const request={id:'request',kind:'request',requestId:'r',documentId:'d',method:'PUT',url:base+'/company.amis.a/editor-app/editor-api/file'}
+const error={...request,id:'response',kind:'http-error',status:412}
+const observed={method:'PUT',path:new URL(error.url).pathname,status:412,requestId:'r',documentId:'d',expectedStatuses:[412]}
+test('only explicit expected status and exact collector source classify a refusal',()=>{
+ assert.deepEqual(classifyP3Diagnostics({integrity:[],events:[request,error]},{base,requests:[observed]}).errors,[])
+ for(const delta of [{expectedStatuses:[403]},{expectedStatuses:undefined},{documentId:'old'},{requestId:'other'},{path:'/other'}])
+  assert.equal(classifyP3Diagnostics({integrity:[],events:[request,error]},{base,requests:[{...observed,...delta}]}).errors.length,1)
+ assert.throws(()=>classifyP3Diagnostics({integrity:['lost'],events:[]},{base}))
+})
+test('console is classified only when tied to exact expected network refusal',()=>{
+ const console={...error,id:'console',kind:'console-error',source:'network',message:'Failed to load resource: the server responded with a status of 412 (Precondition Failed)'}
+ assert.deepEqual(classifyP3Diagnostics({integrity:[],events:[request,error,console]},{base,requests:[observed]}).errors,[])
+ for(const delta of [{source:'console-api'},{message:'Uncaught error'},{documentId:'old'}])
+  assert.equal(classifyP3Diagnostics({integrity:[],events:[request,error,{...console,...delta}]},{base,requests:[observed]}).errors.length,1)
+})
+function fakeAdapter(){
+ const calls=[]
+ return {calls,async goto(url){calls.push(['goto',url])},async fill(selector,value){calls.push(['fill',selector,value])},async click(selector){calls.push(['click',selector])},
+  async reload(){calls.push(['reload'])},async waitForFunction(_fn,args){calls.push(['wait',args])},
+  async evaluate(fn,args){if(fn.name==='p3FileRequest')return {status:403,method:args.method??'GET',path:'/file'};return {path:'/company.amis.a/editor-app/editor',title:'AMIS Editor',draft:'{"type":"page"}',buttons:[]}},
+  async captureFailure(){calls.push(['capture'])},async dispose(){},async diagnosticEvidenceReference(){return {events:1}}}
+}
+test('login and refresh case submits actual form via adapter and verifies intended identity',async()=>{
+ const adapter=fakeAdapter(),records=[]
+ const result=await runP3AdapterCase(adapter,options(amisP3Cases[0]),{account,onIdentity:async subject=>({subject,issuer:base,signatureVerified:true}),
+  control:async()=>{throw Error('Unexpected business RPC')},record:async value=>records.push(structuredClone(value))})
+ assert.equal(result.completed,true);assert.equal(result.synthetic,false)
+ assert(adapter.calls.some(row=>row[0]==='fill'&&row[1]==='input[name="username"]'&&row[2]===account.username))
+ assert(adapter.calls.some(row=>row[0]==='click'&&row[1]==='button[type="submit"]'));assert(adapter.calls.some(row=>row[0]==='reload'))
+ assert(records.length>=2)
+})
+test('identity or adapter failure preserves partial case and never produces completion',async()=>{
+ const adapter=fakeAdapter(),records=[]
+ await assert.rejects(runP3AdapterCase(adapter,options(amisP3Cases[0]),{account,onIdentity:async()=>{throw Error('Bad signature')},control:async()=>{},record:async value=>records.push(structuredClone(value))}),/Bad signature/)
+ assert.equal(records.at(-1).completed,false);assert.equal(records.at(-1).checks[0].status,'failed');assert(adapter.calls.some(row=>row[0]==='capture'))
+})
+test('peer refuses save before prepare and wrong case without browser mutation',async()=>{
+ const adapter=fakeAdapter(),peer=createP3PeerSession(adapter,options(amisP3Cases[5]),account,async()=>({}))
+ await assert.rejects(peer.control('peer-save',{caseId:amisP3Cases[5],peerId:'forged'}),/prepare/)
+ await assert.rejects(peer.control('peer-prepare',{caseId:'other'}))
+ assert(!adapter.calls.some(row=>['fill','click','goto'].includes(row[0])));await peer.close()
+ await assert.rejects(peer.control('peer-save',{caseId:amisP3Cases[5]}),/closed/)
+})
+test('automatic tree refusal requires named case exact target and original document source',()=>{
+ const value=options('B-runtime-only-account-cannot-use-editor')
+ const url=base+'/company.amis.a/editor-app/editor-api/tree?namespace=company.amis.a&path=%2F'
+ const original={...request,id:'tree-request',method:'GET',url,documentUrl:base+'/company.amis.a/editor-app/editor'}
+ const refusal={...original,id:'tree-denial',kind:'http-error',status:403}
+ const registered=registerP3AutomaticRefusals([original,refusal],value)
+ assert.equal(registered.length,1)
+ assert.deepEqual(classifyP3Diagnostics({integrity:[],events:[original,refusal]},{base,requests:registered}).errors,[])
+ assert.deepEqual(registerP3AutomaticRefusals([original,refusal],options('B-readonly-account-opens-but-cannot-save')),[])
+ for(const delta of [{url:url+'&extra=1'},{url:url.replace('%2F','%2Fother')},{documentUrl:base+'/unrelated'},{documentId:'other'}]){
+  const altered={...original,...delta};assert.equal(registerP3AutomaticRefusals([altered,refusal],value).length,0)
+ }
+})
+test('peer operation failure carries partial DOM and collector for main normalization',async()=>{
+ const adapter=fakeAdapter();const peer=createP3PeerSession(adapter,options(amisP3Cases[5]),account,async()=>({}))
+ let failure;try{await peer.control('peer-save',{caseId:amisP3Cases[5],peerId:'missing'})}catch(error){failure=error}
+ assert.equal(failure.peerEvidence.browser,true);assert.equal(failure.peerEvidence.action,'peer-save')
+ assert(failure.peerEvidence.observation);assert(failure.peerEvidence.collector)
+ await peer.close()
+})
+test('visual save captures the actual JSON draft and returns to Visual without editing content',async()=>{
+ const draft='{"type":"page","title":"visual change","body":{"api":"post:run"}}',calls=[]
+ const adapter={async evaluate(fn,args){return args?'control-'+args.text:{draft}},async click(selector){calls.push(selector)},async waitForFunction(){},async fill(){throw Error('Draft capture must not edit content')}}
+ assert.equal(await visualSubmissionDraft(adapter),draft);assert.deepEqual(calls,['control-JSON','control-Visual'])
+})
+test('peer raw collector is copied into main owned evidence and published relatively',()=>{
+ const area=realpathSync(mkdtempSync(resolve('.work/p3-driver-test-')))
+ try{
+  const main=join(area,'main'),peer=join(area,'peer');mkdirSync(main);mkdirSync(peer)
+  const path=join(peer,'collector.json'),bytes='{"events":[]}';writeFileSync(path,bytes)
+  const sha256=createHash('sha256').update(bytes).digest('hex')
+  const result=retainP3Evidence({peer:{collector:{kind:'immutable-browser-diagnostics',path,sha256}}},main)
+  assert.equal(isAbsolute(result.peer.collector.path),false);assert.equal(result.attachments.length,1)
+  assert.equal(readFileSync(resolve(dirname(main),result.attachments[0].path),'utf8'),bytes)
+  assert.throws(()=>retainP3Evidence({collector:{kind:'immutable-browser-diagnostics',path,sha256:'0'.repeat(64)}},main))
+ }finally{rmSync(area,{recursive:true,force:true})}
+})
+test('unclosed business request and wrong-document response fail collector protocol',()=>{
+ assert.throws(()=>classifyP3Diagnostics({integrity:[],events:[request]},{base}),/closure/)
+ assert.throws(()=>classifyP3Diagnostics({integrity:[],events:[request,{...error,documentId:'old'}]},{base}),/closure/)
+})
+test('explicit UI response source cannot be rebound to another matching request',()=>{
+ const events=[{kind:'request',requestId:'first',documentId:'doc',method:'PUT',url:base+'/file'},
+  {kind:'http-response',requestId:'first',documentId:'doc',method:'PUT',url:base+'/file',status:200},
+  {kind:'request',requestId:'second',documentId:'doc',method:'PUT',url:base+'/file'},
+  {kind:'http-response',requestId:'second',documentId:'doc',method:'PUT',url:base+'/file',status:200}]
+ assert.throws(()=>bindP3Requests([{method:'PUT',path:'/file',status:200,requestId:'second',documentId:'doc'}],events,base),/source changed/)
+})

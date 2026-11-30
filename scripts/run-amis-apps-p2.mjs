@@ -200,7 +200,7 @@ export async function createP2Controls({environment,admin,scenario,selected,acto
  }
  return {control,observations,async finish(){if(releaseDenial){releaseDenial({});try{const pending=await denial;observations.push({action:'failure-denial-end',sideEffects:verifyAmisP1DeniedEffects(pending.observation)})}catch(error){observations.push({action:'failure-denial-end',sideEffects:error.observation??error.sideEffects,error:String(error.message)})}denial=undefined}if(revoked)await revocation.restore({operationId:'p2-revoke'});if(originalSchema)await writeSchema(originalSchema);await control('restore');return revocation.publicEvidence()}}
 }
-export function validateP2Selection(selected){assert.equal(selected?.stage,'P2','Explicit formal P2 selection required');assert(Number.isSafeInteger(selected.uiUnitTests)&&selected.uiUnitTests>=211,'Exact published UI test count retaining UI211 required');assert(Number.isSafeInteger(selected.expectedJavaTests)&&selected.expectedJavaTests>=378,'Exact published Java test count retaining Java378 required');return selected}
+export function validateP2Selection(selected){assert(['P2','P3'].includes(selected?.stage),'Explicit formal P2 or P3 selection required');assert(Number.isSafeInteger(selected.uiUnitTests)&&selected.uiUnitTests>=211,'Exact published UI test count retaining UI211 required');assert(Number.isSafeInteger(selected.expectedJavaTests)&&selected.expectedJavaTests>=378,'Exact published Java test count retaining Java378 required');return selected}
 export async function runAmisP2(options) {
  validateP2Selection(options.selected)
  const area=resolve(options.directory);assert(area.startsWith(join(root,'.work')+'/'));assert.equal(realpathSync(resolve(area,'..')),resolve(area,'..'));mkdirSync(area,{mode:0o700});mkdirSync(join(area,'evidence'))
@@ -214,7 +214,7 @@ export async function runAmisP2(options) {
   assert.equal(execFileSync('git',['status','--porcelain'],{cwd:root,encoding:'utf8'}).trim(),'','P2 formal execution requires frozen clean root')
   for(const [path,key]of [['kestra-overlay','hostCommit'],['kestra-plugin-amis-apps','amisCommit'],['kestra-plugin-rbac','rbacCommit']])assert.equal(execFileSync('git',['ls-tree','HEAD','--',path],{cwd:root,encoding:'utf8'}).trim().split(/\s+/)[2],selected[key])
   // The independent root reader verifies the exact published P2 matrix and provenance.
-  await (options.verifyPublishedRelease??(selected=>validateAmisPublishedRelease(selected.amisReleaseDirectory,{...selected,stage:'P2',expectedTests:selected.expectedJavaTests,uiUnitTests:selected.uiUnitTests})))(selected)
+  await (options.verifyPublishedRelease??(selected=>validateAmisPublishedRelease(selected.amisReleaseDirectory,{...selected,expectedTests:selected.expectedJavaTests,uiUnitTests:selected.uiUnitTests})))(selected)
   const examples=loadAmisP2Examples(selected.amisReleaseDirectory,{'company.p2':'company.amis.a','company.p2other':'company.amis.b'})
   assert.deepEqual(examples.scenarios.map(x=>x.id),['multi-app','other-app','other-namespace'])
   environment=createAmisProductionEnvironment({directory:join(area,'environment'),rootDirectory:root,selected,port:options.port??18129,probeJar:options.probeJar,pollTimeoutMs:15000})

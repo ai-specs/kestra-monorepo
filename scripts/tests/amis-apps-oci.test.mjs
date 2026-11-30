@@ -159,9 +159,9 @@ test('nonfixed image, unsafe destination, old directory and malformed expected h
 })
 
 test('unknown stages and incomplete P1 expectations reject before OCI side effects',async t=>{
-  for(const change of [{stage:undefined},{stage:'P3'},{stage:'p1'},{stage:'P1'},{stage:'P1',expectedTests:374}]){
+  for(const change of [{stage:undefined},{stage:'P4'},{stage:'p1'},{stage:'P1'},{stage:'P1',expectedTests:374}]){
     const f=setup(t)
-    await assert.rejects(download(image,f.destination,{...expected,...change},{runner:f.runner,releaseReader:f.releaseReader}),/Explicit P0, P1 or P2|P1 requires an exact Java/)
+    await assert.rejects(download(image,f.destination,{...expected,...change},{runner:f.runner,releaseReader:f.releaseReader}),/Explicit P0, P1, P2 or P3|P1 requires an exact Java/)
     assert.equal(f.calls.length,0)
     assert.equal(f.readerCalls(),0)
   }

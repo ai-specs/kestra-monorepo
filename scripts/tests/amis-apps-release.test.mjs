@@ -80,7 +80,7 @@ for (const [name, mutate] of Object.entries({
 
 test('explicit stages reject missing unknown and malformed P1 expected counts before release parsing', t=>{
   const root=buildRelease();t.after(()=>rmSync(root,{recursive:true,force:true}))
-  for(const stage of [undefined,null,'P3','p1','',0])assert.throws(()=>validateAmisPublishedRelease(root,{...expected,stage}),/Explicit P0, P1 or P2/)
+  for(const stage of [undefined,null,'P4','p1','',0])assert.throws(()=>validateAmisPublishedRelease(root,{...expected,stage}),/Explicit P0, P1, P2 or P3/)
   for(const expectedTests of [undefined,374,0,375.5,'375'])assert.throws(()=>validateAmisPublishedRelease(root,{...expected,stage:'P1',expectedTests}),/P1 requires an exact Java test count/)
 })
 
@@ -327,6 +327,12 @@ for(const fault of ['collision','double-layer-residual','unknown-entity','rename
 })
 
 test('P2 requires explicit exact enlarged counts and never defaults to P1',()=>{
- for(const uiUnitTests of [undefined,0,210,211.5,'211'])assert.throws(()=>validateAmisReleaseExpected({stage:'P2',expectedTests:400,uiUnitTests}),/P2 requires/)
+ for(const uiUnitTests of [undefined,0,210,211.5,'211'])assert.throws(()=>validateAmisReleaseExpected({stage:'P2',expectedTests:400,uiUnitTests}),/P2\/P3 requires/)
  assert.equal(validateAmisReleaseExpected({stage:'P2',expectedTests:400,uiUnitTests:240}),'P2')
+})
+
+test('P3 retains mandatory exact Java and runtime unit counts before report auditing', () => {
+ for (const expectedTests of [undefined, 0, 374, '395']) assert.throws(() => validateAmisReleaseExpected({stage: 'P3', expectedTests, uiUnitTests: 252}))
+ for (const uiUnitTests of [undefined, 0, 210, '252']) assert.throws(() => validateAmisReleaseExpected({stage: 'P3', expectedTests: 395, uiUnitTests}))
+ assert.equal(validateAmisReleaseExpected({stage: 'P3', expectedTests: 395, uiUnitTests: 252}), 'P3')
 })

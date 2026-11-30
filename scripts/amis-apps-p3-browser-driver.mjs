@@ -1,0 +1,403 @@
+import assert from 'node:assert/strict'
+import {readFileSync,writeFileSync,mkdirSync,lstatSync,realpathSync,copyFileSync} from 'node:fs'
+import {resolve,join,isAbsolute,relative,dirname} from 'node:path'
+import {fileURLToPath,pathToFileURL} from 'node:url'
+import {execFileSync,spawn} from 'node:child_process'
+import {createHash,randomBytes} from 'node:crypto'
+import {setTimeout as delay} from 'node:timers/promises'
+import {createEgoApplicationProjectAdapter,createPlaywrightApplicationProjectAdapter} from './application-project-browser-adapters.mjs'
+import {verifyP1UiIdentity,verifyP1CredentialSubmission} from './amis-apps-p1-browser-driver.mjs'
+import {p2PrivateOptions,bindP2Requests} from './amis-apps-p2-browser-driver.mjs'
+import {verifyAmisBrowserRuntime} from './amis-apps-browser-driver.mjs'
+import {amisP3Cases} from './amis-apps-p3-cases.mjs'
+import {p3EditorObservation,p3EditorReady,p3Control,p3FileRequest,openP3FileThroughUi} from './amis-apps-p3-browser.mjs'
+
+const root=resolve(fileURLToPath(new URL('..',import.meta.url)))
+const hash=value=>createHash('sha256').update(value).digest('hex')
+export function bindP3Requests(requests,events,base){
+ const bound=bindP2Requests(requests,events,base)
+ for(let index=0;index<requests.length;index++)for(const key of ['requestId','documentId']){
+  if(requests[index][key]!==undefined)assert.equal(bound[index][key],requests[index][key],'P3 exact browser source changed')
+ }
+ return bound
+}
+export function retainP3Evidence(report,directory){
+ const references=[]
+ function visit(value){
+  if(Array.isArray(value))return value.map(visit)
+  if(!value||typeof value!=='object')return value
+  const item=Object.fromEntries(Object.entries(value).map(([key,entry])=>[key,visit(entry)]))
+  if(typeof item.path==='string'&&isAbsolute(item.path)&&(item.kind==='immutable-browser-diagnostics'||item.label&&item.createdAt)){
+   const source=realpathSync(item.path);assert(source.startsWith(realpathSync(join(root,'.work'))+'/'));assert(!lstatSync(item.path).isSymbolicLink())
+   const bytes=readFileSync(source),sha256=hash(bytes);if(item.sha256)assert.equal(item.sha256,sha256)
+   const target=join(directory,'retained',sha256+(source.endsWith('.png')?'.png':'.json'));mkdirSync(dirname(target),{recursive:true});copyFileSync(source,target)
+   item.path=relative(dirname(directory),target);item.sha256=sha256;references.push({path:item.path,sha256})
+  }
+  return item
+ }
+ const retained=visit(report);retained.attachments=[...new Map(references.map(item=>[item.path,item])).values()]
+ return retained
+}
+const deadline=async(operation,ms=60000)=>{
+ let timer
+ try{return await Promise.race([operation(),new Promise((_done,reject)=>{timer=setTimeout(()=>reject(Error('P3 operation deadline exceeded')),ms)})])}
+ finally{clearTimeout(timer)}
+}
+export function checkedP3Options(options){
+ assert(amisP3Cases.includes(options.id),'Unknown fixed P3 case')
+ assert(['A','B'].includes(options.deployment?.mode));assert(options.id.startsWith(options.deployment.mode+'-'))
+ assert.equal(new URL(options.base).origin,options.base)
+ const scenario=options.scenario
+ assert(scenario&&/^[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*$/.test(scenario.namespace))
+ assert(/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(scenario.flowId))
+ for(const path of [scenario.namespaceFile,scenario.otherNamespaceFile])assert(/^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.json$/.test(path),'Canonical namespace JSON file required')
+ assert.notEqual(scenario.namespaceFile,scenario.otherNamespaceFile)
+ assert(/^[A-Za-z0-9_-]+$/.test(scenario.pageId)&&/^[A-Za-z0-9_-]+$/.test(scenario.apiId))
+ assert(!options.account&&!options.password&&!options.token,'Use privateFile for credentials')
+ return options
+}
+export function classifyP3Diagnostics(diagnostics,{base,requests=[]}){
+ assert.deepEqual(diagnostics.integrity,[],'Collector integrity failed')
+ const events=diagnostics.events,classifications=[],errors=[]
+ const same=(left,right)=>left.requestId===right.requestId&&left.documentId===right.documentId&&left.url===right.url
+ for(const request of events.filter(event=>event.kind==='request'&&event.url.startsWith(base+'/')&&/\/(?:editor-api|apis)\//.test(new URL(event.url).pathname))){
+  assert(request.requestId&&request.documentId)
+  assert(events.some((event,index)=>index>events.indexOf(request)&&same(event,request)&&event.method===request.method&&['http-response','http-error','request-failed'].includes(event.kind)),'P3 business request lacks source-bound closure')
+ }
+ for(const event of events){
+  if(event.kind!=='http-error')continue
+  const observed=requests.filter(row=>row.expectedStatuses?.includes(event.status)&&row.status===event.status&&row.method===event.method&&base+row.path===event.url&&row.requestId===event.requestId&&row.documentId===event.documentId)
+  const original=events.find(row=>row.kind==='request'&&same(row,event)&&row.method===event.method)
+  if(original&&observed.length===1)classifications.push({id:event.id,kind:'expected-exact-http',requestId:event.requestId,documentId:event.documentId,status:event.status})
+ }
+ for(const event of events.filter(row=>row.kind==='console-error')){
+  const response=events.find(row=>row.kind==='http-error'&&same(row,event)&&classifications.some(item=>item.id===row.id))
+  if(event.source==='network'&&response&&event.message.startsWith('Failed to load resource: the server responded with a status of '+response.status+' '))
+   classifications.push({id:event.id,kind:'exact-network-console',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
+ }
+ const ids=new Set(classifications.map(row=>row.id))
+ for(const event of events)if(['http-error','request-failed','console-error','page-error','pageerror'].includes(event.kind)&&!ids.has(event.id))errors.push(event)
+ return {classifications,errors}
+}
+export function registerP3AutomaticRefusals(events,options){
+ const prefix=`/${options.scenario.namespace}/${options.scenario.flowId}`
+ const paths=options.id==='B-runtime-only-account-cannot-use-editor'
+  ?new Set([prefix+'/editor-api/tree'])
+  :options.id==='B-revocation-refresh-logout-and-account-switch'?new Set([prefix+'/editor',prefix+'/editor-api/tree']):new Set()
+ const result=[]
+ for(const event of events){
+  if(event.kind!=='http-error'||event.method!=='GET'||![401,403].includes(event.status))continue
+  const url=new URL(event.url);if(url.origin!==options.base||!paths.has(url.pathname))continue
+  if(url.pathname.endsWith('/tree')){
+   if(url.searchParams.getAll('namespace').length!==1||url.searchParams.get('namespace')!==options.scenario.namespace
+     ||url.searchParams.getAll('path').length!==1||url.searchParams.get('path')!=='/'||[...url.searchParams.keys()].some(key=>!['namespace','path'].includes(key)))continue
+  }else if(url.search)continue
+  const request=events.find(row=>row.kind==='request'&&row.requestId===event.requestId&&row.documentId===event.documentId&&row.url===event.url&&row.method==='GET')
+  if(!request||!event.requestId||!event.documentId)continue
+  const source=new URL(request.documentUrl??event.url)
+  if(source.origin!==options.base||source.pathname!==prefix+'/editor')continue
+  result.push({method:'GET',path:url.pathname+url.search,status:event.status,expectedStatuses:[event.status],requestId:event.requestId,documentId:event.documentId,
+   automaticRefusal:{caseId:options.id,sourceDocument:source.pathname,requestEventId:request.id,responseEventId:event.id}})
+ }
+ return result
+}
+async function signedIdentity(page,kind,options,subject){
+ const cookies=kind==='ego'?(await page.cdp('Network.getCookies',{urls:[options.base]})).cookies:await page.context().cookies(options.base)
+ const tokens=cookies.filter(cookie=>cookie.name==='JWT');assert.equal(tokens.length,1,'Exactly one actual signed UI credential required')
+ const response=await fetch(options.base+'/.well-known/openid-configuration',{signal:AbortSignal.timeout(10000)})
+ assert.equal(response.status,200);const discovery=await response.json();assert.equal(discovery.issuer,options.base)
+ const uri=new URL(discovery.jwks_uri);assert.equal(uri.origin,options.base);assert(!uri.username&&!uri.password&&!uri.hash)
+ const keys=await fetch(uri,{signal:AbortSignal.timeout(10000)});assert.equal(keys.status,200)
+ return verifyP1UiIdentity(tokens[0].value,{base:options.base,subject,mode:options.deployment.mode,jwks:await keys.json()})
+}
+function observation(){
+ const visible=node=>Boolean(node?.getClientRects().length)&&getComputedStyle(node).visibility!=='hidden'
+ return {path:location.pathname,timeOrigin:performance.timeOrigin,text:document.body?.innerText??'',
+  login:visible(document.querySelector('input[name="password"]')),title:document.querySelector('h1')?.textContent,
+  statuses:[...document.querySelectorAll('[role="status"]')].filter(visible).map(node=>node.textContent),
+  draft:document.querySelector('textarea[aria-label="JSON schema"]')?.value??null}
+}
+async function login(adapter,options,account,verifyIdentity){
+ await adapter.goto(options.base+'/oidc/logout')
+ await adapter.goto(options.base+`/${options.scenario.namespace}/${options.scenario.flowId}/editor`)
+ await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="username"]')))
+ await adapter.fill('input[name="username"]',account.username);await adapter.fill('input[name="password"]',account.password)
+ await adapter.click('button[type="submit"]')
+ await adapter.waitForFunction(()=>!document.querySelector('input[name="password"]')&&Boolean(document.querySelector('#editor-bootstrap')||document.querySelector('button[data-testid="return-to-login"]')||document.body.innerText.includes('Access denied')))
+ const identity=await verifyIdentity(account.username)
+ assert.equal(identity.subject,account.username);assert.equal(identity.issuer,options.base);assert.equal(identity.signatureVerified,true)
+ return identity
+}
+async function click(adapter,text,kind){return adapter.click(await adapter.evaluate(p3Control,{text,kind}))}
+async function openFile(adapter,scenario,path=scenario.namespaceFile){
+ if(path===scenario.namespaceFile)return openP3FileThroughUi(adapter,{pageId:scenario.pageId,path})
+ const segments=path.slice(1).split('/');let directory=''
+ for(const segment of segments.slice(0,-1)){
+  directory+='/'+segment
+  await adapter.waitForFunction(target=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>node.textContent.trim()==='▸ '+target||node.textContent.trim()===target),directory)
+  const text=await adapter.evaluate(target=>{const nodes=[...document.querySelectorAll('[role="treeitem"]')].filter(node=>node.textContent.trim()==='▸ '+target||node.textContent.trim()===target);if(nodes.length!==1)throw Error('Unique actual tree directory required');return nodes[0].textContent.trim()},directory)
+  await click(adapter,text,'tree')
+ }
+ await adapter.waitForFunction(target=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>node.textContent.trim()===target),path)
+ await click(adapter,path,'tree');await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="title"]')))
+ await click(adapter,'JSON');await adapter.waitForFunction(()=>Boolean(document.querySelector('textarea[aria-label="JSON schema"]')))
+ const state=await adapter.evaluate(p3EditorObservation);assert(state.draft);return {observation:state,schema:JSON.parse(state.draft)}
+}
+export async function visualSubmissionDraft(adapter){
+  await click(adapter,'JSON');await adapter.waitForFunction(()=>Boolean(document.querySelector('textarea[aria-label="JSON schema"]')))
+  const submitted=(await adapter.evaluate(p3EditorObservation)).draft;assert.equal(JSON.parse(submitted).type,'page')
+  await click(adapter,'Visual');await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="title"]')))
+  return submitted
+}
+async function actualPut(adapter,options,submitted,expectedStatuses=[200]){
+ if(submitted===undefined)submitted=await visualSubmissionDraft(adapter)
+ const before=await adapter.diagnostics(),seen=new Set(before.events.map(event=>event.id))
+ await adapter.waitForFunction(p3EditorReady,{saveEnabled:true})
+ await click(adapter,'Save')
+ const end=Date.now()+20000
+ while(Date.now()<end){
+  const diagnostics=await adapter.diagnostics()
+  const responses=diagnostics.events.filter(event=>!seen.has(event.id)&&['http-response','http-error'].includes(event.kind)&&event.method==='PUT'&&new URL(event.url).pathname===`/${options.scenario.namespace}/${options.scenario.flowId}/editor-api/file`)
+  if(responses.length){assert.equal(responses.length,1,'One actual UI save required');const event=responses[0];return {method:'PUT',path:new URL(event.url).pathname+new URL(event.url).search,status:event.status,requestId:event.requestId,documentId:event.documentId,submittedText:submitted,expectedStatuses}}
+  await delay(25)
+ }
+ throw Error('Actual UI PUT response not observed')
+}
+export async function runP3AdapterCase(adapter,options,{account,switchAccount,onIdentity,control,record=async()=>{}}){
+ checkedP3Options(options);assert.equal(typeof control,'function');assert.equal(typeof onIdentity,'function')
+ const scenario=options.scenario,prefix=`/${scenario.namespace}/${scenario.flowId}`,editorPath=prefix+'/editor'
+ const name=options.id.slice(2),title=options.changedTitle??'P3 root saved '+options.id
+ const report={schemaVersion:1,scope:'root-production-browser',synthetic:false,id:options.id,mode:options.deployment.mode,completed:false,identities:[],checks:[],requests:[],controls:[],attachments:[]}
+ const rpc=async(action,args={})=>{
+  try{const result=await deadline(()=>control(action,{...args,caseId:options.id}),action==='effects-after'?45000:60000);report.controls.push({action,result});await record(report);return result}
+  catch(error){if(error.peerEvidence){report.peerFailure=error.peerEvidence;await record(report)}throw error}
+ }
+ const step=async(id,operation)=>{
+  const row={id,status:'running',startedAt:Date.now()};report.checks.push(row)
+  try{row.source=await adapter.evaluate(observation);row.observation=await operation();row.status='passed';row.completedAt=Date.now();await record(report);return row.observation}
+  catch(error){row.status='failed';row.error=String(error.message);report.failure={phase:id,message:row.error};throw error}
+ }
+ const request=async(input,status)=>{
+  const value=await adapter.evaluate(p3FileRequest,{namespace:scenario.namespace,flowId:scenario.flowId,targetNamespace:scenario.namespace,path:scenario.namespaceFile,...input})
+  report.requests.push({...value,expectedStatuses:Array.isArray(status)?status:[status]});assert((Array.isArray(status)?status:[status]).includes(value.status));return value
+ }
+ const effects=async(label,operation)=>{
+  const before=await rpc('effects-before',{label});assert(before.observationId)
+  try{return await operation()}finally{await rpc('effects-after',{observationId:before.observationId})}
+ }
+ const readback=async(path,expectedTitle)=>{
+  const result=await rpc('read-file',{namespace:scenario.namespace,path});assert.equal(result.namespace,scenario.namespace);assert.equal(result.path,path)
+  assert.equal(hash(result.text),result.sha256);assert.equal(JSON.parse(result.text).title,expectedTitle);return result
+ }
+ const jsonDraft=async(value)=>{const text=typeof value==='string'?value:JSON.stringify(value,null,2);await adapter.fill('textarea[aria-label="JSON schema"]',text);return text}
+ const runtime=async(expectedTitle,submit=false)=>{
+  await adapter.goto(options.base+prefix+'/pages/'+scenario.pageId)
+  await adapter.waitForFunction(value=>[...document.querySelectorAll('h1,h2,h3')].some(node=>node.textContent.trim()===value),expectedTitle)
+  if(submit){
+   const input=options.runtimeInputName??'name',value=options.runtimeInputValue??'P3-ROOT-API'
+   await adapter.fill('input[name="'+input+'"]',value)
+   const selector=await adapter.evaluate(()=>{const buttons=[...document.querySelectorAll('button')].filter(node=>node.getClientRects().length&&node.textContent.trim()==='Submit');if(buttons.length!==1)throw Error('One real AMIS submit required');return 'button[type="submit"]'})
+   await adapter.click(selector);await adapter.waitForFunction(text=>document.body.innerText.includes(text),options.runtimeResultText??'Saved: '+value)
+  }
+  return adapter.evaluate(observation)
+ }
+ try{
+  await step('production-login',async()=>{const identity=await login(adapter,options,account,onIdentity);report.identities.push(identity);return identity})
+  if(name==='runtime-only-account-cannot-use-editor'){
+   await step('runtime-positive',async()=>{const stored=await rpc('read-file',{namespace:scenario.namespace,path:scenario.namespaceFile});return runtime(JSON.parse(stored.text).title)})
+   await step('management-denied',async()=>{await adapter.goto(options.base+editorPath);return effects('runtime-only',()=>request({},403))})
+  }else{
+   await step('canonical-editor',async()=>{await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});return adapter.evaluate(p3EditorObservation)})
+   if(name==='production-login-direct-editor-and-refresh')await step('refresh-canonical-editor',async()=>{await adapter.reload();await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});return adapter.evaluate(p3EditorObservation)})
+   else if(name==='visual-save-native-readback-and-runtime-render'){
+    await step('visual-save',async()=>{await click(adapter,scenario.pageId);await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="title"]')));await adapter.fill('input[name="title"]',title);await adapter.press('input[name="title"]','Tab');await adapter.waitForFunction(p3EditorReady,{saveEnabled:true});const value=await actualPut(adapter,options);report.requests.push(value);assert.equal(value.status,200);await adapter.waitForFunction(p3EditorReady,{status:'Saved and read back'});return adapter.evaluate(p3EditorObservation)})
+    await step('native-readback',()=>readback(scenario.namespaceFile,title));await step('saved-runtime',()=>runtime(title))
+   }else if(name==='json-save-preserves-api-behavior-and-reloads'){
+    await step('json-save',async()=>{const opened=await openFile(adapter,scenario);const schema={...opened.schema,title};const submitted=await jsonDraft(schema);const response=await actualPut(adapter,options,submitted);report.requests.push(response);assert.equal(response.status,200);await adapter.waitForFunction(p3EditorReady,{status:'Saved and read back',draftTitle:title});return {submitted,before:opened.schema,after:await adapter.evaluate(p3EditorObservation)}})
+    const stored=await step('native-readback',()=>readback(scenario.namespaceFile,title));assert.deepEqual(JSON.parse(stored.text).body,JSON.parse(report.checks.find(row=>row.id==='json-save').observation.submitted).body)
+    await step('runtime-api-submit',()=>runtime(title,true));await step('editor-reload-readback',async()=>{await adapter.goto(options.base+editorPath);await openFile(adapter,scenario);return adapter.evaluate(p3EditorObservation)})
+   }else if(name==='parent-file-is-readable-and-write-denied'){
+    await step('parent-file',async()=>{assert(options.parentNamespace&&scenario.namespace.startsWith(options.parentNamespace+'.'));const opened=await request({targetNamespace:options.parentNamespace},200);assert.equal(opened.body.canWrite,false);return effects('parent-save',()=>request({targetNamespace:options.parentNamespace,method:'PUT',etag:opened.body.etag,body:JSON.stringify({...scenario.schema,title})},403))})
+   }else if(name==='target-substitution-and-csrf-denied-without-effects'){
+    await step('refused-targets-and-csrf',()=>effects('targets-csrf',async()=>{const opened=await request({},200);const body=JSON.stringify({...opened.body,text:undefined,type:'page',title});return [await request({targetNamespace:options.outsideNamespace??'outside.p3',method:'PUT',etag:opened.body.etag,body},403),await request({path:'/../escape.json',method:'PUT',etag:opened.body.etag,body},400),await request({method:'PUT',etag:opened.body.etag,body,csrf:false},403)]}))
+   }else if(name==='two-sessions-conflict-preserves-losing-draft'){
+    await step('two-browser-save',async()=>{const opened=await openFile(adapter,scenario),current=await request({},200);const peer=await rpc('peer-prepare',{namespace:scenario.namespace,path:scenario.namespaceFile,etag:current.body.etag,draft:opened.observation.draft});assert.equal(peer.browser,true);assert.equal(peer.etag,current.body.etag);const submitted=await jsonDraft({...opened.schema,title});const [response,other]=await Promise.all([actualPut(adapter,options,submitted,[200,412]),rpc('peer-save',{peerId:peer.peerId,title:title+' peer'})]);report.requests.push(response);assert.equal(other.browser,true);assert.deepEqual([response.status,other.status].sort((a,b)=>a-b),[200,412]);const state=await adapter.evaluate(p3EditorObservation);if(response.status===412)assert.equal(state.draft,submitted);else assert.equal(other.draft,other.submittedText);const stored=await rpc('read-file',{namespace:scenario.namespace,path:scenario.namespaceFile});assert.equal(stored.text,response.status===200?submitted:other.submittedText);assert.equal(hash(stored.text),stored.sha256);return {response,peer:other,loserDraft:response.status===412?state.draft:other.draft,saved:stored}})
+   }else if(name==='external-native-change-rejects-stale-editor'){
+    await step('stale-editor',async()=>{const opened=await openFile(adapter,scenario);const external=await rpc('external-save',{namespace:scenario.namespace,path:scenario.namespaceFile,text:JSON.stringify({...opened.schema,title:title+' external'})});const submitted=await jsonDraft({...opened.schema,title});return effects('stale-save',async()=>{const response=await actualPut(adapter,options,submitted,[412]);report.requests.push(response);assert.equal(response.status,412);const state=await adapter.evaluate(p3EditorObservation);assert.equal(state.draft,submitted);await readback(scenario.namespaceFile,title+' external');return {external,response,draft:state.draft}})})
+   }else if(name==='invalid-schema-save-has-no-delayed-effects'){
+    await step('invalid-json-root',()=>effects('invalid-schema',async()=>{const opened=await request({},200);return [await request({method:'PUT',etag:opened.body.etag,body:'{"type":'},400),await request({method:'PUT',etag:opened.body.etag,body:'{"type":"form"}'},400)]}))
+   }else if(name==='complete-list-filters-exact-file-read-scope'){
+    await step('file-tree-filter',async()=>{const directory=scenario.namespaceFile.slice(0,scenario.namespaceFile.lastIndexOf('/'));const parts=directory.split('/').filter(Boolean);let target='';for(const part of parts){target+='/'+part;await adapter.waitForFunction(path=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>node.textContent.trim()==='▸ '+path),target);await click(adapter,'▸ '+target,'tree')}await adapter.waitForFunction(path=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>node.textContent.trim()===path),scenario.namespaceFile);const state=await adapter.evaluate(p3EditorObservation);assert(state.tree.some(row=>row.text===scenario.namespaceFile));assert(!state.tree.some(row=>row.text===scenario.otherNamespaceFile));return state})
+   }else if(name==='readonly-account-opens-but-cannot-save'){
+    await step('read-only-editor',async()=>{const opened=await openFile(adapter,scenario),file=await request({},200);assert.equal(file.body.canWrite,false);assert(opened.observation.buttons.find(row=>row.text==='Save')?.disabled);return effects('readonly-save',()=>request({method:'PUT',etag:file.body.etag,body:JSON.stringify({...opened.schema,title})},403))})
+   }else if(name==='exact-file-update-does-not-authorize-other-file'){
+    await step('allowed-home-save',async()=>{const opened=await openFile(adapter,scenario);const submitted=await jsonDraft({...opened.schema,title});const response=await actualPut(adapter,options,submitted);report.requests.push(response);assert.equal(response.status,200);return readback(scenario.namespaceFile,title)})
+    await step('other-file-denied',async()=>{await adapter.goto(options.base+editorPath);await openFile(adapter,scenario,scenario.otherNamespaceFile);const other=await request({path:scenario.otherNamespaceFile},200);assert.equal(other.body.canWrite,false);return effects('other-file-save',()=>request({path:scenario.otherNamespaceFile,method:'PUT',etag:other.body.etag,body:JSON.stringify({...JSON.parse(other.body.text),title})},403))})
+   }else if(name==='revocation-refresh-logout-and-account-switch'){
+    await step('before-revocation',()=>request({},200));await step('real-revocation',()=>rpc('revoke'))
+    await step('revoked-file',()=>effects('revoked-file',()=>request({},[401,403])))
+    await step('revoked-relogin',async()=>{const current=await login(adapter,options,account,onIdentity);report.identities.push(current);return request({},403)})
+    await step('real-refresh-refusal',async()=>{const receipt=await rpc('refresh');assert.equal(receipt.status,options.expectedRefreshStatus??400);if(receipt.status===400)assert.equal(receipt.error,'invalid_grant');return receipt})
+    await step('logout-switch-account',async()=>{assert(switchAccount,'Private switchAccount is required');const next=await login(adapter,options,switchAccount,onIdentity);assert.notEqual(next.subject,account.username);report.identities.push(next);return {identity:next,file:await request({},200)}})
+   }else throw Error('Unimplemented fixed P3 case')
+  }
+  report.completed=true;await record(report);return report
+ }catch(error){report.failure??={phase:'browser',message:String(error.message)};report.completed=false;try{report.failure.observation=await deadline(()=>adapter.evaluate(observation),2000);await adapter.captureFailure(error,'p3-case-failure')}catch{}await record(report);error.report=report;throw error}
+}
+function outputDirectory(options){
+ assert(isAbsolute(options.outputDirectory)&&resolve(options.outputDirectory).startsWith(join(root,'.work')+'/'))
+ mkdirSync(options.outputDirectory,{recursive:true,mode:0o700})
+ assert(realpathSync(options.outputDirectory).startsWith(realpathSync(join(root,'.work'))+'/'))
+}
+export async function runAmisP3OnPage(page,options,kind,control){
+ checkedP3Options(options);assert(['ego','playwright'].includes(kind));assert.equal(typeof control,'function')
+ const privateValue=p2PrivateOptions(options.privateFile);assert(privateValue.account?.username&&privateValue.account.password)
+ outputDirectory(options)
+ const factory=kind==='ego'?createEgoApplicationProjectAdapter:createPlaywrightApplicationProjectAdapter
+ const adapter=await factory(page,{artifactDirectory:join(options.outputDirectory,'screenshots'),diagnosticDirectory:join(options.outputDirectory,'diagnostics'),timeoutMs:45000,secrets:[privateValue.account.password,privateValue.switchAccount?.password].filter(Boolean)})
+ let report={schemaVersion:1,scope:'root-production-browser',synthetic:false,id:options.id,completed:false,checks:[],requests:[],identities:[]},failure
+ const save=value=>{report=value;writeFileSync(join(options.outputDirectory,'report.json'),JSON.stringify(retainP3Evidence(value,options.outputDirectory),null,2),{mode:0o600})}
+ try{
+  report=await runP3AdapterCase(adapter,options,{account:privateValue.account,switchAccount:privateValue.switchAccount,
+   onIdentity:subject=>signedIdentity(page,kind,options,subject),control,record:save})
+ }catch(error){failure=error;report=error.report??report;report.completed=false;report.failure??={phase:'driver',message:String(error.message)}}
+ try{
+  const raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
+  assert.equal(diagnostics.events.length,raw.events)
+  report.requests=bindP3Requests(report.requests,diagnostics.events,options.base)
+  report.requests.push(...registerP3AutomaticRefusals(diagnostics.events,options).filter(row=>!report.requests.some(existing=>existing.requestId===row.requestId&&existing.documentId===row.documentId)))
+  report.productionLogin=verifyP1CredentialSubmission(diagnostics.events,options.base,privateValue.account.username)
+  report.diagnostics={integrity:diagnostics.integrity,...classifyP3Diagnostics(diagnostics,{base:options.base,requests:report.requests}),finalEvidence:raw}
+  report.attachments=adapter.artifactReferences()
+  assert.deepEqual(report.diagnostics.errors,[],'Unexpected P3 browser errors retained')
+ }catch(error){failure??=error;report.completed=false;report.failure??={phase:'diagnostics',message:String(error.message)}
+  try{report.collector=await adapter.diagnosticEvidenceReference()}catch(capture){report.collectorFailure=String(capture.message)}
+ }finally{try{save(report)}finally{await adapter.dispose()}}
+ if(failure){failure.report=JSON.parse(readFileSync(join(options.outputDirectory,'report.json')));throw failure}
+ return JSON.parse(readFileSync(join(options.outputDirectory,'report.json')))
+}
+async function runtimeCheck(options){
+ checkedP3Options(options);p2PrivateOptions(options.privateFile);assert(['ego','playwright'].includes(options.driver));outputDirectory(options)
+ await verifyAmisBrowserRuntime(options,async(command,args)=>{try{return {code:0,stdout:execFileSync(command,args,{encoding:'utf8',timeout:30000,maxBuffer:8000000})}}catch{return {code:1,stdout:''}}})
+}
+export async function runAmisP3BrowserDriver(options,control){
+ await runtimeCheck(options);assert.equal(typeof control,'function')
+ if(options.driver==='playwright'){
+  assert(isAbsolute(options.playwrightModule));const {chromium}=await import(pathToFileURL(options.playwrightModule).href)
+  const browser=await chromium.launch({headless:true});let context
+  try{context=await browser.newContext({locale:'en-US'});return await runAmisP3OnPage(await context.newPage(),options,'playwright',control)}
+  finally{await context?.close();await browser.close()}
+ }
+ assert(Number.isSafeInteger(options.spaceId)&&/^p[1-9][0-9]*$/.test(options.pageLabel))
+ const {createServer}=await import('node:http'),secret=randomBytes(32).toString('hex')
+ const server=createServer(async(req,res)=>{try{
+  assert.equal(req.method,'POST');assert.equal(req.url,'/'+secret);let bytes=''
+  for await(const chunk of req){bytes+=chunk;assert(Buffer.byteLength(bytes)<131072)}
+  const value=JSON.parse(bytes);assert(allowedControls.has(value.action));assert.equal(value.args?.caseId,options.id)
+  const result=await deadline(()=>control(value.action,value.args),value.action==='effects-after'?45000:60000)
+  res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(result))
+ }catch(error){res.writeHead(500,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'Parent P3 control failed',...(error.peerEvidence?{peerEvidence:error.peerEvidence}:{})}))}})
+ await new Promise((yes,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',yes)})
+ try{
+  const file=join(options.outputDirectory,'driver-options.private.json');writeFileSync(file,JSON.stringify(options),{mode:0o600,flag:'wx'})
+  const endpoint='http://127.0.0.1:'+server.address().port+'/'+secret
+  await egoScript(`const fs=await import('node:fs');const {runAmisP3OnPage}=await import(${JSON.stringify(import.meta.url)});const o=JSON.parse(fs.readFileSync(${JSON.stringify(file)}));const spaces=await listTaskSpaces();if(!spaces.some(s=>s.id===o.spaceId&&s.ownership==='agent'))throw Error('Task-owned space required');const task=await taskSpace(o.spaceId);const control=async(action,args)=>{const response=await fetch(${JSON.stringify(endpoint)},{method:'POST',body:JSON.stringify({action,args}),signal:AbortSignal.timeout(65000)});const result=await response.json();if(response.status!==200)throw Object.assign(Error('Parent P3 control failed'),result.peerEvidence?{peerEvidence:result.peerEvidence}:{});return result};await runAmisP3OnPage(task.page(o.pageLabel),o,'ego',control);`)
+  return JSON.parse(readFileSync(join(options.outputDirectory,'report.json')))
+ }finally{await new Promise(yes=>server.close(yes))}
+}
+const allowedControls=new Set(['read-file','effects-before','effects-after','external-save','peer-prepare','peer-save','revoke','refresh'])
+async function egoScript(source){
+ await new Promise((yes,no)=>{
+  const child=spawn('ego-browser',['nodejs'],{stdio:['pipe','ignore','ignore']});let forced
+  const timer=setTimeout(()=>{child.kill('SIGTERM');forced=setTimeout(()=>child.kill('SIGKILL'),5000)},600000)
+  child.once('error',error=>{clearTimeout(timer);clearTimeout(forced);no(error)})
+  child.once('close',code=>{clearTimeout(timer);clearTimeout(forced);code===0?yes():no(Error('P3 Ego operation failed; inspect retained report'))})
+  child.stdin.end(source)
+ })
+}
+export function createP3PeerSession(adapter,options,account,onIdentity){
+ let prepared,closed=false
+ return {async control(action,args){
+  assert(!closed,'Peer session is closed');assert.equal(args.caseId,options.id)
+  try{
+  if(action==='peer-prepare'){
+   assert(!prepared,'Peer preparation cannot be reused');assert.equal(args.namespace,options.scenario.namespace);assert.equal(args.path,options.scenario.namespaceFile)
+   assert.match(args.etag,/^"[a-f0-9]{64}"$/);assert.equal(JSON.parse(args.draft).type,'page')
+   const identity=await login(adapter,options,account,onIdentity)
+   const opened=await openFile(adapter,options.scenario)
+   const file=await adapter.evaluate(p3FileRequest,{namespace:args.namespace,targetNamespace:args.namespace,flowId:options.scenario.flowId,path:args.path})
+   assert.equal(file.status,200);assert.equal(file.body.etag,args.etag)
+   const expected=JSON.parse(args.draft),actual=JSON.parse(opened.observation.draft)
+   const withoutIds=node=>Array.isArray(node)?node.map(withoutIds):node&&typeof node==='object'?Object.fromEntries(Object.entries(node).filter(([key])=>key!=='id').map(([key,value])=>[key,withoutIds(value)])):node
+   assert.deepEqual(withoutIds(actual),withoutIds(expected),'Peer and current editor must open same schema')
+   prepared={peerId:randomBytes(12).toString('hex'),identity,opened,etag:args.etag}
+   return {browser:true,peerId:prepared.peerId,identity,etag:args.etag,draft:opened.observation.draft,collector:await adapter.diagnosticEvidenceReference()}
+  }
+  assert.equal(action,'peer-save');assert(prepared,'Peer prepare required');assert.equal(args.peerId,prepared.peerId)
+  assert(typeof args.title==='string'&&args.title)
+  const submittedText=JSON.stringify({...prepared.opened.schema,title:args.title},null,2)
+  await adapter.fill('textarea[aria-label="JSON schema"]',submittedText)
+  const response=await actualPut(adapter,options,submittedText,[200,412]);assert([200,412].includes(response.status))
+  await adapter.waitForFunction(({status,title})=>{
+   const node=document.querySelector('[role="status"]');if(status===412)return node?.textContent.includes('412')
+   return node?.textContent.includes('Saved and read back')&&JSON.parse(document.querySelector('textarea[aria-label="JSON schema"]').value).title===title
+  },{status:response.status,title:args.title})
+  const state=await adapter.evaluate(p3EditorObservation),raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
+  const requests=bindP3Requests([response],diagnostics.events,options.base),classified=classifyP3Diagnostics(diagnostics,{base:options.base,requests})
+  assert.deepEqual(classified.errors,[])
+  const result={browser:true,peerId:prepared.peerId,status:response.status,request:requests[0],submittedText,draft:state.draft,identity:prepared.identity,
+   productionLogin:verifyP1CredentialSubmission(diagnostics.events,options.base,account.username),collector:raw,diagnostics:classified}
+  prepared=null;return result
+  }catch(error){
+   const evidence={browser:true,action,peerId:prepared?.peerId,failure:String(error.message)}
+   try{evidence.observation=await adapter.evaluate(p3EditorObservation);await adapter.captureFailure(error,'p3-peer-failure');evidence.collector=await adapter.diagnosticEvidenceReference()}catch(capture){evidence.retentionFailure=String(capture.message)}
+   error.peerEvidence=evidence;throw error
+  }
+ },async close(){closed=true;await adapter.dispose()}}
+}
+export async function createP3PeerBrowser(options){
+ await runtimeCheck(options);const value=p2PrivateOptions(options.privateFile)
+ if(options.driver==='playwright'){
+  const {chromium}=await import(pathToFileURL(options.playwrightModule).href),browser=await chromium.launch({headless:true})
+  const context=await browser.newContext({locale:'en-US'}),page=await context.newPage()
+  const adapter=await createPlaywrightApplicationProjectAdapter(page,{artifactDirectory:join(options.outputDirectory,'screenshots'),diagnosticDirectory:join(options.outputDirectory,'diagnostics'),timeoutMs:45000,secrets:[value.account.password]})
+  const peer=createP3PeerSession(adapter,options,value.account,subject=>signedIdentity(page,'playwright',options,subject))
+  return {control:peer.control,async close(){try{await peer.close()}finally{await context.close();await browser.close()}}}
+ }
+ assert(Number.isSafeInteger(options.spaceId)&&/^p[1-9][0-9]*$/.test(options.peerPageLabel??''),'Ego peer requires a separately allocated owned peerPageLabel')
+ let prepared
+ return {async control(action,args){
+  assert.equal(args.caseId,options.id);assert(['peer-prepare','peer-save'].includes(action));if(action==='peer-save')assert(prepared)
+  const input=join(options.outputDirectory,action+'.private.json');writeFileSync(input,JSON.stringify({options,args,prepared}),{mode:0o600,flag:'wx'})
+  await egoScript(`const fs=await import('node:fs');const {runP3EgoPeerCommand}=await import(${JSON.stringify(import.meta.url)});const value=JSON.parse(fs.readFileSync(${JSON.stringify(input)}));const spaces=await listTaskSpaces();if(!spaces.some(s=>s.id===value.options.spaceId&&s.ownership==='agent'))throw Error('Owned peer space required');const task=await taskSpace(value.options.spaceId);await runP3EgoPeerCommand(task.page(value.options.peerPageLabel),value,${JSON.stringify(action)});`)
+  const result=JSON.parse(readFileSync(join(options.outputDirectory,action+'.json')));if(result.peerEvidence)throw Object.assign(Error('Ego peer failed'),{peerEvidence:result.peerEvidence});if(action==='peer-prepare')prepared=result
+  return result
+ },async close(){}}
+}
+export async function runP3EgoPeerCommand(page,{options,args,prepared},action){
+ const value=p2PrivateOptions(options.privateFile)
+ const adapter=await createEgoApplicationProjectAdapter(page,{artifactDirectory:join(options.outputDirectory,'screenshots'),diagnosticDirectory:join(options.outputDirectory,'diagnostics'),timeoutMs:45000,secrets:[value.account.password]})
+ try{
+  let result
+  if(action==='peer-prepare'){
+   const peer=createP3PeerSession(adapter,options,value.account,subject=>signedIdentity(page,'ego',options,subject))
+   result=await peer.control(action,args)
+  }else{
+   assert.equal(args.peerId,prepared.peerId)
+   const identity=await signedIdentity(page,'ego',options,value.account.username);assert.equal(identity.subject,prepared.identity.subject)
+   const current=await adapter.evaluate(p3EditorObservation);assert(current.draft)
+   const submittedText=JSON.stringify({...JSON.parse(current.draft),title:args.title},null,2)
+   await adapter.fill('textarea[aria-label="JSON schema"]',submittedText)
+   const response=await actualPut(adapter,options,submittedText,[200,412]);assert([200,412].includes(response.status))
+   await adapter.waitForFunction(status=>document.querySelector('[role="status"]')?.textContent.includes(status===200?'Saved and read back':'412'),response.status)
+   const state=await adapter.evaluate(p3EditorObservation),raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
+   const requests=bindP2Requests([response],diagnostics.events,options.base),classified=classifyP3Diagnostics(diagnostics,{base:options.base,requests});assert.deepEqual(classified.errors,[])
+   result={browser:true,peerId:prepared.peerId,status:response.status,request:requests[0],submittedText,draft:state.draft,identity,collector:raw,prepareCollector:prepared.collector,diagnostics:classified}
+  }
+  writeFileSync(join(options.outputDirectory,action+'.json'),JSON.stringify(result),{mode:0o600})
+ }catch(error){
+  const peerEvidence=error.peerEvidence??{browser:true,action,failure:String(error.message)}
+  try{peerEvidence.observation=await adapter.evaluate(p3EditorObservation);await adapter.captureFailure(error,'p3-ego-peer-failure');peerEvidence.collector=await adapter.diagnosticEvidenceReference()}catch(capture){peerEvidence.retentionFailure=String(capture.message)}
+  writeFileSync(join(options.outputDirectory,action+'.json'),JSON.stringify({peerEvidence}),{mode:0o600})
+ }finally{await adapter.dispose()}
+}

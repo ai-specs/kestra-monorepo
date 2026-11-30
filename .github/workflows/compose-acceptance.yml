@@ -623,8 +623,8 @@ jobs:
           import {resolve, join} from 'node:path';
           const prepared = JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
           assert.equal(prepared.prepared, true);
-          assert(['P0', 'P1', 'P2'].includes(prepared.selected.stage));
-          if (['P1','P2'].includes(prepared.selected.stage)) {
+          assert(['P0', 'P1', 'P2', 'P3'].includes(prepared.selected.stage));
+          if (['P1','P2','P3'].includes(prepared.selected.stage)) {
             const options = {
               directory: join(process.cwd(), '.work/amis-p1-run'), port: 18129,
               selected: prepared.selected, probeJar: prepared.probeJar,
@@ -664,8 +664,8 @@ jobs:
           import {resolve, join} from 'node:path';
           const prepared = JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
           assert.equal(prepared.prepared, true);
-          assert(['P0', 'P1', 'P2'].includes(prepared.selected.stage));
-          if (prepared.selected.stage === 'P2') {
+          assert(['P0', 'P1', 'P2', 'P3'].includes(prepared.selected.stage));
+          if (['P2','P3'].includes(prepared.selected.stage)) {
             const options = {
               directory: join(process.cwd(), '.work/amis-p2-run'), port: 18129,
               selected: prepared.selected, probeJar: prepared.probeJar,
@@ -693,6 +693,36 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           path: .work/amis-p2-public/
+      - name: Build P3 options from the formal selection
+        id: amis-p3-options
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,writeFileSync,realpathSync,appendFileSync} from 'node:fs';
+          import {resolve,join} from 'node:path';
+          const prepared=JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
+          if(prepared.selected.stage==='P3') {
+            const options={directory:join(process.cwd(),'.work/amis-p3-run'),port:18129,
+              selected:prepared.selected,probeJar:prepared.probeJar,
+              browser:{driver:'playwright',playwrightModule:realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}};
+            writeFileSync('.work/amis-p3-run-options.json',JSON.stringify(options),{mode:0o600,flag:'wx'});
+            appendFileSync(process.env.GITHUB_OUTPUT,'required=true\n');
+          }
+          JS
+      - name: Execute P3 production integration after prior stage regression
+        if: steps.amis-p3-options.outputs.required == 'true'
+        run: node scripts/run-amis-apps-p3.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run-options.json"
+      - name: Stage P3 production evidence
+        if: always() && steps.amis-p3-options.outputs.required == 'true'
+        run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run" "$GITHUB_WORKSPACE/.work/amis-p3-public"
+      - name: Upload P3 production evidence
+        if: always() && steps.amis-p3-options.outputs.required == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: amis-p3-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: .work/amis-p3-public/
       - name: Stage only sanitized AMIS evidence
         id: amis-evidence
         if: always()

@@ -47,7 +47,7 @@ export async function waitForAmisProbe({read, previousGeneration, timeoutMs = 12
  * pauses any pre-existing PostgreSQL itself. This module never stops user resources.
  */
 export function createAmisProductionEnvironment({directory, rootDirectory, selected, port = 18129, probeJar,
-  transport = {}, pollTimeoutMs}) {
+  transport = {}, pollTimeoutMs, actorPlan}) {
   // Explicit test transport only; production defaults retain real services and ownership checks.
   const execute = transport.execFileSync ?? execFileSync
   const fetchRequest = transport.fetch ?? fetch
@@ -153,7 +153,7 @@ export function createAmisProductionEnvironment({directory, rootDirectory, selec
     if (!modes.has(mode)) {
       const prepared = {mode, admin: active.admin}
       if (mode === 'B') {
-        const result = await (transport.provisionActors ?? provisionAmisActors)({base, admin: active.admin, plan: planAmisActors(), newPasswordFactory: password})
+        const result = await (transport.provisionActors ?? provisionAmisActors)({base, admin: active.admin, plan: actorPlan ?? planAmisActors(), newPasswordFactory: password})
         prepared.actors = result.private.actors
         writeFileSync(join(area, 'actors.private.json'), JSON.stringify(result.private, null, 2), {mode: 0o600})
         writeFileSync(join(area, 'actors-public.json'), JSON.stringify(result.public, null, 2), {mode: 0o600})

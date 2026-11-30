@@ -39,8 +39,8 @@ function regular(path) {
 function json(path){return JSON.parse(regular(path).toString('utf8'))}
 function selectionValue(value) {
   assert(value&&typeof value==='object'&&!Array.isArray(value),'Selection object required')
-  assert.deepEqual(Object.keys(value).sort(),[...fields,...(value.stage==='P2'?['uiUnitTests']:[])].sort(),'Exact selection fields required')
-  validateAmisReleaseExpected({stage:value.stage,expectedTests:value.expectedJavaTests,...(value.stage==='P2'?{uiUnitTests:value.uiUnitTests}:{})})
+  assert.deepEqual(Object.keys(value).sort(),[...fields,...(['P2','P3'].includes(value.stage)?['uiUnitTests']:[])].sort(),'Exact selection fields required')
+  validateAmisReleaseExpected({stage:value.stage,expectedTests:value.expectedJavaTests,...(['P2','P3'].includes(value.stage)?{uiUnitTests:value.uiUnitTests}:{})})
   for(const key of Object.keys(repositories))assert(commit.test(value[key]),'Invalid selection commit: '+key)
   for(const key of ['hostExecutableSha256','amisJarSha256','rbacJarSha256'])assert(hex.test(value[key]),'Invalid selection hash: '+key)
   assert.match(value.hostImage,/^ghcr\.io\/ai-specs\/kestra-overlay@sha256:[a-f0-9]{64}$/)
@@ -98,7 +98,7 @@ export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,do
     const amis=await step('formal-amis-oci',async()=>{
       const result=await downloadAmis(selection.amisArtifactImage,join(area,'amis-oci'),{
         stage:selection.stage,amisCommit:selection.amisCommit,hostImage:selection.hostImage,hostExecutableSha256:selection.hostExecutableSha256,
-        jarSha256:selection.amisJarSha256,expectedTests:selection.expectedJavaTests,...(selection.stage==='P2'?{uiUnitTests:selection.uiUnitTests}:{}),
+        jarSha256:selection.amisJarSha256,expectedTests:selection.expectedJavaTests,...(['P2','P3'].includes(selection.stage)?{uiUnitTests:selection.uiUnitTests}:{}),
       },{runner})
       assert.equal(result.image,selection.amisArtifactImage)
       assert.equal(result.releaseDirectory,join(area,'amis-oci/release'))

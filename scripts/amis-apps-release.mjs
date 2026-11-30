@@ -1,6 +1,7 @@
 import {java378Baseline, ui211Baseline} from './amis-apps-p1-named-baseline.mjs'
 import {validateP2PublishedReports} from './amis-apps-p2-published-report.mjs'
-import {java375Baseline, ui189Baseline, validateP1Reports} from './amis-apps-p1-report-validator.mjs'
+import {validateP3TransportArtifact, validateP3ProductionArtifact} from './amis-apps-p3-published-report.mjs'
+import {java375Baseline, ui189Baseline, validateP1Reports, p1SourceEvidence} from './amis-apps-p1-report-validator.mjs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {existsSync, lstatSync, readFileSync, readdirSync} from 'node:fs'
@@ -138,10 +139,10 @@ const UI_PREFERENCE_CASES = ['FORMAL preference regression: selected locale surv
 // P1 is an explicit input stage, but cannot pass until its published report
 // schema and retained named baseline have been reviewed against real artifacts.
 export function validateAmisReleaseExpected(expected) {
-  assert(expected && ['P0', 'P1', 'P2'].includes(expected.stage), 'Explicit P0, P1 or P2 stage required')
-  if (['P1','P2'].includes(expected.stage)) assert(Number.isSafeInteger(expected.expectedTests) && expected.expectedTests >= 375,
+  assert(expected && ['P0', 'P1', 'P2', 'P3'].includes(expected.stage), 'Explicit P0, P1, P2 or P3 stage required')
+  if (['P1','P2','P3'].includes(expected.stage)) assert(Number.isSafeInteger(expected.expectedTests) && expected.expectedTests >= 375,
     'P1 requires an exact Java test count retaining at least the original 375 cases')
-  if(expected.stage==='P2')assert(Number.isSafeInteger(expected.uiUnitTests)&&expected.uiUnitTests>=211,'P2 requires an exact UI count retaining the original 211 cases')
+  if(['P2','P3'].includes(expected.stage))assert(Number.isSafeInteger(expected.uiUnitTests)&&expected.uiUnitTests>=211,'P2/P3 requires an exact UI count retaining the original 211 cases')
   return expected.stage
 }
 
@@ -179,14 +180,14 @@ export function validateAmisPublishedRelease(directory, expected) {
   assert(HEX64.test(uiInputs.sourceSha256), 'UI source hash missing')
   const sourceTar = assertSourceTar(join(root, 'source.tar'), expected.amisCommit, uiInputs.source)
   const jarAudit = assertJar(root, uiInputs)
-  const java = xmlCounts(root, ['P1','P2'].includes(expected.stage), expected.stage==='P2')
+  const java = xmlCounts(root, ['P1','P2','P3'].includes(expected.stage), ['P2','P3'].includes(expected.stage))
   assert.equal(java.failures, 0); assert.equal(java.errors, 0); assert.equal(java.skipped, 0)
   if (expected.expectedTests !== undefined) assert.equal(java.tests, expected.expectedTests)
   const translations = loadJson(join(root, 'ui-reports/translations.json'), 'translations report')
   assert.equal(translations.passed, true); assert.equal(translations.reports.length, 13); for (const row of translations.reports) assert.deepEqual(row.errors, [])
-  const unitExpected=expected.stage==='P2'?expected.uiUnitTests:expected.stage==='P1'?211:189
+  const unitExpected=['P2','P3'].includes(expected.stage)?expected.uiUnitTests:expected.stage==='P1'?211:189
   if(expected.uiUnitTests!==undefined)assert.equal(expected.uiUnitTests,unitExpected,'Stage UI unit count differs')
-  const unit = unitCounts(root, unitExpected, ['P1','P2'].includes(expected.stage), expected.stage==='P2')
+  const unit = unitCounts(root, unitExpected, ['P1','P2','P3'].includes(expected.stage), ['P2','P3'].includes(expected.stage))
   const ui = loadJson(join(root, 'ui-reports/summary.json'), 'ui summary')
   assert.equal(ui.acceptancePassed, true); assert.deepEqual(ui.failures, [])
   assert.deepEqual(ui.cases.map(row => row.name), UI_RUNTIME_CASES)
@@ -201,9 +202,24 @@ export function validateAmisPublishedRelease(directory, expected) {
   assert.equal(ui.chromiumReportSha256, fileHash(join(root, 'ui-reports/chromium.json')))
   assert.equal(uiInputs.sourceSha256, ui.sourceSha256)
   assert.equal(ui.preferences.reportSha256, fileHash(join(root, 'ui-reports/preferences-red.json')))
-  const p1 = ['P1','P2'].includes(expected.stage) ? validateP1Reports(root, expected, uiInputs.sourceSha256, provenance) : undefined
-  const p2=expected.stage==='P2'?validateP2PublishedReports(root,expected,provenance):undefined
-  return {stage: expected.stage, ...(p1 ? {p1} : {}), ...(p2 ? {p2} : {}), commit: provenance.commit, java, ui: {runtime: 35, preferences: 2, unit: unit.testcases, skipped: 0, flaky: 0}, sourceTar, jarAudit, files: actualFiles.length}
+  const p1 = ['P1','P2','P3'].includes(expected.stage) ? validateP1Reports(root, expected, uiInputs.sourceSha256, provenance) : undefined
+  const p2=['P2','P3'].includes(expected.stage)?validateP2PublishedReports(root,expected,provenance):undefined
+  let p3
+  if (expected.stage === 'P3') {
+    assert.equal(provenance.stage, 'P3')
+    const source = p1SourceEvidence(join(root, 'source.tar'), expected.amisCommit)
+    const editorSources = Object.fromEntries(Object.entries(source.files)
+      .filter(([path]) => path.startsWith('editor/src/')).map(([path, digest]) => [path.slice('editor/src/'.length), digest]))
+    assert(Object.keys(editorSources).length > 0, 'Published editor source is absent')
+    const transport = validateP3TransportArtifact(join(root, 'editor-reports/transport'), {
+      commit: expected.amisCommit, jar: join(root, 'kestra-amis-apps.jar'), editorSources})
+    const production = validateP3ProductionArtifact(join(root, 'editor-reports/production'), {
+      commit: expected.amisCommit, jarSha256: provenance.jarSha256,
+      hostImage: expected.hostImage, hostExecutableSha256: expected.hostExecutableSha256,
+      sourceTar: join(root, 'source.tar')})
+    p3 = {transport, production}
+  }
+  return {stage: expected.stage, ...(p1 ? {p1} : {}), ...(p2 ? {p2} : {}), ...(p3 ? {p3} : {}), commit: provenance.commit, java, ui: {runtime: 35, preferences: 2, unit: unit.testcases, skipped: 0, flaky: 0}, sourceTar, jarAudit, files: actualFiles.length}
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

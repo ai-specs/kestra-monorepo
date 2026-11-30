@@ -114,11 +114,22 @@ function setup(t, config = {}) {
       assert(path.startsWith('/api/v1/main/flows/'));return Response.json(flows.get(path.slice('/api/v1/main/flows/'.length)))
     }
   })
-  const env=createAmisProductionEnvironment({directory:join(parent,'run'),rootDirectory:resolve('.'),selected,...(config.probe?{probeJar:amisJar}:{}),...(config.pollTimeoutMs!==undefined?{pollTimeoutMs:config.pollTimeoutMs}:{}),
+  const env=createAmisProductionEnvironment({directory:join(parent,'run'),rootDirectory:resolve('.'),selected,...(config.actorPlan?{actorPlan:config.actorPlan}:{}),...(config.probe?{probeJar:amisJar}:{}),...(config.pollTimeoutMs!==undefined?{pollTimeoutMs:config.pollTimeoutMs}:{}),
     transport:{execFileSync,managerRunner,effectsRunner,clientFactory,fetch:async()=>Response.json({issuer:base}),
-      provisionActors:async()=>({private:{actors:[]},public:{transport:'explicit-test-double'}})}})
+      provisionActors:async options=>{config.onProvision?.(options);return {private:{actors:[]},public:{transport:'explicit-test-double'}}}}})
   return {env,queries,files,flows,identities,containers,foreign:()=>{foreign=true},wrongDb:()=>{wrongDb=true}}
 }
+
+test('custom stage actor plan is passed to real provisioning boundary only in mode B', async t => {
+  const actorPlan = {groupId: 'main', scopes: [{key: 'editor-only'}], actors: []}
+  const received = []
+  const f = setup(t, {actorPlan, onProvision: options => received.push(options.plan)})
+  t.mock.method(AmisSideEffects.prototype, 'waitForStable', async function () { return {snapshot: this.snapshot()} })
+  await f.env.startPostgres()
+  await f.env.useMode('A'); assert.deepEqual(received, [])
+  await f.env.useMode('B'); assert.deepEqual(received, [actorPlan])
+  await f.env.manager.cleanup()
+})
 
 test('environment wires whole DB observer from live journal through A/B/A and app reconfigure',async t=>{
   const f=setup(t)
