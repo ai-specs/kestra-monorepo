@@ -118,4 +118,8 @@ test('post-response abort requires exact saved outcome and completed named check
  }
  assert.equal(classifyP3Diagnostics({integrity:[],events:[original,failed]},{base,requests,browser}).errors.length,1)
  assert.equal(classifyP3Diagnostics({integrity:[],events:[original,{...response,observedAt:'invalid'},failed]},{base,requests,browser}).errors.length,1)
+ const jsonBrowser={checks:[{id:'json-save',status:'passed',startedAt:10,completedAt:30,observation:{}},{id:'native-readback',status:'passed',observation:{text:'saved'}}]}
+ assert.equal(classifyP3Diagnostics({integrity:[],events:[original,response,failed]},{base,requests,browser:jsonBrowser}).errors.length,0)
+ jsonBrowser.checks[1].observation.text='different'
+ assert.equal(classifyP3Diagnostics({integrity:[],events:[original,response,failed]},{base,requests,browser:jsonBrowser}).errors.length,1)
 })
