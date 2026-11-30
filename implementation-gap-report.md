@@ -2701,3 +2701,12 @@ P2 本轮组合（2026-11-29）：提交14c73b4的完整模式A/B24个生产用�
 原始runner报告的final-report-validation失败保持不改。最终提交仍需CI完整重跑，
 不得用内存复核结果冒称最终提交runner已通过。AMIS77ebd89的CI46225647730及发布
 46226606503成功，真实下载/OCI预备器审计通过。P3/P4仍未交付。
+
+P2 最终交付核验（2026-11-30）：root03f6fafd221127c42596fa799813108e54cb681e，
+CI46306063278三任务全部success。主控实际下载全部6份artifact，head_sha均匹配，
+P1/P2独立reader对下载证据复跑通过。P0 44、P1 24、P2 24；Compose REST矩阵56、
+checks147、UI88、stages22；升级A/B各19阶段，均无失败/跳过/未运行。
+14项schema1历史迁移明确排除，不计通过；升级为HTTP门，browser notRun不冒充UI。
+正式输入由deployment/amis-apps-release.json维护，来源与jar hash经正式预备器核对。
+owner资源清零。审计入口.work/amis-p2-controller-20261129/p2-final-delivery-audit.json。
+P2已通过；P3编辑器与P4完整能力尚未交付。
