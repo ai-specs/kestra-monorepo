@@ -59,13 +59,17 @@ export async function p3FileRequest({namespace, flowId, targetNamespace, path, m
       headers['X-CSRF-TOKEN'] = token
     }
   }
-  const response = await fetch(url, {method, headers, credentials: 'same-origin', redirect: 'error',
-    signal: AbortSignal.timeout(15000), ...(body === undefined ? {} : {body})})
-  const text = await response.text()
-  let json
-  try { json = JSON.parse(text) } catch {}
-  return {method, path: url, status: response.status, contentType: response.headers.get('content-type'),
-    etag: response.headers.get('etag'), text, ...(json ? {body: json} : {})}
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15000)
+  try {
+    const response = await fetch(url, {method, headers, credentials: 'same-origin', redirect: 'error',
+      signal: controller.signal, ...(body === undefined ? {} : {body})})
+    const text = await response.text()
+    let json
+    try { json = JSON.parse(text) } catch {}
+    return {method, path: url, status: response.status, contentType: response.headers.get('content-type'),
+      etag: response.headers.get('etag'), text, ...(json ? {body: json} : {})}
+  } finally { clearTimeout(timer) }
 }
 
 /** Both browser adapters perform real clicks/fills; this module owns no browser. */
