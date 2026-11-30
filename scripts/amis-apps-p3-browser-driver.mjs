@@ -352,16 +352,17 @@ export function createP3PeerSession(adapter,options,account,onIdentity){
   assert(typeof args.title==='string'&&args.title)
   const submittedText=JSON.stringify({...prepared.opened.schema,title:args.title},null,2)
   await adapter.fill('textarea[aria-label="JSON schema"]',submittedText)
-  const response=await actualPut(adapter,options,submittedText,[200,412]);assert([200,412].includes(response.status))
+  const startedAt=Date.now(),response=await actualPut(adapter,options,submittedText,[200,412]);assert([200,412].includes(response.status))
   await adapter.waitForFunction(({status,title})=>{
    const node=document.querySelector('[role="status"]');if(status===412)return node?.textContent.includes('412')
    return node?.textContent.includes('Saved and read back')&&JSON.parse(document.querySelector('textarea[aria-label="JSON schema"]').value).title===title
   },{status:response.status,title:args.title})
   const state=await adapter.evaluate(p3EditorObservation),raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
-  const requests=bindP3Requests([response],diagnostics.events,options.base),classified=classifyP3Diagnostics(diagnostics,{base:options.base,requests})
+  const outcome={checks:[{id:'two-browser-save',status:'passed',startedAt,completedAt:Date.now(),observation:{draft:state.draft}}]}
+  const requests=bindP3Requests([response],diagnostics.events,options.base),classified=classifyP3Diagnostics(diagnostics,{base:options.base,requests,browser:outcome})
   assert.deepEqual(classified.errors,[])
   const result={browser:true,peerId:prepared.peerId,status:response.status,request:requests[0],submittedText,draft:state.draft,identity:prepared.identity,
-   productionLogin:verifyP1CredentialSubmission(diagnostics.events,options.base,account.username),collector:raw,diagnostics:classified}
+   productionLogin:verifyP1CredentialSubmission(diagnostics.events,options.base,account.username),collector:raw,diagnostics:classified,outcome}
   prepared=null;return result
   }catch(error){
    const evidence={browser:true,action,peerId:prepared?.peerId,failure:String(error.message)}

@@ -110,9 +110,10 @@ export function checkP3CaseSemantics(evidence,load){
   assert.equal(peer.request.status,peer.status);assert.equal(peer.request.submittedText,peer.submittedText)
   assert.equal(peer.identity.signatureVerified,true);assert.equal(peer.identity.issuer,base);assert.equal(peer.identity.subject,primary.subject)
   const collector=load(peer.collector);assert.deepEqual(collector.integrity,[]);checkP3RequestSource(peer.request,collector.events,base)
+  if(peer.outcome){assert.equal(peer.outcome.checks.length,1);assert.equal(peer.outcome.checks[0].observation.draft,peer.draft)}
   const original=collector.events.find(event=>event.kind==='request'&&event.url===base+'/oidc/login'&&event.method==='POST');assert(original)
   assert(collector.events.some(event=>event.requestId===original.requestId&&event.documentId===original.documentId&&event.status===303))
-  assert.deepEqual(classifyP3Diagnostics(collector,{base,requests:[peer.request]}).errors,[])
+  assert.deepEqual(classifyP3Diagnostics(collector,{base,requests:[peer.request],browser:peer.outcome}).errors,[])
   const winner=puts[0].status===200?puts[0].submittedText:peer.submittedText
   const loser=puts[0].status===412?puts[0].submittedText:peer.submittedText
   assert.equal(value.loserDraft,loser);if(peer.status===412)assert.equal(peer.draft,loser)
