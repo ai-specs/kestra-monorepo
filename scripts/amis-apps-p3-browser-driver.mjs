@@ -138,7 +138,7 @@ async function login(adapter,options,account,verifyIdentity){
  await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="username"]')))
  await adapter.fill('input[name="username"]',account.username);await adapter.fill('input[name="password"]',account.password)
  await adapter.click('button[type="submit"]')
- await adapter.waitForFunction(()=>!document.querySelector('input[name="password"]')&&Boolean(document.querySelector('#editor-bootstrap')||document.querySelector('button[data-testid="return-to-login"]')||document.body.innerText.includes('Access denied')))
+ await adapter.waitForFunction(()=>!document.querySelector('input[name="password"]')&&Boolean(document.querySelector('#editor-bootstrap')||document.querySelector('button[data-testid="return-to-login"]')||document.body?.innerText.includes('Access denied')))
  const identity=await verifyIdentity(account.username)
  assert.equal(identity.subject,account.username);assert.equal(identity.issuer,options.base);assert.equal(identity.signatureVerified,true)
  return identity
