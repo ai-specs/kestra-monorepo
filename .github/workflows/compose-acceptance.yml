@@ -521,7 +521,7 @@ jobs:
 
   amis-p0:
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 95
     permissions:
       contents: read
       actions: read
