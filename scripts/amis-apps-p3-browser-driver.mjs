@@ -219,7 +219,7 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
  try{
   await step('production-login',async()=>{const identity=await login(adapter,options,account,onIdentity);report.identities.push(identity);return identity})
   if(name==='runtime-only-account-cannot-use-editor'){
-   await step('runtime-positive',async()=>{const stored=await rpc('read-file',{namespace:scenario.namespace,path:scenario.namespaceFile});return runtime(JSON.parse(stored.text).title)})
+   await step('runtime-positive',async()=>{await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});const stored=await rpc('read-file',{namespace:scenario.namespace,path:scenario.namespaceFile});return runtime(JSON.parse(stored.text).title)})
    await step('management-denied',async()=>{await adapter.goto(options.base+editorPath);return effects('runtime-only',()=>request({},403))})
   }else{
    await step('canonical-editor',async()=>{await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});return adapter.evaluate(p3EditorObservation)})
