@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {classifyP1PollDiagnostics} from '../amis-apps-p1-poll-diagnostics.mjs'
+test('explicit timeout step and later native resume bind the same original pending ID',()=>{
+ const f=fixture(),old=f.browser.checks[1],doc=old.sourceDocument
+ f.browser.checks.splice(1,1,{id:'client-timeout',status:'passed',sourceDocument:doc,observation:old.observation.before},{id:'resume-original',status:'passed',sourceDocument:doc,observation:{nativeResume:true}},{id:'visible-result',status:'passed',sourceDocument:doc,observation:old.observation.after})
+ assert.equal(classifyP1PollDiagnostics(f).classifications.length,1)
+ f.browser.checks[1].observation.recovery[0].value.executionId='foreign'
+ assert.equal(classifyP1PollDiagnostics(f).classifications.length,0)
+})
 // Synthetic protocol observations; never production evidence.
 function fixture(cancel=false){
  const base='http://127.0.0.1:18129',url=base+'/company.amis.a/p1-async/apis/run/executions/original',page=base+'/company.amis.a/p1-async/pages/home',doc={url:page,timeOrigin:100},record={key:'amis.execution.v1:company.amis.a/p1-async/home',value:{version:1,phase:'pending',apiUrl:'/company.amis.a/p1-async/apis/run',executionId:'original',executionUrl:'/company.amis.a/p1-async/apis/run/executions/original'}}

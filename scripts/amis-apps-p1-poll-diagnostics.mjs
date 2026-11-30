@@ -34,13 +34,16 @@ export function classifyP1PollDiagnostics({events,base,browser}) {
    const cancelIndex=checks.findIndex(c=>c.id==='cancel-distinct-pending-execution'&&c.status==='passed'&&c.sourceDocument?.url===doc&&sameDocument(c.sourceDocument,c.observation?.before)&&c.observation.before.busy==='true'&&sameDocument(c.observation.before,c.observation.after)&&c.observation.after.busy==='false'&&c.observation.after.alert?.some(x=>x.includes('Request cancelled'))&&pending(c.observation.before,event.url,id))
    const resumeIndex=cancelIndex>=0?checks.findIndex((c,i)=>i>cancelIndex&&c.id==='resume-original'&&c.status==='passed'&&c.observation?.nativeResume===true&&sameDocument(c.sourceDocument,checks[cancelIndex].sourceDocument)):-1
    const success=resumeIndex>=0?checks.find((c,i)=>i>resumeIndex&&c.id==='visible-result'&&c.status==='passed'&&sameDocument(c.sourceDocument,checks[cancelIndex].sourceDocument)&&afterSuccess(c.observation?.after??c.observation,marker)):null
-   if(!recovered&&!success)throw Error()
+   const timeoutIndex=checks.findIndex(c=>c.id==='client-timeout'&&c.status==='passed'&&c.sourceDocument?.url===doc&&sameDocument(c.sourceDocument,c.observation)&&c.observation.busy==='false'&&c.observation.alert?.some(x=>x.includes('Request timed out'))&&pending(c.observation,event.url,id))
+   const timeoutResume=timeoutIndex>=0?checks.findIndex((c,i)=>i>timeoutIndex&&c.id==='resume-original'&&c.status==='passed'&&c.observation?.nativeResume===true&&sameDocument(c.sourceDocument,checks[timeoutIndex].sourceDocument)):-1
+   const timeoutSuccess=timeoutResume>=0?checks.find((c,i)=>i>timeoutResume&&c.id==='visible-result'&&c.status==='passed'&&sameDocument(c.sourceDocument,checks[timeoutIndex].sourceDocument)&&afterSuccess(c.observation?.after??c.observation,marker)):null
+   if(!recovered&&!success&&!timeoutSuccess)throw Error()
    const responses=events.filter((e,i)=>i>failureIndex&&e.kind==='http-response'&&e.status===200&&e.method==='GET'&&e.url===event.url&&e.documentId===event.documentId)
    const response=responses.find(e=>events.some((r,i)=>i>failureIndex&&i<events.indexOf(e)&&r.kind==='request'&&identity(r,e)&&r.resourceType==='Fetch'&&r.documentUrl===doc))
    if(!response)throw Error()
    // A navigation cannot explain away a cancellation from the active document.
    if(events.slice(failureIndex,events.indexOf(response)+1).some(e=>['document-commit','navigation','document-navigation'].includes(e.kind)&&e.documentId!==event.documentId))throw Error()
-   proof={executionId:id,requestEventId:request[0].id,recoveryResponseEventId:response.id,documentId:event.documentId,sourceUrl:doc,timeOrigin:(recovered??checks[cancelIndex]).sourceDocument.timeOrigin,protocol:recovered?'observed-timeout-explicit-recovery':'observed-cancel-explicit-recovery'}
+   proof={executionId:id,requestEventId:request[0].id,recoveryResponseEventId:response.id,documentId:event.documentId,sourceUrl:doc,timeOrigin:(recovered??(timeoutSuccess?checks[timeoutIndex]:checks[cancelIndex])).sourceDocument.timeOrigin,protocol:recovered||timeoutSuccess?'observed-timeout-explicit-recovery':'observed-cancel-explicit-recovery'}
   }catch{}
   if(proof)classifications.push({id:event.id,event,reason:'Confirmed original execution polling cancelled by observed bounded wait; explicit same-document recovery succeeded',proof})
   else errors.push(event)
