@@ -79,10 +79,11 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='PUT')){
   const request=requests.find(row=>same({...row,url:base+row.path},event)&&[200,412].includes(row.status))
   const response=request&&events.find(row=>['http-response','http-error'].includes(row.kind)&&same(row,event)&&row.status===request.status)
-  const completed=browser?.checks?.find(row=>row.status==='passed'&&['two-browser-save','stale-editor'].includes(row.id))
+  const completed=browser?.checks?.find(row=>row.status==='passed'&&['two-browser-save','stale-editor','json-save','visual-save','allowed-home-save'].includes(row.id))
   if(!response||!completed)continue
   const proof=completed.observation
-  const text=proof.saved?.text??proof.external?.text
+  const native=browser?.checks?.find(row=>row.id==='native-readback'&&row.status==='passed')?.observation
+  const text=proof.saved?.text??proof.external?.text??proof.text??native?.text
   const draft=proof.loserDraft??proof.draft
   if(request.status===200&&text!==request.submittedText)continue
   if(request.status===412&&draft!==request.submittedText)continue
