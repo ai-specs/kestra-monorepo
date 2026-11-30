@@ -1,5 +1,14 @@
 import {planAmisActors} from './amis-apps-actors.mjs'
 
+export function p3ActorKey(id) {
+  if (id.startsWith('A-')) return 'admin'
+  return ({'B-complete-list-filters-exact-file-read-scope':'editor-tree',
+    'B-readonly-account-opens-but-cannot-save':'editor-read',
+    'B-runtime-only-account-cannot-use-editor':'allow-a',
+    'B-exact-file-update-does-not-authorize-other-file':'editor-exact',
+    'B-revocation-refresh-logout-and-account-switch':'editor-revoke'})[id] ?? 'editor-runtime'
+}
+
 /** Existing runtime actors remain; editor grants are separately maintained scopes. */
 export function planAmisP3Actors() {
   const plan = planAmisActors()

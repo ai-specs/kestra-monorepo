@@ -104,6 +104,7 @@ export async function loginP3Editor(adapter, {base, namespace, flowId, account, 
 }
 
 export async function openP3FileThroughUi(adapter, {pageId, path}) {
+  await adapter.waitForFunction(value=>[...document.querySelectorAll('button')].some(node=>node.getClientRects().length&&node.textContent.trim()===value&&!node.disabled),pageId)
   await adapter.click(await adapter.evaluate(p3Control, {text: pageId}))
   await adapter.waitForFunction(() => Boolean(document.querySelector('input[name="title"]')))
   await adapter.click(await adapter.evaluate(p3Control, {text: 'JSON'}))

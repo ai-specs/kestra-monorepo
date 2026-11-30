@@ -106,3 +106,16 @@ test('explicit UI response source cannot be rebound to another matching request'
   {kind:'http-response',requestId:'second',documentId:'doc',method:'PUT',url:base+'/file',status:200}]
  assert.throws(()=>bindP3Requests([{method:'PUT',path:'/file',status:200,requestId:'second',documentId:'doc'}],events,base),/source changed/)
 })
+test('post-response abort requires exact saved outcome and completed named check',()=>{
+ const url=base+'/file',original={id:'request',kind:'request',requestId:'one',documentId:'doc',method:'PUT',url,observedAt:new Date(10).toISOString()}
+ const response={...original,id:'response',kind:'http-response',status:200,observedAt:new Date(20).toISOString()}
+ const failed={...original,id:'failed',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED',observedAt:new Date(25).toISOString()}
+ const requests=[{requestId:'one',documentId:'doc',method:'PUT',path:'/file',status:200,submittedText:'saved'}]
+ const browser={checks:[{id:'two-browser-save',status:'passed',startedAt:10,completedAt:30,observation:{saved:{text:'saved'}}}]}
+ assert.deepEqual(classifyP3Diagnostics({integrity:[],events:[original,response,failed]},{base,requests,browser}).errors,[])
+ for(const change of [value=>value.checks[0].observation.saved.text='other',value=>value.checks[0].status='failed',value=>value.checks[0].completedAt=24,value=>delete value.checks[0].startedAt,value=>value.checks[0].completedAt='30']){
+  const value=structuredClone(browser);change(value);assert.equal(classifyP3Diagnostics({integrity:[],events:[original,response,failed]},{base,requests,browser:value}).errors.length,1)
+ }
+ assert.equal(classifyP3Diagnostics({integrity:[],events:[original,failed]},{base,requests,browser}).errors.length,1)
+ assert.equal(classifyP3Diagnostics({integrity:[],events:[original,{...response,observedAt:'invalid'},failed]},{base,requests,browser}).errors.length,1)
+})

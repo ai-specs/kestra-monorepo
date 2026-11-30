@@ -56,7 +56,7 @@ export function checkedP3Options(options){
  assert(!options.account&&!options.password&&!options.token,'Use privateFile for credentials')
  return options
 }
-export function classifyP3Diagnostics(diagnostics,{base,requests=[]}){
+export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
  assert.deepEqual(diagnostics.integrity,[],'Collector integrity failed')
  const events=diagnostics.events,classifications=[],errors=[]
  const same=(left,right)=>left.requestId===right.requestId&&left.documentId===right.documentId&&left.url===right.url
@@ -76,6 +76,21 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[]}){
    classifications.push({id:event.id,kind:'exact-network-console',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
  }
  const ids=new Set(classifications.map(row=>row.id))
+ for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='PUT')){
+  const request=requests.find(row=>same({...row,url:base+row.path},event)&&[200,412].includes(row.status))
+  const response=request&&events.find(row=>['http-response','http-error'].includes(row.kind)&&same(row,event)&&row.status===request.status)
+  const completed=browser?.checks?.find(row=>row.status==='passed'&&['two-browser-save','stale-editor'].includes(row.id))
+  if(!response||!completed)continue
+  const proof=completed.observation
+  const text=proof.saved?.text??proof.external?.text
+  const draft=proof.loserDraft??proof.draft
+  if(request.status===200&&text!==request.submittedText)continue
+  if(request.status===412&&draft!==request.submittedText)continue
+  const at=Date.parse(event.observedAt),received=Date.parse(response.observedAt)
+  if(![at,received,completed.startedAt,completed.completedAt].every(Number.isFinite)||at<received||received<completed.startedAt||completed.completedAt<at)continue
+  classifications.push({id:event.id,kind:'post-response-browser-abort-with-persisted-outcome',requestId:event.requestId,documentId:event.documentId,status:request.status,responseEventId:response.id,completedCheck:completed.id})
+  ids.add(event.id)
+ }
  for(const event of events)if(['http-error','request-failed','console-error','page-error','pageerror'].includes(event.kind)&&!ids.has(event.id))errors.push(event)
  return {classifications,errors}
 }
@@ -267,7 +282,7 @@ export async function runAmisP3OnPage(page,options,kind,control){
   report.requests=bindP3Requests(report.requests,diagnostics.events,options.base)
   report.requests.push(...registerP3AutomaticRefusals(diagnostics.events,options).filter(row=>!report.requests.some(existing=>existing.requestId===row.requestId&&existing.documentId===row.documentId)))
   report.productionLogin=verifyP1CredentialSubmission(diagnostics.events,options.base,privateValue.account.username)
-  report.diagnostics={integrity:diagnostics.integrity,...classifyP3Diagnostics(diagnostics,{base:options.base,requests:report.requests}),finalEvidence:raw}
+  report.diagnostics={integrity:diagnostics.integrity,...classifyP3Diagnostics(diagnostics,{base:options.base,requests:report.requests,browser:report}),finalEvidence:raw}
   report.attachments=adapter.artifactReferences()
   assert.deepEqual(report.diagnostics.errors,[],'Unexpected P3 browser errors retained')
  }catch(error){failure??=error;report.completed=false;report.failure??={phase:'diagnostics',message:String(error.message)}

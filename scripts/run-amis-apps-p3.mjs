@@ -5,7 +5,8 @@ import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {amisP3Cases} from './amis-apps-p3-cases.mjs'
-import {planAmisP3Actors} from './amis-apps-p3-actors.mjs'
+import {planAmisP3Actors, p3ActorKey} from './amis-apps-p3-actors.mjs'
+export {p3ActorKey} from './amis-apps-p3-actors.mjs'
 import {loadAmisP3Examples, seedAmisP3Examples} from './amis-apps-p3-fixture.mjs'
 import {createAmisProductionEnvironment} from './amis-apps-production-environment.mjs'
 import {validateAmisPublishedRelease} from './amis-apps-release.mjs'
@@ -14,16 +15,6 @@ import {createP3Controls} from './amis-apps-p3-controls.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
-export function p3ActorKey(id) {
-  if (id.startsWith('A-')) return 'admin'
-  if (id === 'B-complete-list-filters-exact-file-read-scope') return 'editor-tree'
-  if (id === 'B-readonly-account-opens-but-cannot-save') return 'editor-read'
-  if (id === 'B-runtime-only-account-cannot-use-editor') return 'allow-a'
-  if (id === 'B-exact-file-update-does-not-authorize-other-file') return 'editor-exact'
-  if (id === 'B-revocation-refresh-logout-and-account-switch') return 'editor-revoke'
-  return 'editor-runtime'
-}
-
 export async function runAmisP3(options) {
   const area = resolve(options.directory)
   assert(area.startsWith(join(root, '.work') + '/') && realpathSync(resolve(area, '..')) === resolve(area, '..'))
@@ -31,6 +22,7 @@ export async function runAmisP3(options) {
   const selected = options.selected
   const inputs = Object.fromEntries(['rootCommit', 'hostCommit', 'amisCommit', 'rbacCommit', 'hostImage', 'amisJarSha256', 'rbacJarSha256'].map(key => [key, selected[key]]))
   mkdirSync(area, {mode: 0o700}); mkdirSync(join(area, 'evidence'))
+  if(options.caseIds){assert(!process.env.GITHUB_ACTIONS);assert(options.caseIds.every(id=>amisP3Cases.includes(id)))}
   const report = {schemaVersion: 1, stage: 'P3', completed: false, synthetic: false, identityTransport: 'production-oidc',
     inputs, cases: amisP3Cases.map(id => ({id, status: 'not_run'})), resources: {cleaned: false}}
   const save = () => {
@@ -59,6 +51,7 @@ export async function runAmisP3(options) {
     for (const mode of ['A', 'B']) {
       await environment.useMode(mode)
       for (const row of report.cases.filter(row => row.id.startsWith(mode + '-'))) {
+        if(options.caseIds&&!options.caseIds.includes(row.id))continue
         row.status = 'running'; save()
         const index = report.cases.indexOf(row)
         const evidence = {id: row.id, scope: 'root-production-integration', synthetic: false, browser: null, controls: [], storage: {}}

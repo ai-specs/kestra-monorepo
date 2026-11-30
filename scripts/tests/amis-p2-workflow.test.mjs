@@ -29,4 +29,5 @@ test('P2 exact same formal release follows P0 and P1 without a second PostgreSQL
  assert(upload.includes('include-hidden-files: true')&&upload.includes('if-no-files-found: error'));assert(upload.includes('path: .work/amis-p2-public/'));assert(!upload.includes('**'))
 })
 for(const stage of ['P0','P1'])test('earlier '+stage+' stage creates no P2 evidence claim',t=>{const f=setup(t,stage);f.run();assert(!existsSync(join(f.area,'.work/amis-p2-run-options.json')));assert.equal(readFileSync(f.output,'utf8'),'')})
-test('unknown stage fails before P2 private options',t=>{const f=setup(t,'P3');assert.throws(f.run);assert(!existsSync(join(f.area,'.work/amis-p2-run-options.json')))})
+test('P3 retains the complete P2 production regression',t=>{const f=setup(t,'P3');f.run();const options=JSON.parse(readFileSync(join(f.area,'.work/amis-p2-run-options.json')));assert.deepEqual(options.selected,f.prepared.selected);assert.equal(readFileSync(f.output,'utf8'),'required=true\n')})
+test('unknown stage fails before P2 private options',t=>{const f=setup(t,'unknown');assert.throws(f.run);assert(!existsSync(join(f.area,'.work/amis-p2-run-options.json')))})

@@ -2758,3 +2758,28 @@ P3 后续组合调查：已发布 `7950dd7` 的独立 CI 与 OCI 经主控实际
 不得继续以 `7950dd7` 宣称此缺陷已交付。根仓本地 `78790f7` 为集成开发提交，尚未推送。
 两轮组合失败报告分别保留 `.work/amis-p3-production-01` 与 `02`；前者是重复 POST
 创建测试 Flow 的409，后者是已确认的表单编辑缺陷。两者均不改记通过。
+
+真实 RBAC 精确文件读取缺口（REQ-0416）：第六轮组合16项基础流程通过后，
+`B-complete-list-filters-exact-file-read-scope` 的 tree 返回403，报告保留
+`.work/amis-p3-production-06`。正式 RBAC 的列表域按同一 scope 的 READ/LIST 求交，
+精确 READ 与完整 LIST 得到 RESTRICTED_IDS；正式宿主 gate 明确拒绝 NAMESPACE_FILE
+受限完整查询，JDBC metadata 也未将 resourceId 映射到 path，精确读取适配仍只支持
+FLOW/EXECUTION。独立测试策略返回完整 LIST 域，因此不能替代此组合证据。
+主控按 overlay 入口 B 接收最小宿主适配：namespace file metadata 受限路径过滤及精确
+READ；业务 CRUD、schema 和策略仍归插件。先完成宿主独立门与镜像发布，再让插件消费
+正式输入并发布，最后根仓重跑；不得扩大账号 READ、改 coverage 或跳过该专项取得通过。
+独立 overlay 实施树为 `.work/amis-file-domain-0416`。
+
+REQ-0416 发布核验（2026-11-30）：overlay 最终提交
+`4c5ba4d59ab231c00e84722aac4865c8074e0d01` 的 CI `46373108361` 五个 job
+全部成功，正式镜像 digest 为
+`sha256:4a5096f0c22506c0ad58be3a87ab47f86af67ffc18424f5d02fbb00ee16e391c`。
+主控实际复算下载审计的545个文件，全部 hash 一致；正式 arm64 executable 为
+`a1308561fcb9e216d86070ddf741017557817b13ce3762a495817d897cedc369`。
+宿主 webserver710项中2项镜像专用跳过单独由MCP四份零跳过XML证明；core7、jdbc7、
+jdbc-h2 14、UI160，以及SDK949、几何64和认证门报告已下载。
+provenance 的上游 BASE revision 不作为 overlay 提交证据；使用实际 GitHub run/head
+字段核对，保留 BuildKit completeness 限制。canonical overlay 已安全快进至上述正式提交。
+这替代上文“暂未发现宿主缺口”和完整 LIST 足以解决组合问题的早期判断。
+两个插件正在分别消费此正式镜像，完成独立验证、CI与发布；根仓选择尚未切换，
+21项P3正式组合、原阶段回归与最终根仓CI仍未通过，不构成P3交付。

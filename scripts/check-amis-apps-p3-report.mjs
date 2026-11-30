@@ -4,7 +4,7 @@ import {join, sep, resolve} from 'node:path'
 import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {amisP3Cases} from './amis-apps-p3-cases.mjs'
-import {p3ActorKey} from './run-amis-apps-p3.mjs'
+import {p3ActorKey} from './amis-apps-p3-actors.mjs'
 import {classifyP3Diagnostics} from './amis-apps-p3-browser-driver.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -158,7 +158,7 @@ export function validateAmisP3Report(report, inputs, {directory}) {
     assert.deepEqual(browser.diagnostics.integrity, []); assert.deepEqual(browser.diagnostics.errors, [])
     const diagnostics = read(root, browser.diagnostics.finalEvidence)
     assert.deepEqual(diagnostics.integrity, [])
-    const classified = classifyP3Diagnostics(diagnostics, {base: browser.identities[0].issuer, requests: browser.requests})
+    const classified = classifyP3Diagnostics(diagnostics, {base: browser.identities[0].issuer, requests: browser.requests, browser})
     assert.deepEqual(classified.errors, [])
     assert.deepEqual(classified.classifications, browser.diagnostics.classifications)
     checkP3CaseSemantics(evidence,ref=>read(root,ref))
