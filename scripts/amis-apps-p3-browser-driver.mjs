@@ -154,8 +154,8 @@ async function openFile(adapter,scenario,path=scenario.namespaceFile){
   await click(adapter,text,'tree')
  }
  await adapter.waitForFunction(target=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>node.textContent.trim()===target),path)
- await click(adapter,path,'tree');await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="title"]')))
- await click(adapter,'JSON');await adapter.waitForFunction(()=>Boolean(document.querySelector('textarea[aria-label="JSON schema"]')))
+ await click(adapter,path,'tree');await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="title"]')||document.querySelector('textarea[aria-label="JSON schema"]')))
+ if(!await adapter.evaluate(()=>Boolean(document.querySelector('textarea[aria-label="JSON schema"]'))))await click(adapter,'JSON');await adapter.waitForFunction(()=>Boolean(document.querySelector('textarea[aria-label="JSON schema"]')))
  const state=await adapter.evaluate(p3EditorObservation);assert(state.draft);return {observation:state,schema:JSON.parse(state.draft)}
 }
 export async function visualSubmissionDraft(adapter){
