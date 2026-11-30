@@ -253,7 +253,7 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
     await step('revoked-file',()=>effects('revoked-file',()=>request({},[401,403])))
     await step('revoked-relogin',async()=>{const current=await login(adapter,options,account,onIdentity);report.identities.push(current);return request({},403)})
     await step('real-refresh-refusal',async()=>{const receipt=await rpc('refresh');assert.equal(receipt.status,options.expectedRefreshStatus??400);if(receipt.status===400)assert.equal(receipt.error,'invalid_grant');return receipt})
-    await step('logout-switch-account',async()=>{assert(switchAccount,'Private switchAccount is required');const next=await login(adapter,options,switchAccount,onIdentity);assert.notEqual(next.subject,account.username);report.identities.push(next);return {identity:next,file:await request({},200)}})
+    await step('logout-switch-account',async()=>{assert(switchAccount,'Private switchAccount is required');const next=await login(adapter,options,switchAccount,onIdentity);assert.notEqual(next.subject,account.username);report.identities.push(next);await adapter.waitForFunction(()=>Boolean(document.querySelector('[role="treeitem"]')));return {identity:next,file:await request({},200)}})
    }else throw Error('Unimplemented fixed P3 case')
   }
   report.completed=true;await record(report);return report
