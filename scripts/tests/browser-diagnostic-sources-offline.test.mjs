@@ -27,6 +27,13 @@ for(const [name,mutate] of [
   ['business source page',x=>{x[0].documentUrl=x[2].documentUrl=base+'/ui/main/flows'}],
   ['new source document',x=>{x[2].documentId='new'}],
 ])test('worker diagnostic stays unknown: '+name,()=>{const events=oldWorker();mutate(events);assert.equal(run(events).errors.length,1)})
+test('external feed connection refusal requires the exact same request and document',()=>{
+ const url='https://api.kestra.io/v1/feeds?iid=test',documentUrl=base+'/ui/main/dashboards'
+ const network=event('feed-failure','request-failed',{url,documentUrl,method:'GET',message:'net::ERR_CONNECTION_REFUSED'})
+ const console=event('feed-console','console-error',{url,documentUrl,source:'network',message:'Failed to load resource: net::ERR_CONNECTION_REFUSED'})
+ assert.equal(run([network,console]).errors.length,0)
+ for(const mutate of [rows=>rows.shift(),rows=>rows[1].requestId='other',rows=>rows[1].documentId='other',rows=>rows[1].url=base+'/api/v1/main/flows',rows=>rows[0].message='net::ERR_FAILED']){const rows=structuredClone([network,console]);mutate(rows);assert.equal(run(rows).errors.length,1)}
+})
 test('external telemetry console errors require an exact same-request network failure',()=>{
  const url='https://api.kestra.io/v1/feeds?iid=test'
  const network=event('telemetry-network','http-error',{url,documentUrl:base+'/ui/main/dashboards',message:'HTTP 500',status:500})
