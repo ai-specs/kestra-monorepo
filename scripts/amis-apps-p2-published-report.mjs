@@ -54,7 +54,11 @@ export function validateP16Cancellation(e,error,c){
  const raw=one(c.events.filter(r=>r.kind==='request'&&same(r,request)),'P16 raw cancelled request absent');assert.equal(raw.method,'GET');assert.equal(new URL(raw.url).pathname,p.target);assert.equal(raw.at,request.at)
  const failed=one(c.events.filter(r=>r.kind==='failed'&&same(r,request)),'P16 real cancellation absent');assert.equal(failed.errorText,'net::ERR_ABORTED');assert.equal(failed.cancelled,true)
  const terminal=one(c.events.filter(r=>r.kind==='playwright-terminal'&&same(r,request)),'P16 failed Playwright terminal absent');assert.equal(terminal.terminal,'failed');assert.equal(terminal.errorText,'net::ERR_ABORTED')
- assert(request.at<=p.cancel.at&&p.cancel.at-request.at<=30000);assert(error.at>=p.cancel.at&&error.at<=p.after.at);assert(failed.at>=p.cancel.at&&failed.at<=p.after.at);assert(terminal.at>=failed.at&&terminal.at<=p.after.at)
+ const modern=Object.hasOwn(p.cancel,'startedAt')||Object.hasOwn(p.cancel,'completedAt');
+ const start=modern?p.cancel.startedAt:p.cancel.at,end=modern?p.cancel.completedAt:p.cancel.at;
+ assert(Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>=0&&p.before.at<=start&&start<=end&&end<=p.after.at&&end-start<=30000);
+ assert(request.at<=end&&start-request.at<=30000);assert(error.at>=start&&error.at<=p.after.at);assert(failed.at>=start&&failed.at<=p.after.at);assert(terminal.at>=failed.at&&terminal.at<=p.after.at)
+ if(modern){assert.equal(p.cancel.at,start);assert(request.frameId&&request.loaderId);assert.equal(raw.frameId,request.frameId);assert.equal(raw.loaderId,request.loaderId);assert(Number.isFinite(request.cdpTimestamp)&&request.cdpTimestamp>=0&&Number.isFinite(request.cdpWallTime)&&request.cdpWallTime>=0&&Number.isFinite(raw.cdpTimestamp)&&Number.isFinite(raw.cdpWallTime)&&Number.isFinite(failed.cdpTimestamp));assert.equal(raw.cdpTimestamp,request.cdpTimestamp);assert.equal(raw.cdpWallTime,request.cdpWallTime);assert(failed.cdpTimestamp>=raw.cdpTimestamp)}
  assert(!c.events.some(r=>r.kind==='response'&&same(r,request)),'P16 cancelled request already received response');assert(!e.diagnostics.responses.some(r=>same(r,request)))
  return {reason:'exact-P16-user-cancel-original-alpha-poll',requestId:request.requestId,executionId:p.id,status:'aborted',failure:'net::ERR_ABORTED'}
 }

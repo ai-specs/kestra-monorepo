@@ -75,11 +75,14 @@ test('seeding checks file bytes and persisted Flow revision through production c
         if (options.method === 'POST') { files.set(path, await options.body.get('fileContent').text()); return new Response('', {status: 200}) }
         return new Response(files.get(path))
       }
-      if (options.method === 'POST') { saved = {...JSON.parse(options.body), revision: 1}; return Response.json(saved) }
-      return Response.json(saved)
+      if (options.method === 'POST' || options.method === 'PUT') { saved = {...JSON.parse(options.body), revision: (saved?.revision ?? 0) + 1}; return Response.json(saved) }
+      return saved ? Response.json(saved) : new Response('', {status: 404})
     }}
     const result = await seedAmisP3Examples(client, examples)
     assert.equal(result[0].revision, 1); assert.equal(files.size, 2)
     assert.equal(calls.filter(call => call.method === 'POST').length, 3)
+    const repeated = await seedAmisP3Examples(client, examples)
+    assert.equal(repeated[0].revision, 2)
+    assert.equal(calls.filter(call => call.method === 'PUT').length, 1)
   } finally { rmSync(root, {recursive: true, force: true}) }
 })

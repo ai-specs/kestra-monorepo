@@ -71,13 +71,16 @@ export async function seedAmisP3Examples(client, examples) {
       const readback = await client.request(url)
       assert.equal(readback.status, 200); assert.equal(await readback.text(), bytes)
     }
-    const response = await client.request('/api/v1/main/flows', {method: 'POST',
+    const flowPath = '/api/v1/main/flows/' + scenario.namespace + '/' + scenario.flowId
+    const existing = await client.request(flowPath)
+    assert([200, 404].includes(existing.status)); await existing.body?.cancel()
+    const response = await client.request(existing.status === 200 ? flowPath : '/api/v1/main/flows', {method: existing.status === 200 ? 'PUT' : 'POST',
       headers: {'Content-Type': 'application/x-yaml'}, body: JSON.stringify(scenario.flow)})
     assert.equal(response.status, 200)
     const flow = await response.json()
     assert.equal(flow.id, scenario.flowId); assert.equal(flow.namespace, scenario.namespace)
     assert(Number.isSafeInteger(flow.revision) && flow.revision > 0)
-    const readback = await client.request('/api/v1/main/flows/' + scenario.namespace + '/' + scenario.flowId)
+    const readback = await client.request(flowPath)
     assert.equal(readback.status, 200)
     const stored = await readback.json()
     assert.equal(stored.revision, flow.revision)

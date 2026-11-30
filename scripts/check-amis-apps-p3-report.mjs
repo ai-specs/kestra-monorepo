@@ -18,6 +18,117 @@ function read(root, ref) {
   assert.equal(hash(bytes), ref.sha256, 'P3 retained bytes differ')
   return JSON.parse(bytes)
 }
+const plans={
+ 'production-login-direct-editor-and-refresh':['refresh-canonical-editor'],
+ 'visual-save-native-readback-and-runtime-render':['visual-save','native-readback','saved-runtime'],
+ 'json-save-preserves-api-behavior-and-reloads':['json-save','native-readback','runtime-api-submit','editor-reload-readback'],
+ 'parent-file-is-readable-and-write-denied':['parent-file'],
+ 'target-substitution-and-csrf-denied-without-effects':['refused-targets-and-csrf'],
+ 'two-sessions-conflict-preserves-losing-draft':['two-browser-save'],
+ 'external-native-change-rejects-stale-editor':['stale-editor'],
+ 'invalid-schema-save-has-no-delayed-effects':['invalid-json-root'],
+ 'complete-list-filters-exact-file-read-scope':['file-tree-filter'],
+ 'readonly-account-opens-but-cannot-save':['read-only-editor'],
+ 'runtime-only-account-cannot-use-editor':['runtime-positive','management-denied'],
+ 'exact-file-update-does-not-authorize-other-file':['allowed-home-save','other-file-denied'],
+ 'revocation-refresh-logout-and-account-switch':['before-revocation','real-revocation','revoked-file','revoked-relogin','real-refresh-refusal','logout-switch-account'],
+}
+export function checkP3RequestSource(request,events,base){
+ assert(request.requestId&&request.documentId&&typeof request.path==='string'&&request.path.startsWith('/')&&!request.path.startsWith('//'))
+ const url=new URL(request.path,base);assert.equal(url.origin,base)
+ const matches=events.filter(event=>event.kind==='request'&&event.requestId===request.requestId&&event.documentId===request.documentId&&event.method===request.method&&event.url===url.href)
+ assert.equal(matches.length,1,'Exact original URL/method/source required')
+ const original=matches[0]
+ assert(events.some((event,index)=>index>events.indexOf(original)&&['http-response','http-error'].includes(event.kind)&&event.requestId===request.requestId&&event.documentId===request.documentId&&event.url===url.href&&event.method===request.method&&event.status===request.status),'Exact response closure required')
+ return original
+}
+export function checkP3CaseSemantics(evidence,load){
+ const browser=evidence.browser,name=evidence.id.slice(2),required=plans[name];assert(required,'Unknown fixed P3 behavior')
+ const steps=['production-login',...(name==='runtime-only-account-cannot-use-editor'?[]:['canonical-editor']),...required]
+ assert.deepEqual(browser.checks.map(check=>check.id),steps,'Exact ordered case checks required')
+ for(const check of browser.checks)assert.equal(check.status,'passed')
+ const step=id=>browser.checks.find(check=>check.id===id).observation
+ const controls=action=>evidence.controls.filter(control=>control.action===action).map(control=>control.result)
+ assert.deepEqual(evidence.controls,browser.controls,'Published controls must equal normalized browser controls')
+ const primary=browser.identities[0],base=primary.issuer
+ const storage=Object.values(evidence.storage)
+ const saved=(text)=>{assert.equal(typeof text,'string');assert(storage.some(item=>item.text===text&&item.sha256===hash(text)),'Submitted bytes must equal independent native storage readback');return JSON.parse(text)}
+ const puts=browser.requests.filter(request=>request.method==='PUT')
+ const statuses=puts.map(request=>request.status)
+ const deniedNames=new Set(['parent-file-is-readable-and-write-denied','target-substitution-and-csrf-denied-without-effects','external-native-change-rejects-stale-editor','invalid-schema-save-has-no-delayed-effects','readonly-account-opens-but-cannot-save','runtime-only-account-cannot-use-editor','exact-file-update-does-not-authorize-other-file','revocation-refresh-logout-and-account-switch'])
+ if(deniedNames.has(name)){
+  const before=controls('effects-before'),after=controls('effects-after');assert.equal(before.length,1);assert.equal(after.length,1)
+  assert.equal(before[0].observationId,after[0].observationId);assert(after[0].windowMs>=30000&&after[0].samples.length>=2)
+  assert.deepEqual(after[0].before,after[0].after)
+  for(const sample of after[0].samples){assert.equal(sample.hash,after[0].beforeHash);assert.deepEqual(sample.sources,after[0].before)}
+ }
+ const requiredControls={
+  'visual-save-native-readback-and-runtime-render':['read-file'],
+  'json-save-preserves-api-behavior-and-reloads':['read-file'],
+  'two-sessions-conflict-preserves-losing-draft':['peer-prepare','peer-save','read-file'],
+  'external-native-change-rejects-stale-editor':['external-save','read-file'],
+  'runtime-only-account-cannot-use-editor':['read-file'],
+  'exact-file-update-does-not-authorize-other-file':['read-file'],
+  'revocation-refresh-logout-and-account-switch':['revoke','refresh'],
+ }[name]??[]
+ for(const action of requiredControls)assert.equal(controls(action).length,1,'Missing or duplicate control '+action)
+ if(name==='production-login-direct-editor-and-refresh'){assert.equal(step('refresh-canonical-editor').path,step('canonical-editor').path)}
+ if(name==='visual-save-native-readback-and-runtime-render'||name==='json-save-preserves-api-behavior-and-reloads'){
+  assert.deepEqual(statuses,[200]);const schema=saved(puts[0].submittedText)
+  assert.equal(JSON.parse(step('native-readback').text).title,schema.title)
+  if(name.startsWith('json-')){assert.equal(step('json-save').submitted,puts[0].submittedText);assert.deepEqual(schema.body,step('json-save').before.body)}
+  else assert(step('saved-runtime').text.includes(schema.title))
+ }
+ if(name==='parent-file-is-readable-and-write-denied'){
+  assert.deepEqual(statuses,[403]);const opened=browser.requests.find(request=>request.method==='GET'&&request.status===200);assert(opened);assert.equal(opened.body.canWrite,false)
+  const openedUrl=new URL(opened.path,base),target=openedUrl.searchParams.get('namespace'),flowNamespace=openedUrl.pathname.split('/')[1]
+  assert(target&&flowNamespace.startsWith(target+'.'))
+ }
+ if(name==='target-substitution-and-csrf-denied-without-effects')assert.deepEqual(statuses,[403,400,403])
+ if(name==='invalid-schema-save-has-no-delayed-effects')assert.deepEqual(statuses,[400,400])
+ if(name==='readonly-account-opens-but-cannot-save'){assert.deepEqual(statuses,[403]);assert.equal(browser.requests.find(request=>request.method==='GET'&&request.status===200)?.body.canWrite,false)}
+ if(name==='runtime-only-account-cannot-use-editor'){assert(step('runtime-positive').text);assert.equal(step('management-denied').status,403)}
+ if(name==='complete-list-filters-exact-file-read-scope'){
+  const tree=step('file-tree-filter').tree;const paths=storage.map(item=>item.path);assert.equal(paths.length,2)
+  assert.equal(tree.filter(item=>paths.includes(item.text)).length,1)
+ }
+ if(name==='exact-file-update-does-not-authorize-other-file'){
+  assert.deepEqual(statuses,[200,403]);saved(puts[0].submittedText)
+  assert.notEqual(new URL(puts[0].path,base).searchParams.get('path'),new URL(puts[1].path,base).searchParams.get('path'))
+  assert.equal(browser.requests.find(request=>request.method==='GET'&&request.body?.canWrite===false)?.status,200)
+ }
+ if(name==='external-native-change-rejects-stale-editor'){
+  assert.deepEqual(statuses,[412]);const value=step('stale-editor');assert.equal(value.draft,puts[0].submittedText)
+  assert.equal(controls('external-save').length,1);saved(controls('external-save')[0].text)
+ }
+ if(name==='two-sessions-conflict-preserves-losing-draft'){
+  const value=step('two-browser-save'),peer=value.peer,prepare=controls('peer-prepare'),peerSaved=controls('peer-save')
+  assert.equal(prepare.length,1);assert.equal(peerSaved.length,1);assert.deepEqual(peerSaved[0],peer);assert.equal(peer.browser,true)
+  assert.equal(peer.peerId,prepare[0].peerId);assert.equal(typeof prepare[0].etag,'string')
+  const opened=browser.requests.find(request=>request.method==='GET'&&request.status===200&&request.body?.etag);assert(opened);assert.equal(opened.body.etag,prepare[0].etag)
+  assert.equal(puts.length,1);assert.deepEqual([puts[0].status,peer.status].sort((left,right)=>left-right),[200,412])
+  assert.equal(peer.request.status,peer.status);assert.equal(peer.request.submittedText,peer.submittedText)
+  assert.equal(peer.identity.signatureVerified,true);assert.equal(peer.identity.issuer,base);assert.equal(peer.identity.subject,primary.subject)
+  const collector=load(peer.collector);assert.deepEqual(collector.integrity,[]);checkP3RequestSource(peer.request,collector.events,base)
+  const original=collector.events.find(event=>event.kind==='request'&&event.url===base+'/oidc/login'&&event.method==='POST');assert(original)
+  assert(collector.events.some(event=>event.requestId===original.requestId&&event.documentId===original.documentId&&event.status===303))
+  assert.deepEqual(classifyP3Diagnostics(collector,{base,requests:[peer.request]}).errors,[])
+  const winner=puts[0].status===200?puts[0].submittedText:peer.submittedText
+  const loser=puts[0].status===412?puts[0].submittedText:peer.submittedText
+  assert.equal(value.loserDraft,loser);if(peer.status===412)assert.equal(peer.draft,loser)
+  assert.equal(value.saved.sha256,hash(value.saved.text));assert.equal(controls('read-file')[0].text,winner)
+  assert.equal(value.saved.text,winner);saved(winner)
+ }
+ if(name==='revocation-refresh-logout-and-account-switch'){
+  assert.equal(step('before-revocation').status,200);assert.equal(controls('revoke').length,1);assert.equal(controls('revoke')[0].revoked,true)
+  assert([401,403].includes(step('revoked-file').status));assert.equal(step('revoked-relogin').status,403)
+  assert.equal(controls('refresh').length,1);assert.equal(controls('refresh')[0].status,400);assert.equal(controls('refresh')[0].error,'invalid_grant');assert.equal(controls('refresh')[0].credentialsUnchanged,true)
+  assert.deepEqual(controls('refresh')[0].before,controls('refresh')[0].after)
+  const switched=step('logout-switch-account');assert.notEqual(switched.identity.subject,primary.subject);assert.equal(switched.identity.signatureVerified,true);assert.equal(switched.file.status,200)
+  assert(browser.identities.some(identity=>identity.subject===switched.identity.subject))
+ }
+ return true
+}
 export function validateAmisP3Report(report, inputs, {directory}) {
   const root = realpathSync(directory)
   assert.equal(report.schemaVersion, 1); assert.equal(report.stage, 'P3')
@@ -50,6 +161,7 @@ export function validateAmisP3Report(report, inputs, {directory}) {
     const classified = classifyP3Diagnostics(diagnostics, {base: browser.identities[0].issuer, requests: browser.requests})
     assert.deepEqual(classified.errors, [])
     assert.deepEqual(classified.classifications, browser.diagnostics.classifications)
+    checkP3CaseSemantics(evidence,ref=>read(root,ref))
     for (const ref of browser.attachments ?? []) {
       assert(ref && /^[a-f0-9]{64}$/.test(ref.sha256))
       const path = join(root, ref.path)
@@ -57,9 +169,7 @@ export function validateAmisP3Report(report, inputs, {directory}) {
       assert.equal(hash(readFileSync(path)), ref.sha256)
     }
     for (const request of browser.requests) {
-      assert(request.requestId && request.documentId)
-      assert(diagnostics.events.some(event => event.kind === 'request' && event.requestId === request.requestId && event.documentId === request.documentId && event.method === request.method))
-      assert(diagnostics.events.some(event => ['http-response', 'http-error'].includes(event.kind) && event.requestId === request.requestId && event.documentId === request.documentId && event.status === request.status))
+      checkP3RequestSource(request,diagnostics.events,browser.identities[0].issuer)
     }
     for (const control of evidence.controls.filter(control => control.action === 'effects-after')) {
       const value = control.result
