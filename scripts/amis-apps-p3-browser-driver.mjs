@@ -76,6 +76,14 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
    classifications.push({id:event.id,kind:'exact-network-console',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
  }
  const ids=new Set(classifications.map(row=>row.id))
+ for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
+  const request=requests.find(row=>same({...row,url:base+row.path},event)&&row.method==='GET'&&row.status===200&&typeof row.body?.text==='string'&&typeof row.body?.canWrite==='boolean')
+  const response=request&&events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
+  const check=browser?.checks?.find(row=>row.id==='other-file-denied'&&row.status==='passed')
+  const at=Date.parse(event.observedAt),received=Date.parse(response?.observedAt)
+  if(!response||!check||![at,received,check.startedAt,check.completedAt].every(Number.isFinite)||received<check.startedAt||at<received||at>check.completedAt)continue
+  classifications.push({id:event.id,kind:'post-response-browser-abort-with-parsed-file',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id,completedCheck:check.id});ids.add(event.id)
+ }
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='PUT')){
   const request=requests.find(row=>same({...row,url:base+row.path},event)&&[200,412].includes(row.status))
   const response=request&&events.find(row=>['http-response','http-error'].includes(row.kind)&&same(row,event)&&row.status===request.status)

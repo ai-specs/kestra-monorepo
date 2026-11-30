@@ -123,3 +123,9 @@ test('post-response abort requires exact saved outcome and completed named check
  jsonBrowser.checks[1].observation.text='different'
  assert.equal(classifyP3Diagnostics({integrity:[],events:[original,response,failed]},{base,requests,browser:jsonBrowser}).errors.length,1)
 })
+test('parsed file GET abort needs the exact response and completed permission check',()=>{
+ const url=base+'/file',request={id:'get',kind:'request',requestId:'one',documentId:'doc',method:'GET',url,observedAt:new Date(10).toISOString()},response={...request,id:'ok',kind:'http-response',status:200,observedAt:new Date(20).toISOString()},failed={...request,id:'abort',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED',observedAt:new Date(25).toISOString()}
+ const requests=[{requestId:'one',documentId:'doc',method:'GET',path:'/file',status:200,body:{text:'schema',canWrite:false}}],browser={checks:[{id:'other-file-denied',status:'passed',startedAt:10,completedAt:30}]}
+ assert.equal(classifyP3Diagnostics({integrity:[],events:[request,response,failed]},{base,requests,browser}).errors.length,0)
+ for(const change of [v=>delete v.requests[0].body,v=>v.requests[0].requestId='other',v=>v.browser.checks[0].status='failed',v=>v.browser.checks[0].completedAt=24]){const value=structuredClone({requests,browser});change(value);assert.equal(classifyP3Diagnostics({integrity:[],events:[request,response,failed]},{base,...value}).errors.length,1)}
+})
