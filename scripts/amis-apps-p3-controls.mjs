@@ -17,7 +17,8 @@ export function createP3Controls({environment, admin, scenario, actor, caseId, p
   }
   async function readFile(namespace, path) {
     const url = '/api/v1/main/namespaces/' + namespace + '/files?' + new URLSearchParams({path})
-    const response = await admin.request(url)
+    const session = revoked ? await environment.login(environment.current.admin) : admin
+    const response = await session.request(url)
     assert.equal(response.status, 200)
     const text = await response.text()
     return {namespace, path, text, sha256: hash(text)}
