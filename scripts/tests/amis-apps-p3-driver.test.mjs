@@ -9,6 +9,20 @@ const base='http://synthetic.invalid'
 const scenario={namespace:'company.amis.a',flowId:'editor-app',pageId:'home',apiId:'run',namespaceFile:'/pages/home.json',otherNamespaceFile:'/pages/other.json'}
 const options=id=>({id,base,deployment:{mode:id[0]},scenario})
 const account={username:'synthetic-user',password:'synthetic-password'}
+test('refresh cancellation requires old tree request and successful new document recovery',()=>{
+ const path='/company/app/editor',url=base+'/company/app/editor-api/tree?namespace=company&path=%2F'
+ const original={id:'old-get',kind:'request',requestId:'old',documentId:'old-doc',documentUrl:base+path,method:'GET',url,observedAt:new Date(10).toISOString()}
+ const failed={...original,id:'abort',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED',observedAt:new Date(25).toISOString()}
+ const recovered={...original,id:'new-get',requestId:'new',documentId:'new-doc',observedAt:new Date(30).toISOString()}
+ const response={...recovered,id:'new-ok',kind:'http-response',status:200,observedAt:new Date(35).toISOString()}
+ const browser={checks:[{id:'refresh-canonical-editor',status:'passed',observation:{before:{path,timeOrigin:1,tree:[{}]},after:{path,timeOrigin:2,tree:[{}]},reloadStartedAt:20,completedAt:40}}]}
+ const input={events:[original,failed,recovered,response],browser}
+ const classify=value=>classifyP3Diagnostics({integrity:[],events:value.events},{base,browser:value.browser}).errors
+ assert.equal(classify(input).length,0)
+ for(const change of [v=>v.browser.checks[0].status='failed',v=>v.browser.checks[0].observation.after.tree=[],v=>v.browser.checks[0].observation.after.timeOrigin=1,v=>v.browser.checks[0].observation.reloadStartedAt=26,v=>v.events[3].documentId='old-doc',v=>v.events[3].status=403,v=>v.events[0].documentUrl=base+'/other']){
+  const value=structuredClone(input);change(value);let rejected=false;try{rejected=classify(value).length>0}catch{rejected=true}assert.equal(rejected,true)
+ }
+})
 test('opened schema permits only page body wrapping and default form editor metadata',()=>{
  const original={type:'page',title:'page',body:{type:'form',api:'post:run',body:[]}}
  const normalized={...original,id:'generated',body:[{...original.body,id:'form-generated',feat:'Insert'}]}

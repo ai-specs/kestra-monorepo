@@ -90,6 +90,18 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
    classifications.push({id:event.id,kind:'exact-network-console',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
  }
  const ids=new Set(classifications.map(row=>row.id))
+ const refresh=browser?.checks?.find(row=>row.id==='refresh-canonical-editor'&&row.status==='passed')?.observation
+ if(refresh?.before?.tree?.length&&refresh.after?.tree?.length&&refresh.before.path===refresh.after.path&&refresh.before.timeOrigin!==refresh.after.timeOrigin){
+  const prefix=new URL(refresh.after.path,base).pathname.replace(/\/editor$/,'/editor-api/tree')
+  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.method==='GET'&&row.message==='net::ERR_ABORTED')){
+   const url=new URL(event.url),at=Date.parse(event.observedAt)
+   if(url.origin!==base||url.pathname!==prefix||url.searchParams.get('path')!=='/'||[...url.searchParams.keys()].some(key=>!['namespace','path'].includes(key))||!Number.isFinite(refresh.reloadStartedAt)||!Number.isFinite(refresh.completedAt)||at<refresh.reloadStartedAt||at>refresh.completedAt)continue
+   const original=events.find(row=>row.kind==='request'&&same(row,event)&&row.method==='GET')
+   const recovered=events.find(row=>row.kind==='http-response'&&row.url===event.url&&row.method==='GET'&&row.status===200&&row.documentId!==event.documentId&&Date.parse(row.observedAt)>=refresh.reloadStartedAt&&Date.parse(row.observedAt)<=refresh.completedAt)
+   if(!original||original.documentUrl!==base+refresh.before.path||Date.parse(original.observedAt)>refresh.reloadStartedAt||!recovered)continue
+   classifications.push({id:event.id,kind:'refresh-old-tree-recovered-in-new-document',requestId:event.requestId,documentId:event.documentId,recoveredRequestId:recovered.requestId,recoveredDocumentId:recovered.documentId});ids.add(event.id)
+  }
+ }
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
   const request=requests.find(row=>same({...row,url:base+row.path},event)&&row.method==='GET'&&row.status===200&&typeof row.body?.text==='string'&&typeof row.body?.canWrite==='boolean')
   const response=request&&events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
@@ -267,7 +279,7 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
    await step('management-denied',async()=>{await adapter.goto(options.base+editorPath);return effects('runtime-only',()=>request({},403))})
   }else{
    await step('canonical-editor',async()=>{await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});return adapter.evaluate(p3EditorObservation)})
-   if(name==='production-login-direct-editor-and-refresh')await step('refresh-canonical-editor',async()=>{await adapter.waitForFunction(()=>Boolean(document.querySelector('[role="treeitem"]')));await adapter.reload();await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});await adapter.waitForFunction(()=>Boolean(document.querySelector('[role="treeitem"]')));return adapter.evaluate(p3EditorObservation)})
+   if(name==='production-login-direct-editor-and-refresh')await step('refresh-canonical-editor',async()=>{await adapter.waitForFunction(()=>Boolean(document.querySelector('[role="treeitem"]')));const before=await adapter.evaluate(p3EditorObservation),reloadStartedAt=Date.now();await adapter.reload();await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});await adapter.waitForFunction(()=>Boolean(document.querySelector('[role="treeitem"]')));const after=await adapter.evaluate(p3EditorObservation);return {...after,before,after,reloadStartedAt,completedAt:Date.now()}})
    else if(name==='visual-save-native-readback-and-runtime-render'){
     await step('visual-save',async()=>{await openFile(adapter,scenario);await click(adapter,'Visual');await adapter.waitForFunction(value=>[...document.querySelectorAll('h2')].some(node=>node.textContent.trim()===value),scenario.schema.title);await adapter.click('h2:text-is('+JSON.stringify(scenario.schema.title)+')');await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="title"]')));await adapter.fill('input[name="title"]',title);await adapter.press('input[name="title"]','Tab');await adapter.waitForFunction(value=>[...document.querySelectorAll('h1,h2,h3')].some(node=>node.textContent.trim()===value),title);await adapter.waitForFunction(p3EditorReady,{saveEnabled:true});const value=await actualPut(adapter,options);report.requests.push(value);assert.equal(value.status,200);await adapter.waitForFunction(p3EditorReady,{status:'Saved and read back'});return adapter.evaluate(p3EditorObservation)})
     await step('native-readback',()=>readback(scenario.namespaceFile,title));await step('saved-runtime',()=>runtime(title))
