@@ -267,6 +267,8 @@ export async function runAmisP1BrowserCase(adapter, options) {
         await adapter.fill(await adapter.evaluate(p1ControlSelector,{kind:'date'}),'2026-12-01');await adapter.pressFocused('Tab')
         await control('switch');await wait({selector:'input[name="details"]'});await adapter.fill('input[name="details"]',marker+'-details')
         await adapter.fill(await adapter.evaluate(p1ControlSelector,{kind:'tag'}),marker+'-tag')
+        await adapter.pressFocused('Tab')
+        await adapter.waitForFunction(value=>[...document.querySelectorAll('input')].some(node=>node.getClientRects().length&&node.value===value),marker+'-tag')
       }
       return {marker,expectedInputs:typed?{name:marker,quantity:7,category:'beta',date:'2026-12-01',enabled:true,details:marker+'-details',tags:[marker+'-tag']}:{name:marker,action}}
     })
