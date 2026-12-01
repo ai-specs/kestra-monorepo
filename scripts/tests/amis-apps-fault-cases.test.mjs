@@ -96,6 +96,17 @@ for(const problem of ['reused','scopes','positive'])test(`synthetic baseline ${p
   assert.equal(events.filter(value=>typeof value==='object').length,0)
   assert.equal(reports.at(-1).completed,false)
 })
+test('restoration assertion retains numeric diagnostics without assertion payload or credentials',async()=>{
+ const {options,reports}=setup('A'),stable=options.env.current.effects.waitForStable
+ let restoring=false
+ const reconfigure=options.env.reconfigure
+ options.env.reconfigure=async value=>{await reconfigure(value);restoring=Object.keys(value).length===0}
+ options.env.current.effects.waitForStable=async()=>{if(restoring)assert.equal(1,2,'private-password payload');return stable()}
+ await assert.rejects(runAmisFaultCases(options))
+ const evidence=reports.at(-1).cases[0].faults[0].restoration
+ assert.equal(evidence.status,'failed');assert.equal(evidence.assertion.actual,1);assert.equal(evidence.assertion.expected,2)
+ assert(!JSON.stringify(reports).includes('private-password'));assert(!JSON.stringify(reports).includes('payload'))
+})
 test('synthetic partial results survive later fault failure',async()=>{
   const {options,reports}=setup('A')
   const reconfigure=options.env.reconfigure

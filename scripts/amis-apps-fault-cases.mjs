@@ -106,6 +106,10 @@ export async function runAmisFaultCases({mode,base,env,originalVariant,account,t
     return value
   }
   const safeFailure=error=>['AMIS_PROBE_READINESS_TIMEOUT','AMIS_EFFECTS_CHANGED','AMIS_OBSERVER_FAILED','AMIS_RESPONSE_ASSERTION','AMIS_REQUEST_FAILED'].includes(error.code)?error.code:error instanceof assert.AssertionError?'AssertionError':error.message==='Native HTTP regression failed'?error.message:'Operation failed; private runner diagnostics retained by caller'
+  const assertionEvidence=error=>error instanceof assert.AssertionError?{operator:error.operator,
+    ...(typeof error.actual==='number'||typeof error.actual==='boolean'?{actual:error.actual}:{}),
+    ...(typeof error.expected==='number'||typeof error.expected==='boolean'?{expected:error.expected}:{}),
+    frames:String(error.stack).split('\n').filter(line=>/\/(?:amis-apps-http|amis-apps-fault-cases|amis-apps-effects)\.mjs:\d+:\d+/.test(line)).map(line=>line.match(/([a-z-]+\.mjs:\d+:\d+)/)?.[1]).filter(Boolean)}:undefined
   const save=async()=>{
     try{await persist(clean(structuredClone(report)))}catch(cause){
       report.completed=false;report.persistenceFailure=true
@@ -222,7 +226,7 @@ export async function runAmisFaultCases({mode,base,env,originalVariant,account,t
           const session=await login();entry.restoration.identity=session.identity;entry.restoration.probe=snapshot(await probe.snapshot());await stable()
           entry.restoration.control=await allowed(session);entry.restoration.native=await native(session)
           entry.restoration.status='passed'
-        }catch(error){entry.restoration.status='failed';entry.restoration.safeError=safeFailure(error);if(error.nativeReport)entry.restoration.native=error.nativeReport;failed??=error}
+        }catch(error){entry.restoration.status='failed';entry.restoration.safeError=safeFailure(error);entry.restoration.assertion=assertionEvidence(error);if(error.nativeReport)entry.restoration.native=error.nativeReport;failed??=error}
       }
       if(failed){entry.status='failed';row.status='failed';report.failure={id,fault:fault.name,message:safeFailure(failed)};report.counts={passed:report.cases.filter(item=>item.status==='passed').length,failed:1,notRun:(mode==='B'?3:2)-report.cases.length,skipped:0};await save();const error=new Error(`AMIS fault fragment failed: ${fault.name}`);error.report=clean(structuredClone(report));error.cause=failed;throw error}
       await save()
