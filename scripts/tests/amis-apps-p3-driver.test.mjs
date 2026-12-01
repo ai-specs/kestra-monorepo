@@ -164,17 +164,20 @@ test('peer parsed file abort requires exact UI read, schema, etag and later save
  const browser={checks:[{id:'two-browser-save',status:'passed',startedAt:5,completedAt:60,observation:{opened,saveStartedAt:40}}]}
  const classify=value=>classifyP3Diagnostics({integrity:[],events:[original,response,failed]},{base,...value}).errors
  assert.equal(classify({requests,browser}).length,0)
+ const beforeDraftEvents=[original,response,{...failed,observedAt:new Date(25).toISOString()}]
+ assert.equal(classifyP3Diagnostics({integrity:[],events:beforeDraftEvents},{base,requests,browser}).errors.length,0)
+ assert.equal(classifyP3Diagnostics({integrity:[],events:[original,response,{...failed,observedAt:new Date(19).toISOString()}]},{base,requests,browser}).errors.length,1)
  const primaryRequests=[...requests,{method:'PUT',path,status:200,opened,saveStartedAt:40}]
  const primaryBrowser={checks:[{id:'visual-save',status:'passed',startedAt:5,completedAt:60,observation:{}}]}
  assert.equal(classify({requests:primaryRequests,browser:primaryBrowser}).length,0)
- for(const change of [v=>v.requests[1].saveStartedAt=46,v=>v.requests[1].opened.etag='other',v=>v.browser.checks[0].status='failed',v=>v.browser.checks[0].id='unrelated']){
+ for(const change of [v=>v.requests[1].saveStartedAt=29,v=>v.requests[1].opened.etag='other',v=>v.browser.checks[0].status='failed',v=>v.browser.checks[0].id='unrelated']){
   const value=structuredClone({requests:primaryRequests,browser:primaryBrowser});change(value);assert.equal(classify(value).length,1)
  }
  for(const change of [v=>v.browser.checks[0].status='failed',v=>delete v.browser.checks[0].observation.opened,
   v=>v.browser.checks[0].observation.opened.requestId='other',v=>v.browser.checks[0].observation.opened.documentId='other',
   v=>v.browser.checks[0].observation.opened.path='/other',v=>v.browser.checks[0].observation.opened.etag='changed',
   v=>v.browser.checks[0].observation.opened.draft='{"type":"page","title":"different"}',
-  v=>v.browser.checks[0].observation.opened.completedAt=19,v=>v.browser.checks[0].observation.saveStartedAt=46,
+  v=>v.browser.checks[0].observation.opened.completedAt=19,v=>v.browser.checks[0].observation.saveStartedAt=29,
   v=>delete v.browser.checks[0].observation.saveStartedAt,v=>v.requests[0].requestId='other']){
   const value=structuredClone({requests,browser});change(value);assert.equal(classify(value).length,1)
  }

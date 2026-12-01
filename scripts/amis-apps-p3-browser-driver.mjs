@@ -112,7 +112,7 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
   if(!response||!check||![at,received,check.startedAt,check.completedAt].every(Number.isFinite)||received<check.startedAt||at<received||at>check.completedAt)continue
   if(check.id!=='other-file-denied'){
    const opened=saveRequest?.opened??check.observation.opened,saveStartedAt=saveRequest?.saveStartedAt??check.observation.saveStartedAt
-   if(!Number.isFinite(opened.completedAt)||!Number.isFinite(saveStartedAt)||received>opened.completedAt||opened.completedAt>saveStartedAt||at<saveStartedAt)continue
+   if(!Number.isFinite(opened.completedAt)||!Number.isFinite(saveStartedAt)||received>opened.completedAt||opened.completedAt>saveStartedAt)continue
    if(opened.requestId!==event.requestId||opened.documentId!==event.documentId||opened.path!==request.path||opened.etag!==request.body.etag)continue
    try{assert.deepEqual(canonicalP3OpenedSchema(JSON.parse(opened.draft)),canonicalP3OpenedSchema(JSON.parse(request.body.text)))}catch{continue}
   }
