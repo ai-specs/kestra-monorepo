@@ -14,6 +14,13 @@ import {p3EditorObservation,p3EditorReady,p3Control,p3FileRequest,openP3FileThro
 
 const root=resolve(fileURLToPath(new URL('..',import.meta.url)))
 const hash=value=>createHash('sha256').update(value).digest('hex')
+export function canonicalP3OpenedSchema(value){
+ if(Array.isArray(value))return value.map(canonicalP3OpenedSchema)
+ if(!value||typeof value!=='object')return value
+ const result=Object.fromEntries(Object.entries(value).filter(([key,item])=>key!=='id'&&!(value.type==='form'&&key==='feat'&&item==='Insert')).map(([key,item])=>[key,canonicalP3OpenedSchema(item)]))
+ if(result.type==='page'&&result.body&&typeof result.body==='object'&&!Array.isArray(result.body))result.body=[result.body]
+ return result
+}
 export function bindP3Requests(requests,events,base){
  const bound=bindP2Requests(requests,events,base)
  for(let index=0;index<requests.length;index++)for(const key of ['requestId','documentId']){
@@ -79,9 +86,15 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
   const request=requests.find(row=>same({...row,url:base+row.path},event)&&row.method==='GET'&&row.status===200&&typeof row.body?.text==='string'&&typeof row.body?.canWrite==='boolean')
   const response=request&&events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
-  const check=browser?.checks?.find(row=>row.id==='other-file-denied'&&row.status==='passed')
+  const check=browser?.checks?.find(row=>row.id==='other-file-denied'&&row.status==='passed')??browser?.checks?.find(row=>row.id==='two-browser-save'&&row.status==='passed'&&row.observation?.opened)
   const at=Date.parse(event.observedAt),received=Date.parse(response?.observedAt)
   if(!response||!check||![at,received,check.startedAt,check.completedAt].every(Number.isFinite)||received<check.startedAt||at<received||at>check.completedAt)continue
+  if(check.id==='two-browser-save'){
+   const opened=check.observation.opened
+   if(!Number.isFinite(opened.completedAt)||!Number.isFinite(check.observation.saveStartedAt)||received>opened.completedAt||opened.completedAt>check.observation.saveStartedAt||at<check.observation.saveStartedAt)continue
+   if(opened.requestId!==event.requestId||opened.documentId!==event.documentId||opened.path!==request.path||opened.etag!==request.body.etag)continue
+   try{assert.deepEqual(canonicalP3OpenedSchema(JSON.parse(opened.draft)),canonicalP3OpenedSchema(JSON.parse(request.body.text)))}catch{continue}
+  }
   classifications.push({id:event.id,kind:'post-response-browser-abort-with-parsed-file',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id,completedCheck:check.id});ids.add(event.id)
  }
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='PUT')){
@@ -347,14 +360,21 @@ export function createP3PeerSession(adapter,options,account,onIdentity){
   if(action==='peer-prepare'){
    assert(!prepared,'Peer preparation cannot be reused');assert.equal(args.namespace,options.scenario.namespace);assert.equal(args.path,options.scenario.namespaceFile)
    assert.match(args.etag,/^"[a-f0-9]{64}"$/);assert.equal(JSON.parse(args.draft).type,'page')
-   const identity=await login(adapter,options,account,onIdentity)
+   const startedAt=Date.now(),identity=await login(adapter,options,account,onIdentity)
    const opened=await openFile(adapter,options.scenario)
+   const openedAt=Date.now(),openingDiagnostics=await adapter.diagnostics()
+   const path=`/${options.scenario.namespace}/${options.scenario.flowId}/editor-api/file?`+new URLSearchParams({namespace:args.namespace,path:args.path})
+   const responses=openingDiagnostics.events.filter(event=>event.kind==='http-response'&&event.method==='GET'&&event.url===options.base+path&&event.status===200)
+   assert.equal(responses.length,1,'One actual UI file read required before peer preparation')
+   const openingResponse=responses[0]
    const file=await adapter.evaluate(p3FileRequest,{namespace:args.namespace,targetNamespace:args.namespace,flowId:options.scenario.flowId,path:args.path})
    assert.equal(file.status,200);assert.equal(file.body.etag,args.etag)
    const expected=JSON.parse(args.draft),actual=JSON.parse(opened.observation.draft)
    const withoutIds=node=>Array.isArray(node)?node.map(withoutIds):node&&typeof node==='object'?Object.fromEntries(Object.entries(node).filter(([key])=>key!=='id').map(([key,value])=>[key,withoutIds(value)])):node
    assert.deepEqual(withoutIds(actual),withoutIds(expected),'Peer and current editor must open same schema')
-   prepared={peerId:randomBytes(12).toString('hex'),identity,opened,etag:args.etag}
+   assert.deepEqual(canonicalP3OpenedSchema(actual),canonicalP3OpenedSchema(JSON.parse(file.body.text)),'Parsed UI draft must match the independently read file')
+   const readRequest={method:'GET',path,status:200,expectedStatuses:[200],requestId:openingResponse.requestId,documentId:openingResponse.documentId,body:file.body}
+   prepared={peerId:randomBytes(12).toString('hex'),identity,opened,etag:args.etag,startedAt,readRequest,opening:{...readRequest,draft:opened.observation.draft,etag:file.body.etag,completedAt:openedAt}}
    return {browser:true,peerId:prepared.peerId,identity,etag:args.etag,draft:opened.observation.draft,collector:await adapter.diagnosticEvidenceReference()}
   }
   assert.equal(action,'peer-save');assert(prepared,'Peer prepare required');assert.equal(args.peerId,prepared.peerId)
@@ -367,10 +387,10 @@ export function createP3PeerSession(adapter,options,account,onIdentity){
    return node?.textContent.includes('Saved and read back')&&JSON.parse(document.querySelector('textarea[aria-label="JSON schema"]').value).title===title
   },{status:response.status,title:args.title})
   const state=await adapter.evaluate(p3EditorObservation),raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
-  const outcome={checks:[{id:'two-browser-save',status:'passed',startedAt,completedAt:Date.now(),observation:{draft:state.draft}}]}
-  const requests=bindP3Requests([response],diagnostics.events,options.base),classified=classifyP3Diagnostics(diagnostics,{base:options.base,requests,browser:outcome})
+  const outcome={checks:[{id:'two-browser-save',status:'passed',startedAt:prepared.startedAt,completedAt:Date.now(),observation:{draft:state.draft,opened:prepared.opening,saveStartedAt:startedAt}}]}
+  const requests=bindP3Requests([prepared.readRequest,response],diagnostics.events,options.base),classified=classifyP3Diagnostics(diagnostics,{base:options.base,requests,browser:outcome})
   assert.deepEqual(classified.errors,[])
-  const result={browser:true,peerId:prepared.peerId,status:response.status,request:requests[0],submittedText,draft:state.draft,identity:prepared.identity,
+  const result={browser:true,peerId:prepared.peerId,status:response.status,request:requests[1],readRequests:[requests[0]],submittedText,draft:state.draft,identity:prepared.identity,
    productionLogin:verifyP1CredentialSubmission(diagnostics.events,options.base,account.username),collector:raw,diagnostics:classified,outcome}
   prepared=null;return result
   }catch(error){

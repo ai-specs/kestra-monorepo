@@ -113,7 +113,8 @@ export function checkP3CaseSemantics(evidence,load){
   if(peer.outcome){assert.equal(peer.outcome.checks.length,1);assert.equal(peer.outcome.checks[0].observation.draft,peer.draft)}
   const original=collector.events.find(event=>event.kind==='request'&&event.url===base+'/oidc/login'&&event.method==='POST');assert(original)
   assert(collector.events.some(event=>event.requestId===original.requestId&&event.documentId===original.documentId&&event.status===303))
-  assert.deepEqual(classifyP3Diagnostics(collector,{base,requests:[peer.request],browser:peer.outcome}).errors,[])
+  for(const request of peer.readRequests??[])checkP3RequestSource(request,collector.events,base)
+  assert.deepEqual(classifyP3Diagnostics(collector,{base,requests:[...peer.readRequests??[],peer.request],browser:peer.outcome}).errors,[])
   const winner=puts[0].status===200?puts[0].submittedText:peer.submittedText
   const loser=puts[0].status===412?puts[0].submittedText:peer.submittedText
   assert.equal(value.loserDraft,loser);if(peer.status===412)assert.equal(peer.draft,loser)

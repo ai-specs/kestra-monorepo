@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {checkedP3Options,classifyP3Diagnostics,registerP3AutomaticRefusals,visualSubmissionDraft,runP3AdapterCase,createP3PeerSession,retainP3Evidence,bindP3Requests} from '../amis-apps-p3-browser-driver.mjs'
+import {checkedP3Options,classifyP3Diagnostics,registerP3AutomaticRefusals,visualSubmissionDraft,runP3AdapterCase,createP3PeerSession,retainP3Evidence,bindP3Requests,canonicalP3OpenedSchema} from '../amis-apps-p3-browser-driver.mjs'
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,realpathSync} from 'node:fs'
 import {resolve,join,dirname,isAbsolute} from 'node:path'
 import {createHash} from 'node:crypto'
@@ -9,6 +9,14 @@ const base='http://synthetic.invalid'
 const scenario={namespace:'company.amis.a',flowId:'editor-app',pageId:'home',apiId:'run',namespaceFile:'/pages/home.json',otherNamespaceFile:'/pages/other.json'}
 const options=id=>({id,base,deployment:{mode:id[0]},scenario})
 const account={username:'synthetic-user',password:'synthetic-password'}
+test('opened schema permits only page body wrapping and default form editor metadata',()=>{
+ const original={type:'page',title:'page',body:{type:'form',api:'post:run',body:[]}}
+ const normalized={...original,id:'generated',body:[{...original.body,id:'form-generated',feat:'Insert'}]}
+ assert.deepEqual(canonicalP3OpenedSchema(original),canonicalP3OpenedSchema(normalized))
+ for(const change of [v=>v.body[0].api='post:other',v=>v.body[0].feat='other',v=>v.title='other',v=>v.body.push({type:'tpl',tpl:'other'})]){
+  const value=structuredClone(normalized);change(value);assert.notDeepEqual(canonicalP3OpenedSchema(original),canonicalP3OpenedSchema(value))
+ }
+})
 test('all 21 fixed cases accepted and unknown/mode/target/credential substitution rejected',()=>{
  assert.equal(amisP3Cases.length,21)
  for(const id of amisP3Cases)assert.equal(checkedP3Options(options(id)).id,id)
@@ -128,4 +136,23 @@ test('parsed file GET abort needs the exact response and completed permission ch
  const requests=[{requestId:'one',documentId:'doc',method:'GET',path:'/file',status:200,body:{text:'schema',canWrite:false}}],browser={checks:[{id:'other-file-denied',status:'passed',startedAt:10,completedAt:30}]}
  assert.equal(classifyP3Diagnostics({integrity:[],events:[request,response,failed]},{base,requests,browser}).errors.length,0)
  for(const change of [v=>delete v.requests[0].body,v=>v.requests[0].requestId='other',v=>v.browser.checks[0].status='failed',v=>v.browser.checks[0].completedAt=24]){const value=structuredClone({requests,browser});change(value);assert.equal(classifyP3Diagnostics({integrity:[],events:[request,response,failed]},{base,...value}).errors.length,1)}
+})
+test('peer parsed file abort requires exact UI read, schema, etag and later save receipt',()=>{
+ const path='/company/app/editor-api/file?namespace=company&path=%2Fhome.json',url=base+path
+ const original={id:'read',kind:'request',requestId:'read-one',documentId:'peer-doc',method:'GET',url,observedAt:new Date(10).toISOString()}
+ const response={...original,id:'response',kind:'http-response',status:200,observedAt:new Date(20).toISOString()}
+ const failed={...original,id:'aborted',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED',observedAt:new Date(45).toISOString()}
+ const requests=[{requestId:'read-one',documentId:'peer-doc',method:'GET',path,status:200,body:{text:'{"type":"page","title":"original"}',canWrite:true,etag:'original-etag'}}]
+ const opened={requestId:'read-one',documentId:'peer-doc',path,etag:'original-etag',draft:'{"type":"page","title":"original","id":"generated"}',completedAt:30}
+ const browser={checks:[{id:'two-browser-save',status:'passed',startedAt:5,completedAt:60,observation:{opened,saveStartedAt:40}}]}
+ const classify=value=>classifyP3Diagnostics({integrity:[],events:[original,response,failed]},{base,...value}).errors
+ assert.equal(classify({requests,browser}).length,0)
+ for(const change of [v=>v.browser.checks[0].status='failed',v=>delete v.browser.checks[0].observation.opened,
+  v=>v.browser.checks[0].observation.opened.requestId='other',v=>v.browser.checks[0].observation.opened.documentId='other',
+  v=>v.browser.checks[0].observation.opened.path='/other',v=>v.browser.checks[0].observation.opened.etag='changed',
+  v=>v.browser.checks[0].observation.opened.draft='{"type":"page","title":"different"}',
+  v=>v.browser.checks[0].observation.opened.completedAt=19,v=>v.browser.checks[0].observation.saveStartedAt=46,
+  v=>delete v.browser.checks[0].observation.saveStartedAt,v=>v.requests[0].requestId='other']){
+  const value=structuredClone({requests,browser});change(value);assert.equal(classify(value).length,1)
+ }
 })
