@@ -107,7 +107,7 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
   const response=request&&events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
   const saveRequest=requests.find(row=>row.method==='PUT'&&row.opened?.requestId===event.requestId&&row.opened?.documentId===event.documentId)
   const saveCheck=saveRequest&&browser?.checks?.find(row=>row.status==='passed'&&['visual-save','json-save','two-browser-save','stale-editor','allowed-home-save'].includes(row.id)&&row.startedAt<=saveRequest.saveStartedAt&&row.completedAt>=atTime(event))
-  const check=browser?.checks?.find(row=>row.id==='other-file-denied'&&row.status==='passed')??browser?.checks?.find(row=>row.id==='two-browser-save'&&row.status==='passed'&&row.observation?.opened)??saveCheck
+  const check=saveCheck??browser?.checks?.find(row=>row.id==='two-browser-save'&&row.status==='passed'&&row.observation?.opened)??browser?.checks?.find(row=>row.id==='other-file-denied'&&row.status==='passed')
   const at=Date.parse(event.observedAt),received=Date.parse(response?.observedAt)
   if(!response||!check||![at,received,check.startedAt,check.completedAt].every(Number.isFinite)||received<check.startedAt||at<received||at>check.completedAt)continue
   if(check.id!=='other-file-denied'){

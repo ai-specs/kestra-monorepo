@@ -170,6 +170,10 @@ test('peer parsed file abort requires exact UI read, schema, etag and later save
  const primaryRequests=[...requests,{method:'PUT',path,status:200,opened,saveStartedAt:40}]
  const primaryBrowser={checks:[{id:'visual-save',status:'passed',startedAt:5,completedAt:60,observation:{}}]}
  assert.equal(classify({requests:primaryRequests,browser:primaryBrowser}).length,0)
+ const combinedBrowser=structuredClone(primaryBrowser)
+ combinedBrowser.checks[0].id='allowed-home-save'
+ combinedBrowser.checks.push({id:'other-file-denied',status:'passed',startedAt:70,completedAt:100})
+ assert.equal(classify({requests:primaryRequests,browser:combinedBrowser}).length,0)
  for(const change of [v=>v.requests[1].saveStartedAt=29,v=>v.requests[1].opened.etag='other',v=>v.browser.checks[0].status='failed',v=>v.browser.checks[0].id='unrelated']){
   const value=structuredClone({requests:primaryRequests,browser:primaryBrowser});change(value);assert.equal(classify(value).length,1)
  }
