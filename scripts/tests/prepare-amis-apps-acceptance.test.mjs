@@ -186,7 +186,7 @@ for(const [name,diagnostic,category]of [['timeout',{code:'ETIMEDOUT',killed:true
 })
 
 // Offline fake curl exercises only the fixed compiler download helper.
-for(const scenario of ['first-503','first-timeout','always-timeout','bad-hash','cache-good','cache-bad'])test('OFFLINE compiler cache '+scenario,t=>{
+for(const scenario of ['first-503','first-timeout','canonical-unavailable','mirror-bad-hash','always-timeout','bad-hash','cache-good','cache-bad'])test('OFFLINE compiler cache '+scenario,t=>{
  const parent=mkdtempSync(join(root,'.work/compiler-download-test-'));t.after(()=>rmSync(parent,{recursive:true,force:true}))
  const bin=join(parent,'bin');mkdirSync(bin);const cache=join(parent,'compiler.jar'),count=join(parent,'calls'),payload=join(parent,'payload')
  // Explicit hash-command test double maps only these known synthetic bytes to
@@ -206,18 +206,22 @@ fi
 set -eu
 n=0; [[ ! -f "$FAKE_COUNT" ]] || n=$(cat "$FAKE_COUNT"); n=$((n+1)); echo "$n" > "$FAKE_COUNT"
 args="$*"
-[[ "$args" == *"--connect-timeout 10"* && "$args" == *"--max-time 30"* && "$args" == *"https://repo.maven.apache.org/maven2/io/micronaut/micronaut-inject-java/4.10.33/micronaut-inject-java-4.10.33.jar"* ]]
+[[ "$args" == *"--connect-timeout 10"* && "$args" == *"--max-time 30"* ]]
+if [[ "$n" == 2 ]]; then [[ "$args" == *"https://repo1.maven.org/maven2/io/micronaut/micronaut-inject-java/4.10.33/micronaut-inject-java-4.10.33.jar"* ]]; else [[ "$args" == *"https://repo.maven.apache.org/maven2/io/micronaut/micronaut-inject-java/4.10.33/micronaut-inject-java-4.10.33.jar"* ]]; fi
 while [[ "$1" != --output ]]; do shift; done; dest="$2"
+if [[ "$FAKE_SCENARIO" == canonical-unavailable || "$FAKE_SCENARIO" == mirror-bad-hash ]]; then
+ if [[ "$n" != 2 ]]; then exit 22; fi
+fi
 if [[ "$FAKE_SCENARIO" == always-timeout || "$FAKE_SCENARIO" == first-timeout && "$n" == 1 ]]; then echo partial > "$dest"; exit 28; fi
 if [[ "$FAKE_SCENARIO" == first-503 && "$n" == 1 ]]; then echo partial > "$dest"; exit 22; fi
-if [[ "$FAKE_SCENARIO" == bad-hash ]]; then echo malicious > "$dest"; else cp "$FAKE_PAYLOAD" "$dest"; fi
+if [[ "$FAKE_SCENARIO" == bad-hash || "$FAKE_SCENARIO" == mirror-bad-hash ]]; then echo malicious > "$dest"; else cp "$FAKE_PAYLOAD" "$dest"; fi
 `);chmodSync(curl,0o700)
  if(scenario==='cache-good')writeFileSync(cache,readFileSync(payload))
  if(scenario==='cache-bad')writeFileSync(cache,'bad existing cache')
  const run=()=>runFile('bash',[join(root,'scripts/amis-apps-probe/download-compiler.sh'),cache],{env:{...process.env,PATH:bin+':'+process.env.PATH,FAKE_COUNT:count,FAKE_SCENARIO:scenario,FAKE_PAYLOAD:payload},stdio:'pipe',timeout:10000})
- if(['always-timeout','bad-hash','cache-bad'].includes(scenario))assert.throws(run);else run()
+ if(['always-timeout','bad-hash','mirror-bad-hash','cache-bad'].includes(scenario))assert.throws(run);else run()
  if(['first-503','first-timeout','cache-good'].includes(scenario))assert.deepEqual(readFileSync(cache),readFileSync(payload))
- if(['always-timeout','bad-hash'].includes(scenario))assert(!existsSync(cache))
+ if(['always-timeout','bad-hash','mirror-bad-hash'].includes(scenario))assert(!existsSync(cache))
  assert(!__readdir(parent).some(name=>name.includes('.download.')))
  if(scenario.startsWith('first-'))assert.equal(readFileSync(count,'utf8').trim(),'2')
  if(scenario==='always-timeout')assert.equal(readFileSync(count,'utf8').trim(),'3')
