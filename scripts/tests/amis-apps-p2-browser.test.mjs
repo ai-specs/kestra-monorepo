@@ -13,6 +13,20 @@ for(const [name,mutate]of Object.entries({crossApi:s=>s[0].value.apiUrl=s[1].val
 test('unknown browser case cannot silently run default scenario',async()=>{await assert.rejects(runAmisP2BrowserCase({}, {id:'A-invented',base:'http://synthetic.invalid',account:{},scenario:{},control:async()=>{}}))})
 import {p2Document,p2Locale,p2FormControl,p2Ready} from '../amis-apps-p2-browser.mjs'
 import {p1ControlSelector} from '../amis-apps-p1-browser.mjs'
+test('settled error must belong to requested API and have no active request',()=>{
+ const priorDocument=globalThis.document,priorComputedStyle=globalThis.getComputedStyle
+ let active=true,text='409'
+ const button={textContent:'Cancel request',getClientRects:()=>[{}]}
+ const area={dataset:{apiId:'alpha'},get innerText(){return text},querySelectorAll:()=>active?[button]:[]}
+ globalThis.document={querySelectorAll:()=>[area],body:{innerText:'stale 409'},querySelector:()=>null}
+ globalThis.getComputedStyle=()=>({visibility:'visible'})
+ try{
+  const expected={settledError:{apiId:'alpha',text:'409'}}
+  assert.equal(p2Ready(expected),false);active=false;text='Waiting';assert.equal(p2Ready(expected),false)
+  text='HTTP 409';assert.equal(p2Ready(expected),true)
+  assert.equal(p2Ready({settledError:{apiId:'beta',text:'409'}}),false)
+ }finally{globalThis.document=priorDocument;globalThis.getComputedStyle=priorComputedStyle}
+})
 function syntheticNavigation({failClick=false}={}){
  const base='http://synthetic.invalid',prefix='/company.amis.a/multi-app';let current=base+'/oidc/login',time=1,login=true
  const actions=[],records=[]
