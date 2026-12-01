@@ -1,6 +1,6 @@
 # AMIS Apps 扩展需求
 
-> 状态：需求已定稿；P0–P2 已通过分阶段交付门；P3、P4 尚未交付。本文件是
+> 状态：需求已定稿；P0–P3 已通过分阶段交付门；P4 尚未交付。本文件是
 > `kestra-plugin-amis-apps` 的需求基线；实现范围不能代替阶段交付证据。
 
 当前正式输入由 `deployment/amis-apps-release.json` 固定。每阶段交付必须取得根仓最终
