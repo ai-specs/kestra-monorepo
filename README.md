@@ -8,6 +8,7 @@ API、页面、配置和维护流程由对应 `kestra-plugin-*` 独立仓的 REA
 |---|---|
 | [kestra-overlay](https://github.com/ai-specs/kestra-overlay) | Kestra OSS 增强镜像、内置 OIDC 与 MCP、外部扩展承载 |
 | [kestra-plugin-rbac](https://github.com/ai-specs/kestra-plugin-rbac) | 外部细粒度授权 jar、应用组管理、应用声明元数据与 Kestra 实际策略 |
+| [kestra-plugin-amis-apps](https://github.com/ai-specs/kestra-plugin-amis-apps) | 独立 Flow 承载的 AMIS 页面、API 与可视化编辑器 |
 
 上表是当前已接入项目清单，不是扩展能力的封闭清单。RBAC 是当前第一个已验证的
 扩展功能集，不是开发或部署其他扩展的前置依赖。
@@ -143,11 +144,13 @@ kestra-monorepo/
 
 ## AMIS Apps：正式产物部署
 
-当前组合已通过 P0–P3 分阶段验收；版本与产物唯一入口为
-`deployment/amis-apps-release.json`。最终生产验证对应根仓 `c423f62`、成功 CI `46528727539`。
-P0–P2 的历史交付为根仓 `03f6faf` / CI `46306063278` 三任务成功，
-实际下载核对 P0 44、P1 24、P2 24、Compose 与升级回归及清理。
-P3 实际下载报告为21项通过，P0 44、P1/P2各24及Compose、升级回归均通过；P4完整接入尚未交付。
+当前组合的 P0–P4 生产阶段已通过，版本与产物唯一入口为
+`deployment/amis-apps-release.json`。根仓 `26cfd23` 的 CI `46694160261` 中 AMIS任务成功，
+实际下载检查 P0 44、P1 24、P2 24、P3 21、P4 14，均零失败/跳过/未运行；升级A/B各19阶段通过。
+按维护者对本次测试观察器修复的裁决，未受影响的 Compose 可复用 CI `46624868443`
+已下载检查的 REST56、必需集成53、生产UI88；不得将尚未结束的后续Compose记为成功。
+选择文件的 `stage: P3` 表示独立插件公开产物的能力阶段；P4 是本仓组合硬化门，
+不另造插件版本或更改正式 jar。完整审计入口见实施差异报告的最新交付核验。
 每阶段交付还必须核对根仓最终提交的成功 CI，实际下载并检查 P0 44 项回归、P1 模式 A/B
 24 项流程及既有 Compose、升级回归报告。独立宿主或插件检查不能代替本仓组合验收。
 P0 的历史验收为根仓 `6030704` / CI `45865697765`，不作为当前组合的版本锁。
