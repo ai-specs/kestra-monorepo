@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {amisP2Cases} from './amis-apps-p2-cases.mjs'
 import {amisP3Cases} from './amis-apps-p3-cases.mjs'
+import {amisP4Cases} from './amis-apps-p4-cases.mjs'
 import {readFileSync,writeFileSync,mkdirSync,readdirSync,lstatSync,realpathSync,existsSync,rmSync,openSync,closeSync,fstatSync,constants} from 'node:fs'
 import {resolve,join,dirname,isAbsolute,relative,sep} from 'node:path'
 import {createHash} from 'node:crypto'
@@ -63,8 +64,8 @@ export function stageAmisP2Evidence({source,target}) {
  if(issues.length){
   for(const name of readdirSync(target))rmSync(join(target,name),{recursive:true,force:true})
   // Fixed fields only. Untrusted IDs, paths, errors and evidence are never echoed.
-  let rows=[];try{const r=report;const known=r?.stage==='P3'?amisP3Cases:amisP2Cases;if(Array.isArray(r?.cases))rows=r.cases.map((row,index)=>({index,id:known.includes(row.id)&&!token.test(row.id)&&![...secrets].some(s=>row.id.includes(s))?row.id:'[redacted]',status:['passed','failed','running','not-run','not_run','skipped'].includes(row.status)?row.status:'unknown'}))}catch{}
-  writeFileSync(join(target,'report.json'),JSON.stringify({schemaVersion:1,stage:report?.stage==='P3'?'P3':'P2',completed:false,status:'failed',projection:true,cases:rows,limitation:'Safe failure projection only; cannot satisfy business acceptance'},null,2)+'\n',{mode:0o600})
+  let rows=[];try{const r=report;const known=r?.stage==='P4'?amisP4Cases:r?.stage==='P3'?amisP3Cases:amisP2Cases;if(Array.isArray(r?.cases))rows=r.cases.map((row,index)=>({index,id:known.includes(row.id)&&!token.test(row.id)&&![...secrets].some(s=>row.id.includes(s))?row.id:'[redacted]',status:['passed','failed','running','not-run','not_run','skipped'].includes(row.status)?row.status:'unknown'}))}catch{}
+  writeFileSync(join(target,'report.json'),JSON.stringify({schemaVersion:1,stage:['P3','P4'].includes(report?.stage)?report.stage:'P2',completed:false,status:'failed',projection:true,cases:rows,limitation:'Safe failure projection only; cannot satisfy business acceptance'},null,2)+'\n',{mode:0o600})
  }
  const summary={schemaVersion:1,status:issues.length?'failed':'passed',businessAcceptance:'not-evaluated',issues,files:issues.length?[]:staged}
  writeFileSync(join(target,'staging-summary.json'),JSON.stringify(summary,null,2)+'\n',{flag:'wx',mode:0o600})

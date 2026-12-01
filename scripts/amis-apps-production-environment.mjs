@@ -255,6 +255,14 @@ export function createAmisProductionEnvironment({directory, rootDirectory, selec
     writeFileSync(join(area, `service-${active.mode}-${Date.now()}.log`), sanitized, {mode: 0o600})
   }
   return {base, project, manager, probe, login, useMode, reconfigure, retainLogs,
+    async refreshEffects(deployment) {
+      assert(active && deployment.mode === active.mode)
+      const actual = await manager.inspect()
+      assert.equal(actual.owner, project)
+      assert.equal(actual.kestraContainer, deployment.kestraContainer)
+      active.deployment = deployment
+      active.effects = await effectsFor(active.mode, deployment)
+    },
     startPostgres: () => manager.startPostgres(),
     async cleanup() {
       let logFailure

@@ -7,6 +7,11 @@ import {createHash} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
 import {stageAmisP2Evidence} from '../stage-amis-p2-evidence.mjs'
 const hash=b=>createHash('sha256').update(b).digest('hex')
+test('P4 unsafe evidence retains its actual stage and fixed case identity',t=>{
+ const f=fixture(t);f.report.stage='P4';f.report.cases[0].id='A-missing-extension-editor-fail-closed';f.report.token='unsafe-value';f.save()
+ assert.equal(stageAmisP2Evidence(f).status,'failed');const report=output(f)
+ assert.equal(report.stage,'P4');assert.equal(report.cases[0].id,'A-missing-extension-editor-fail-closed');assert.equal(report.completed,false)
+})
 function fixture(t){const parent=mkdtempSync(join(realpathSync(tmpdir()),'p2-stage-'));t.after(()=>rmSync(parent,{recursive:true,force:true}));const source=join(parent,'run'),target=join(parent,'public');mkdirSync(source);mkdirSync(join(source,'evidence'));mkdirSync(join(source,'browser-0'));const attachment=Buffer.from('{"events":[],"integrity":[]}\n');writeFileSync(join(source,'browser-0','diagnostic.json'),attachment);const evidence=JSON.stringify({browser:{attachments:[{path:'browser-0/diagnostic.json',sha256:hash(attachment)}]}});writeFileSync(join(source,'evidence','case-0.json'),evidence);const report={schemaVersion:1,stage:'P2',completed:true,cases:[{id:'A-two-apis-typed-output-isolation',status:'passed',evidence:[{path:'evidence/case-0.json',sha256:hash(evidence)}]}]};const save=()=>writeFileSync(join(source,'report.json'),JSON.stringify(report));save();writeFileSync(join(source,'account-0.private.json'),JSON.stringify({account:{username:'actor',password:'private-known-value'}}));writeFileSync(join(source,'raw.log'),'private-known-value');return {source,target,report,save}}
 function output(f){return JSON.parse(readFileSync(join(f.target,'report.json')))}
 test('actual P2 runner single evidence reference is preserved with its complete attachment closure',t=>{

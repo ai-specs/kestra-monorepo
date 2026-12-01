@@ -259,7 +259,7 @@ export function createManagedAmisCompose({directory, sourceCompose, inputs, runn
   function variantFor(mode, variant) {
     assert(['A', 'B'].includes(mode), 'Valid mode required')
     assert(variant && typeof variant === 'object' && !Array.isArray(variant), 'Explicit variant object required')
-    const keys = ['amisPresent', 'amisEnabled', 'rbacPresent', 'testJvmProperties']
+    const keys = ['amisPresent', 'amisEnabled', 'rbacPresent', 'testJvmProperties', 'maxSyncConcurrency']
     for (const key of Object.keys(variant)) assert(keys.includes(key), 'Unknown variant key')
     for (const key of keys.slice(0, 3)) if (Object.hasOwn(variant, key)) assert.equal(typeof variant[key], 'boolean', 'Variant boolean required')
     const plan = structuredClone(plans[mode])
@@ -284,6 +284,10 @@ export function createManagedAmisCompose({directory, sourceCompose, inputs, runn
     assert.equal((section.match(/^    enabled: true$/gm) ?? []).length, 1, 'Original amis-apps enabled:true required')
     assert.equal((section.match(/^    enabled:/gm) ?? []).length, 1, 'Unique amis-apps enabled flag required')
     const amisEnabled = variant.amisEnabled ?? true
+    if (variant.maxSyncConcurrency !== undefined) {
+      assert(Number.isSafeInteger(variant.maxSyncConcurrency) && variant.maxSyncConcurrency >= 0 && variant.maxSyncConcurrency <= 32, 'Explicit bounded concurrency test input required')
+      host.environment.KESTRA_AMIS_APPS_MAX_SYNC_CONCURRENCY = String(variant.maxSyncConcurrency)
+    }
     host.environment.KESTRA_CONFIGURATION = configuration.slice(0, start)
       + section.replace(/^    enabled: true$/m, `    enabled: ${amisEnabled}`) + configuration.slice(end)
     const properties = variant.testJvmProperties ?? {}
@@ -296,7 +300,7 @@ export function createManagedAmisCompose({directory, sourceCompose, inputs, runn
       additions.push(`-D${key}=${value}`)
     }
     if (additions.length) host.environment.JAVA_TOOL_OPTIONS = [host.environment.JAVA_TOOL_OPTIONS ?? '', ...additions].filter(Boolean).join(' ')
-    return {plan, public: {amisPresent, amisEnabled, rbacPresent, originalJarMounted, testJvmProperties: structuredClone(properties)}}
+    return {plan, public: {amisPresent, amisEnabled, rbacPresent, originalJarMounted, testJvmProperties: structuredClone(properties), ...(variant.maxSyncConcurrency === undefined ? {} : {maxSyncConcurrency: variant.maxSyncConcurrency})}}
   }
   async function reconfigureOwnedApp({mode, variant}) {
     return exclusive(async () => {

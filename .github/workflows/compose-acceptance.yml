@@ -521,7 +521,7 @@ jobs:
 
   amis-p0:
     runs-on: ubuntu-24.04
-    timeout-minutes: 95
+    timeout-minutes: 125
     permissions:
       contents: read
       actions: read
@@ -723,6 +723,36 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           path: .work/amis-p3-public/
+      - name: Build P4 production hardening options
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,writeFileSync,realpathSync} from 'node:fs';
+          import {resolve} from 'node:path';
+          import {amisP4EditorFaultExpectations} from './scripts/amis-apps-p4-cases.mjs';
+          const prepared=JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
+          const expected=JSON.parse(readFileSync('scripts/amis-apps-expected-http.json'));
+          expected.editorFaultCases=amisP4EditorFaultExpectations();
+          expected.invalidConfigStatus=500;
+          expected.invalidConfigContentType='application/problem+json';
+          writeFileSync('.work/amis-p4-run-options.json',JSON.stringify({
+            directory:resolve('.work/amis-p4-run'),port:18129,selected:prepared.selected,
+            probeJar:prepared.probeJar,expected,
+            browser:{driver:'playwright',playwrightModule:realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}
+          }),{mode:0o600,flag:'wx'});
+          JS
+      - name: Execute P4 production hardening after P0 through P3
+        run: node scripts/run-amis-apps-p4.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run-options.json"
+      - name: Stage P4 production hardening evidence
+        if: always()
+        run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run" "$GITHUB_WORKSPACE/.work/amis-p4-public"
+      - name: Upload P4 production hardening evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amis-p4-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: .work/amis-p4-public/
       - name: Stage only sanitized AMIS evidence
         id: amis-evidence
         if: always()

@@ -32,7 +32,7 @@ public final class OwnedFaultRouteProvider implements HttpExtensionRouteProvider
     }
 
     static boolean metadataPath(String path) {
-        if (path == null || !path.matches("/company[.]amis(?:[.][A-Za-z0-9_-]+)*/[A-Za-z0-9][A-Za-z0-9._-]*/(?:pages|schemas|assets|apis)(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*"))
+        if (path == null || !path.matches("/company[.]amis(?:[.][A-Za-z0-9_-]+)*/[A-Za-z0-9][A-Za-z0-9._-]*/(?:pages|schemas|assets|apis|editor|editor-assets|editor-api)(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*"))
             return false;
         for (String segment : path.split("/"))
             if (segment.equals(".") || segment.equals("..")) return false;

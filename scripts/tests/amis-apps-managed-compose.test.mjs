@@ -242,6 +242,11 @@ test('A missing/disabled/restore then B duplicate-fault/restore then A preserves
   await fixture.manager.startPostgres()
   const a = await fixture.manager.startMode('A')
   const aPlan = latest()
+  const invalid = await fixture.manager.reconfigureOwnedApp({mode: 'A', variant: {maxSyncConcurrency: 0}})
+  assert.equal(invalid.variant.maxSyncConcurrency, 0)
+  assert.equal(latest().services.kestra.environment.KESTRA_AMIS_APPS_MAX_SYNC_CONCURRENCY, '0')
+  await fixture.manager.reconfigureOwnedApp({mode: 'A', variant: {}})
+  assert.deepEqual(latest(), aPlan)
   const missing = await fixture.manager.reconfigureOwnedApp({mode: 'A', variant: {amisPresent: false}})
   assert.equal(missing.actualMounts.filter(item => item.target.startsWith('/app/libs')).length, 0)
   assert.equal(missing.variant.originalJarMounted.amis, true)
@@ -284,7 +289,7 @@ test('A missing/disabled/restore then B duplicate-fault/restore then A preserves
   assert.equal(fixture.calls.filter(c => c.args.includes('up') && c.args.at(-1) === 'postgres').length, 1)
   assert.equal(fixture.calls.filter(c => c.args[0] === 'exec' && c.input.startsWith('CREATE')).length, 2)
   const snapshots = readdirSync(fixture.directory).filter(name => /^compose-\d{4}-[AB]\.json$/.test(name))
-  assert.equal(snapshots.length, 10)
+  assert.equal(snapshots.length, 12)
   assert(snapshots.every(name => (statSync(join(fixture.directory, name)).mode & 0o777) === 0o600))
   assert.deepEqual(source, originalSource); assert.deepEqual(inputs, originalInputs)
   await fixture.manager.cleanup()
@@ -298,6 +303,7 @@ test('variant whitelist and active owner reject before app removal or database a
   for (const request of [
     {mode: 'B', variant: {}}, {mode: 'A', variant: {unknown: true}}, {mode: 'A', variant: {rbacPresent: true}},
     {mode: 'A', variant: {amisPresent: 'false'}}, {mode: 'A', variant: {originalJarMounted: false}},
+    {mode: 'A', variant: {maxSyncConcurrency: -1}}, {mode: 'A', variant: {maxSyncConcurrency: '0'}},
     {mode: 'A', variant: {testJvmProperties: {'arbitrary.property': 'x'}}},
     {mode: 'A', variant: {testJvmProperties: {'amis.acceptance.fault.x': 'x -javaagent:evil'}}}
   ]) await assert.rejects(fixture.manager.reconfigureOwnedApp(request))

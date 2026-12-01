@@ -45,7 +45,7 @@ test('existing compose and upgrade jobs remain byte-identical; only amis-p0 appe
 })
 test('AMIS CI uses root-only checkout, fixed JDK/Node/Playwright and read-only authenticated OCI',()=>{
   assert.equal((job.match(/uses: actions\/checkout@/g)??[]).length,1)
-  for(const text of ['submodules: false','persist-credentials: false',"java-version: '25'","node-version: '24'",'playwright@1.61.1','packages: read','actions: read','GH_TOKEN: ${{ github.token }}','--password-stdin','timeout-minutes: 95'])assert(job.includes(text),text)
+  for(const text of ['submodules: false','persist-credentials: false',"java-version: '25'","node-version: '24'",'playwright@1.61.1','packages: read','actions: read','GH_TOKEN: ${{ github.token }}','--password-stdin','timeout-minutes: 125'])assert(job.includes(text),text)
   assert(!/submodule update|kestra-plugin-amis-apps\.git|select-amis-apps-release\.py|OVERLAY_READ_DEPLOY_KEY|RBAC_READ_DEPLOY_KEY/.test(job))
   assert(!/^\s+services:|docker compose|docker run|pg_isready|docker exec/m.test(job),'No independent PostgreSQL/start/cleanup path')
   assert(job.includes('node scripts/run-amis-apps-p0.mjs "$GITHUB_WORKSPACE/.work/amis-p0-run-options.json"'))
