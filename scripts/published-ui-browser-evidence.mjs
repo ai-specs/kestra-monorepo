@@ -14,7 +14,7 @@ export const pluginUiBehaviors=Object.freeze([
   'inline-discard','credential-copy-retry','theme-switch-refresh-system',
   'default-application-continuity-query','default-scope-continuity-query',
   'default-selection-rejection-clears','default-selection-identity-change',
-  'default-selection-rapid-navigation',
+  'default-selection-rapid-navigation','tabs-context-refresh-repeated-navigation',
 ])
 export const pluginUiExpectedIds=Object.freeze(['light','dark','dark-2','system'].flatMap(theme=>
   ['en','zh_CN'].flatMap(locale=>[1280,768,390].flatMap(width=>pluginUiBehaviors.map(behavior=>
@@ -94,10 +94,10 @@ export function assertPluginUiBrowserReport(raw,{commit,image,hostExecutableSha2
     assert.deepEqual({theme:row.theme,locale:row.locale,width:row.width,behavior:row.behavior},{theme,locale,width:Number(width),behavior},'Published browser parameters differ from named case identity')
   }
   assert.equal(report.gatePassed,true)
-  assert.equal(pluginUiExpectedIds.length,960)
-  assert.deepEqual(report.summary,{planned:960,executed:960,passed:960,failed:0,notRun:0,skipped:0})
+  assert.equal(pluginUiExpectedIds.length,984)
+  assert.deepEqual(report.summary,{planned:984,executed:984,passed:984,failed:0,notRun:0,skipped:0})
   assert(report.cases.every(row=>row.status==='passed'&&Array.isArray(row.errors)&&row.errors.length===0&&Number.isFinite(row.durationMs)&&row.durationMs>=0),'Plugin browser has errors, skipped or incomplete cases')
-  return {passed:true,cases:960,failures:0,notRun:0,skipped:0,reportSha256:digest(raw),manifestSha256:digest(manifestRaw),inputs:report.inputs}
+  return {passed:true,cases:984,failures:0,notRun:0,skipped:0,reportSha256:digest(raw),manifestSha256:digest(manifestRaw),inputs:report.inputs}
 }
 
 export const hostAuthThemeIds=Object.freeze([1280,390].flatMap(width=>[

@@ -7,6 +7,14 @@ const request=event('r','request',{frameId:'frame',observedAt:time(0)})
 const abort=event('a','request-failed',{message:'net::ERR_ABORTED',cancelled:true})
 const navigation=event('n','document-navigation',{documentId:'new',frameId:'frame',url:base+'/ui/main/kv',observedAt:time(110),requestId:undefined})
 const run=(events,extra={})=>classify({events,base,...extra})
+test('login auth double log accepts bounded scheduling only with unique aborted read and navigation',()=>{
+ const url=base+'/api/v1/configs/login',documentUrl=base+'/ui/main/dashboards',stack={url:base+'/ui/assets/app-hash.js',functionName:'inner',line:10}
+ const events=[event('request','request',{url,documentUrl,frameId:'frame',observedAt:time(0)}),event('abort','request-failed',{url,documentUrl,message:'net::ERR_ABORTED',cancelled:true,observedAt:time(100)}),
+  event('log1','console-error',{url:documentUrl,documentUrl,message:'Error during authentication check: TypeError: Failed to fetch',observedAt:time(104),stack:[stack]}),
+  event('log2','console-error',{url:documentUrl,documentUrl,message:'Error during authentication check: TypeError: Failed to fetch',observedAt:time(104),stack:[{...stack,functionName:'outer'},stack]}),navigation]
+ assert.equal(run(events).errors.length,0)
+ for(const change of [rows=>rows.pop(),rows=>rows[1].observedAt=time(-1),rows=>rows[2].documentId='foreign',rows=>rows[3].stack[1]={...rows[3].stack[1],line:11}]){const rows=structuredClone(events);change(rows);assert(run(rows).errors.some(row=>row.kind==='console-error'))}
+})
 function oldWorker() {
   const source={url:base+'/ui/assets/editor.worker-hash123.js',documentUrl:base+'/ui/main/preferences'}
   return [event('worker-request','request',{...source,frameId:'frame',resourceType:'Script',observedAt:time(0)}),

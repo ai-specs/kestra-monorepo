@@ -153,7 +153,7 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
     const auth=first==='Error during authentication check: TypeError: Failed to fetch'
     if(auth&&new URL(event.documentUrl).pathname==='/ui/main/dashboards') {
       const cohort=(byDocument.get(event.documentId)??[]).filter(item=>item.kind==='console-error'&&item.message===event.message&&item.observedAt===event.observedAt)
-      const candidates=(byDocument.get(event.documentId)??[]).filter(failed=>failed.kind==='request-failed'&&failed.url===base+'/api/v1/configs/login'&&failed.method==='GET'&&failed.observedAt===event.observedAt&&indexed.get(failed.id)?.reason==='cancelled-read-on-document-unload')
+      const candidates=(byDocument.get(event.documentId)??[]).filter(failed=>failed.kind==='request-failed'&&failed.url===base+'/api/v1/configs/login'&&failed.method==='GET'&&at(event)>=at(failed)&&at(event)-at(failed)<=100&&indexed.get(failed.id)?.reason==='cancelled-read-on-document-unload')
       const sameFrame=(a,b)=>a.url===b.url&&a.functionName===b.functionName&&a.line===b.line
       const single=cohort.find(item=>item.stack?.length===1),double=cohort.find(item=>item.stack?.length===2)
       if(cohort.length===2&&candidates.length===1&&single&&double&&sameFrame(single.stack[0],double.stack[1])

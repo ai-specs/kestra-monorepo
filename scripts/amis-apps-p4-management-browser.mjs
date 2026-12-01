@@ -37,7 +37,7 @@ export async function runP4ManagementBrowser({environment,browser,outputDirector
   const before=await observe();report.navigation={before};save();assert.equal(before.tabs.filter(x=>/Applications|应用/.test(x)).length,1);assert(!before.tabs.some(x=>/amis|flow apps/i.test(x)))
   for(let round=0;round<2;round++){
    await adapter.click('[data-test="extension-container"] [id="tab-scopes"]');await adapter.waitForFunction(()=>/\/scopes\//.test(location.pathname)&&document.querySelector('[data-test="extension-container"]')?.shadowRoot?.querySelector('main[data-test="access-control-root"]')?.getAttribute('aria-busy')==='false')
-   await adapter.click('[data-test="extension-container"] [id="tab-applications"]');await adapter.waitForFunction(()=>/\/applications\//.test(location.pathname)&&document.querySelector('[data-test="extension-container"]')?.shadowRoot?.textContent.includes('kestra-ui'))
+   await adapter.click('[data-test="extension-container"] [id="tab-applications"]');await adapter.waitForFunction(()=>{const root=document.querySelector('[data-test="extension-container"]')?.shadowRoot;return /\/applications\//.test(location.pathname)&&root?.textContent.includes('kestra-ui')&&root.querySelector('main[data-test="access-control-root"]')?.getAttribute('aria-busy')==='false'})
    const after={group:await get(group),application:await get(app),permission:await get(app+'/permissions/amis-admin-entry')};assert.deepEqual(after,baseline)
    report.checks.push({id:'existing-entry-reused-'+round,status:'passed',beforeSha256:hash(baseline),afterSha256:hash(after),permissionKey:after.permission.key,grantCount:after.permission.grants.length})
   }
@@ -46,5 +46,5 @@ export async function runP4ManagementBrowser({environment,browser,outputDirector
   report.login=verifyP1CredentialSubmission(diagnostics.events,base,account.username)
   report.diagnostics={reference:raw,...classifyAccessControlDiagnostics({events:diagnostics.events,base})};assert.deepEqual(report.diagnostics.errors,[])
   report.completed=true;save();return report
- }catch(error){report.failure=String(error.message);save();throw error}finally{await adapter.dispose();await context.close();await instance.close()}
+ }catch(error){report.failure=String(error.message);try{report.failureObservation=await adapter.evaluate(()=>{const root=document.querySelector('[data-test="extension-container"]')?.shadowRoot;return {path:location.pathname,tabs:[...root?.querySelectorAll('[role="tab"]')??[]].map(node=>({text:node.textContent.trim(),selected:node.getAttribute('aria-selected')})),text:root?.textContent}});report.failureDiagnostics=await adapter.diagnosticEvidenceReference()}catch{}save();throw error}finally{await adapter.dispose();await context.close();await instance.close()}
 }
