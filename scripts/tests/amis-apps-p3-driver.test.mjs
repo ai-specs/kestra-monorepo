@@ -112,7 +112,10 @@ test('explicit UI response source cannot be rebound to another matching request'
   {kind:'http-response',requestId:'first',documentId:'doc',method:'PUT',url:base+'/file',status:200},
   {kind:'request',requestId:'second',documentId:'doc',method:'PUT',url:base+'/file'},
   {kind:'http-response',requestId:'second',documentId:'doc',method:'PUT',url:base+'/file',status:200}]
- assert.throws(()=>bindP3Requests([{method:'PUT',path:'/file',status:200,requestId:'second',documentId:'doc'}],events,base),/source changed/)
+ assert.equal(bindP3Requests([{method:'PUT',path:'/file',status:200,requestId:'second',documentId:'doc'}],events,base)[0].requestId,'second')
+ assert.throws(()=>bindP3Requests([{method:'PUT',path:'/file',status:200,requestId:'missing',documentId:'doc'}],events,base),/source changed/)
+ const bound=bindP3Requests([{method:'PUT',path:'/file',status:200},{method:'PUT',path:'/file',status:200,requestId:'first',documentId:'doc'}],events,base)
+ assert.deepEqual(bound.map(row=>row.requestId),['second','first'])
 })
 test('post-response abort requires exact saved outcome and completed named check',()=>{
  const url=base+'/file',original={id:'request',kind:'request',requestId:'one',documentId:'doc',method:'PUT',url,observedAt:new Date(10).toISOString()}
@@ -147,6 +150,12 @@ test('peer parsed file abort requires exact UI read, schema, etag and later save
  const browser={checks:[{id:'two-browser-save',status:'passed',startedAt:5,completedAt:60,observation:{opened,saveStartedAt:40}}]}
  const classify=value=>classifyP3Diagnostics({integrity:[],events:[original,response,failed]},{base,...value}).errors
  assert.equal(classify({requests,browser}).length,0)
+ const primaryRequests=[...requests,{method:'PUT',path,status:200,opened,saveStartedAt:40}]
+ const primaryBrowser={checks:[{id:'visual-save',status:'passed',startedAt:5,completedAt:60,observation:{}}]}
+ assert.equal(classify({requests:primaryRequests,browser:primaryBrowser}).length,0)
+ for(const change of [v=>v.requests[1].saveStartedAt=46,v=>v.requests[1].opened.etag='other',v=>v.browser.checks[0].status='failed',v=>v.browser.checks[0].id='unrelated']){
+  const value=structuredClone({requests:primaryRequests,browser:primaryBrowser});change(value);assert.equal(classify(value).length,1)
+ }
  for(const change of [v=>v.browser.checks[0].status='failed',v=>delete v.browser.checks[0].observation.opened,
   v=>v.browser.checks[0].observation.opened.requestId='other',v=>v.browser.checks[0].observation.opened.documentId='other',
   v=>v.browser.checks[0].observation.opened.path='/other',v=>v.browser.checks[0].observation.opened.etag='changed',

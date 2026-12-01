@@ -22,11 +22,18 @@ export function canonicalP3OpenedSchema(value){
  return result
 }
 export function bindP3Requests(requests,events,base){
- const bound=bindP2Requests(requests,events,base)
- for(let index=0;index<requests.length;index++)for(const key of ['requestId','documentId']){
-  if(requests[index][key]!==undefined)assert.equal(bound[index][key],requests[index][key],'P3 exact browser source changed')
- }
- return bound
+ const used=new Set(),reserved=new Set(requests.filter(row=>row.requestId&&row.documentId).map(row=>row.requestId+'@'+row.documentId))
+ return requests.map(value=>{
+  const explicit=value.requestId!==undefined||value.documentId!==undefined
+  if(explicit)assert(value.requestId&&value.documentId,'P3 exact browser source changed')
+  const candidates=events.filter(event=>['http-response','http-error'].includes(event.kind)&&event.method===value.method&&event.url===base+value.path&&event.status===value.status&&!used.has(event.requestId+'@'+event.documentId)
+   &&(explicit?event.requestId===value.requestId&&event.documentId===value.documentId:!reserved.has(event.requestId+'@'+event.documentId)))
+  assert(candidates.length,'P3 exact browser source changed')
+  if(explicit)assert.equal(candidates.length,1,'P3 exact browser source changed')
+  const response=candidates[0];assert(events.some(event=>event.kind==='request'&&event.method===value.method&&event.url===response.url&&event.requestId===response.requestId&&event.documentId===response.documentId),'P3 original request missing')
+  used.add(response.requestId+'@'+response.documentId)
+  return {...value,requestId:response.requestId,documentId:response.documentId}
+ })
 }
 export function retainP3Evidence(report,directory){
  const references=[]
@@ -86,12 +93,14 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
   const request=requests.find(row=>same({...row,url:base+row.path},event)&&row.method==='GET'&&row.status===200&&typeof row.body?.text==='string'&&typeof row.body?.canWrite==='boolean')
   const response=request&&events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
-  const check=browser?.checks?.find(row=>row.id==='other-file-denied'&&row.status==='passed')??browser?.checks?.find(row=>row.id==='two-browser-save'&&row.status==='passed'&&row.observation?.opened)
+  const saveRequest=requests.find(row=>row.method==='PUT'&&row.opened?.requestId===event.requestId&&row.opened?.documentId===event.documentId)
+  const saveCheck=saveRequest&&browser?.checks?.find(row=>row.status==='passed'&&['visual-save','json-save','two-browser-save','stale-editor','allowed-home-save'].includes(row.id)&&row.startedAt<=saveRequest.saveStartedAt&&row.completedAt>=atTime(event))
+  const check=browser?.checks?.find(row=>row.id==='other-file-denied'&&row.status==='passed')??browser?.checks?.find(row=>row.id==='two-browser-save'&&row.status==='passed'&&row.observation?.opened)??saveCheck
   const at=Date.parse(event.observedAt),received=Date.parse(response?.observedAt)
   if(!response||!check||![at,received,check.startedAt,check.completedAt].every(Number.isFinite)||received<check.startedAt||at<received||at>check.completedAt)continue
-  if(check.id==='two-browser-save'){
-   const opened=check.observation.opened
-   if(!Number.isFinite(opened.completedAt)||!Number.isFinite(check.observation.saveStartedAt)||received>opened.completedAt||opened.completedAt>check.observation.saveStartedAt||at<check.observation.saveStartedAt)continue
+  if(check.id!=='other-file-denied'){
+   const opened=saveRequest?.opened??check.observation.opened,saveStartedAt=saveRequest?.saveStartedAt??check.observation.saveStartedAt
+   if(!Number.isFinite(opened.completedAt)||!Number.isFinite(saveStartedAt)||received>opened.completedAt||opened.completedAt>saveStartedAt||at<saveStartedAt)continue
    if(opened.requestId!==event.requestId||opened.documentId!==event.documentId||opened.path!==request.path||opened.etag!==request.body.etag)continue
    try{assert.deepEqual(canonicalP3OpenedSchema(JSON.parse(opened.draft)),canonicalP3OpenedSchema(JSON.parse(request.body.text)))}catch{continue}
   }
@@ -116,6 +125,7 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
  for(const event of events)if(['http-error','request-failed','console-error','page-error','pageerror'].includes(event.kind)&&!ids.has(event.id))errors.push(event)
  return {classifications,errors}
 }
+function atTime(event){return Date.parse(event.observedAt)}
 export function registerP3AutomaticRefusals(events,options){
  const prefix=`/${options.scenario.namespace}/${options.scenario.flowId}`
  const paths=options.id==='B-runtime-only-account-cannot-use-editor'
@@ -166,8 +176,19 @@ async function login(adapter,options,account,verifyIdentity){
  return identity
 }
 async function click(adapter,text,kind){return adapter.click(await adapter.evaluate(p3Control,{text,kind}))}
+const parsedFileReads=new WeakMap()
 async function openFile(adapter,scenario,path=scenario.namespaceFile){
- if(path===scenario.namespaceFile)return openP3FileThroughUi(adapter,{pageId:scenario.pageId,path})
+ if(path===scenario.namespaceFile){
+  const opened=await openP3FileThroughUi(adapter,{pageId:scenario.pageId,path}),completedAt=Date.now()
+  const diagnostics=await adapter.diagnostics(),urlPath=`/${scenario.namespace}/${scenario.flowId}/editor-api/file?`+new URLSearchParams({namespace:scenario.namespace,path})
+  const responses=diagnostics.events.filter(event=>event.kind==='http-response'&&event.method==='GET'&&new URL(event.url).pathname+new URL(event.url).search===urlPath&&event.status===200)
+  assert(responses.length>0,'Actual file read response required')
+  const response=responses.at(-1),file=await adapter.evaluate(p3FileRequest,{namespace:scenario.namespace,targetNamespace:scenario.namespace,flowId:scenario.flowId,path})
+  assert.equal(file.status,200);assert.deepEqual(canonicalP3OpenedSchema(opened.schema),canonicalP3OpenedSchema(JSON.parse(file.body.text)))
+  const readRequest={method:'GET',path:urlPath,status:200,expectedStatuses:[200],requestId:response.requestId,documentId:response.documentId,body:file.body}
+  parsedFileReads.set(adapter,{...readRequest,draft:opened.observation.draft,etag:file.body.etag,completedAt})
+  return opened
+ }
  const segments=path.slice(1).split('/');let directory=''
  for(const segment of segments.slice(0,-1)){
   directory+='/'+segment
@@ -190,12 +211,13 @@ async function actualPut(adapter,options,submitted,expectedStatuses=[200]){
  if(submitted===undefined)submitted=await visualSubmissionDraft(adapter)
  const before=await adapter.diagnostics(),seen=new Set(before.events.map(event=>event.id))
  await adapter.waitForFunction(p3EditorReady,{saveEnabled:true})
+ const saveStartedAt=Date.now(),opened=parsedFileReads.get(adapter)
  await click(adapter,'Save')
  const end=Date.now()+20000
  while(Date.now()<end){
   const diagnostics=await adapter.diagnostics()
   const responses=diagnostics.events.filter(event=>!seen.has(event.id)&&['http-response','http-error'].includes(event.kind)&&event.method==='PUT'&&new URL(event.url).pathname===`/${options.scenario.namespace}/${options.scenario.flowId}/editor-api/file`)
-  if(responses.length){assert.equal(responses.length,1,'One actual UI save required');const event=responses[0];return {method:'PUT',path:new URL(event.url).pathname+new URL(event.url).search,status:event.status,requestId:event.requestId,documentId:event.documentId,submittedText:submitted,expectedStatuses}}
+  if(responses.length){assert.equal(responses.length,1,'One actual UI save required');const event=responses[0];return {method:'PUT',path:new URL(event.url).pathname+new URL(event.url).search,status:event.status,requestId:event.requestId,documentId:event.documentId,submittedText:submitted,expectedStatuses,...(opened?{opened,saveStartedAt}:{})}}
   await delay(25)
  }
  throw Error('Actual UI PUT response not observed')
@@ -247,7 +269,7 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
    await step('canonical-editor',async()=>{await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});return adapter.evaluate(p3EditorObservation)})
    if(name==='production-login-direct-editor-and-refresh')await step('refresh-canonical-editor',async()=>{await adapter.waitForFunction(()=>Boolean(document.querySelector('[role="treeitem"]')));await adapter.reload();await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});await adapter.waitForFunction(()=>Boolean(document.querySelector('[role="treeitem"]')));return adapter.evaluate(p3EditorObservation)})
    else if(name==='visual-save-native-readback-and-runtime-render'){
-    await step('visual-save',async()=>{await click(adapter,scenario.pageId);await adapter.waitForFunction(value=>[...document.querySelectorAll('h2')].some(node=>node.textContent.trim()===value),scenario.schema.title);await adapter.click('h2:text-is('+JSON.stringify(scenario.schema.title)+')');await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="title"]')));await adapter.fill('input[name="title"]',title);await adapter.press('input[name="title"]','Tab');await adapter.waitForFunction(value=>[...document.querySelectorAll('h1,h2,h3')].some(node=>node.textContent.trim()===value),title);await adapter.waitForFunction(p3EditorReady,{saveEnabled:true});const value=await actualPut(adapter,options);report.requests.push(value);assert.equal(value.status,200);await adapter.waitForFunction(p3EditorReady,{status:'Saved and read back'});return adapter.evaluate(p3EditorObservation)})
+    await step('visual-save',async()=>{await openFile(adapter,scenario);await click(adapter,'Visual');await adapter.waitForFunction(value=>[...document.querySelectorAll('h2')].some(node=>node.textContent.trim()===value),scenario.schema.title);await adapter.click('h2:text-is('+JSON.stringify(scenario.schema.title)+')');await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="title"]')));await adapter.fill('input[name="title"]',title);await adapter.press('input[name="title"]','Tab');await adapter.waitForFunction(value=>[...document.querySelectorAll('h1,h2,h3')].some(node=>node.textContent.trim()===value),title);await adapter.waitForFunction(p3EditorReady,{saveEnabled:true});const value=await actualPut(adapter,options);report.requests.push(value);assert.equal(value.status,200);await adapter.waitForFunction(p3EditorReady,{status:'Saved and read back'});return adapter.evaluate(p3EditorObservation)})
     await step('native-readback',()=>readback(scenario.namespaceFile,title));await step('saved-runtime',()=>runtime(title))
    }else if(name==='json-save-preserves-api-behavior-and-reloads'){
     await step('json-save',async()=>{const opened=await openFile(adapter,scenario);const schema={...opened.schema,title};const submitted=await jsonDraft(schema);const response=await actualPut(adapter,options,submitted);report.requests.push(response);assert.equal(response.status,200);await adapter.waitForFunction(p3EditorReady,{status:'Saved and read back',draftTitle:title});return {submitted,before:opened.schema,after:await adapter.evaluate(p3EditorObservation)}})
@@ -301,6 +323,7 @@ export async function runAmisP3OnPage(page,options,kind,control){
  try{
   const raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
   assert.equal(diagnostics.events.length,raw.events)
+  for(const put of [...report.requests])if(put.method==='PUT'&&put.opened&&!report.requests.some(row=>row.requestId===put.opened.requestId&&row.documentId===put.opened.documentId))report.requests.push({...put.opened})
   report.requests=bindP3Requests(report.requests,diagnostics.events,options.base)
   report.requests.push(...registerP3AutomaticRefusals(diagnostics.events,options).filter(row=>!report.requests.some(existing=>existing.requestId===row.requestId&&existing.documentId===row.documentId)))
   report.productionLogin=verifyP1CredentialSubmission(diagnostics.events,options.base,privateValue.account.username)
@@ -362,11 +385,11 @@ export function createP3PeerSession(adapter,options,account,onIdentity){
    assert.match(args.etag,/^"[a-f0-9]{64}"$/);assert.equal(JSON.parse(args.draft).type,'page')
    const startedAt=Date.now(),identity=await login(adapter,options,account,onIdentity)
    const opened=await openFile(adapter,options.scenario)
-   const openedAt=Date.now(),openingDiagnostics=await adapter.diagnostics()
+   const openedAt=parsedFileReads.get(adapter).completedAt,openingDiagnostics=await adapter.diagnostics()
    const path=`/${options.scenario.namespace}/${options.scenario.flowId}/editor-api/file?`+new URLSearchParams({namespace:args.namespace,path:args.path})
    const responses=openingDiagnostics.events.filter(event=>event.kind==='http-response'&&event.method==='GET'&&event.url===options.base+path&&event.status===200)
-   assert.equal(responses.length,1,'One actual UI file read required before peer preparation')
-   const openingResponse=responses[0]
+   const openingResponse=responses.find(event=>event.requestId===parsedFileReads.get(adapter).requestId)
+   assert(openingResponse,'Exact actual UI file read required before peer preparation')
    const file=await adapter.evaluate(p3FileRequest,{namespace:args.namespace,targetNamespace:args.namespace,flowId:options.scenario.flowId,path:args.path})
    assert.equal(file.status,200);assert.equal(file.body.etag,args.etag)
    const expected=JSON.parse(args.draft),actual=JSON.parse(opened.observation.draft)
