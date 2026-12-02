@@ -406,6 +406,7 @@ macOS 长时间本地验收时，在验收命令前加 `caffeinate -dimsu`，使
 
 | 文档 | 内容 |
 |---|---|
+| [docs/ci-duration-observation.md](docs/ci-duration-observation.md) | CI 用时基线、持续观察与治理触发条件 |
 | [docs/application-group-target-model.md](docs/application-group-target-model.md) | 应用组概念模型 |
 | [docs/rbac-ui-contract.md](docs/rbac-ui-contract.md) | RBAC UI 授权契约 |
 | [docs/access-control-ui-requirements.md](docs/access-control-ui-requirements.md) | 访问控制管理 UI 需求规格 |
