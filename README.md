@@ -15,12 +15,9 @@ API、页面、配置和维护流程由对应 `kestra-plugin-*` 独立仓的 REA
 
 | 目标 | 阅读入口 |
 |---|---|
-| 不启用 RBAC，先部署宿主 | 下方快速开始与模式 A |
-| 使用当前 RBAC 组合 | “选择是否启用 RBAC”及插件 README |
-| 以 Flow 提供页面、API 与编辑器 | [AMIS Apps 部署](docs/amis-apps-deployment.md) |
-| 从零体验宿主与扩展，并保留可复验现场 | [首次使用路线](docs/first-use-journey.md) |
-| 接入新的扩展功能集 | “接入其他扩展功能集”及 overlay README 的通用扩展接入指南 |
-| 升级共同使用的宿主 | “已有安装升级与恢复验收” |
+| 1. 自己部署当前系统，全量使用所有扩展 | 下方[快速开始](#快速开始)，然后按[首次使用路线](docs/first-use-journey.md)操作 |
+| 2. 参与开发或修改现有扩展 | [现有扩展开发指南](docs/extension-development.md) |
+| 3. 接入一个新扩展 | [新扩展接入指南](docs/new-extension-integration.md) |
 
 当前扩展清单与状态见 [扩展功能集清单](docs/extensions.md)。清单只记录接入状态、
 仓库和正式产物入口；业务规则不复制到本 README。
@@ -29,12 +26,19 @@ API、页面、配置和维护流程由对应 `kestra-plugin-*` 独立仓的 REA
 
 ## 快速开始
 
-以下默认启动模式 A，不启用扩展。需要 RBAC 时，先按[模式 B](#模式-b使用-rbac自动首装)
-安装 jar 并设置开关，再首次启动；需要页面与 API 时参阅[AMIS Apps 部署](docs/amis-apps-deployment.md)。
+本路线部署完整系统：共同宿主 + RBAC + AMIS Apps，使用同一套 Compose。
+先完成下方环境准备，再按[AMIS Apps 部署](docs/amis-apps-deployment.md)的模式 B
+核验并安装两个插件 jar，设置 `KESTRA_RBAC_ENABLED=true` 和 `KESTRA_AMIS_APPS_ENABLED=true`，
+最后首次启动。这里的“全部扩展”指[扩展清单](docs/extensions.md)中已接入的两个功能集，
+不表示镜像自动安装所有上游任务插件。
+
+模式 A、仅 RBAC 等保留为可选部署配置，不是新用户必须依次完成的多条路线。
+`.env.example` 为防止缺jar误启用仍默认关闭扩展，必须按上面的完整部署步骤显式开启。
 
 前置条件：Git、Docker Engine 或 Docker Desktop、Docker Compose 2.24.4+，以及仓库和
-宿主私有 GHCR 镜像的读取权限。本机端口8080需空闲。只运行宿主不需要 JDK、Gradle 或 Node.js；
-使用自动产物核验和维护者测试时，才按对应文档安装工具。
+宿主私有 GHCR 镜像的读取权限。本机端口8080需空闲。完整部署的产物核验还需
+GitHub CLI、Node.js 24、Python 3、JDK 25及 Bash，具体工具见[AMIS 部署前置](docs/amis-apps-deployment.md)。
+JDK用于编译根仓核验探针，不是编译宿主或插件；普通运行不要求安装 Gradle。
 
 ### 1. 克隆仓库
 
@@ -96,6 +100,9 @@ gh run list -R ai-specs/kestra-overlay --workflow overlay.yml --status success -
 
 ### 3. 启动服务
 
+**先安装两个插件再启动。** 按[完整组合安装步骤](docs/amis-apps-deployment.md)完成
+Release核验、jar复制及两个开关配置；不要在缺jar时直接跳到下面的启动命令。
+
 ```bash
 docker compose config --quiet
 docker compose pull
@@ -149,20 +156,9 @@ kestra-monorepo/
 
 ## 接入其他扩展功能集
 
-1. 将独立 `kestra-plugin-*` 仓作为本仓 submodule，并在
-   [扩展清单](docs/extensions.md)登记状态和文档入口。业务及公开配置由扩展仓定义；
-   接入通道、classpath 登记与 SPI/SDK 要求以宿主
-   [扩展接入指南](https://github.com/ai-specs/kestra-overlay/blob/main/README.md#通用扩展接入指南)为准。
-2. 取得与所选正式宿主兼容、已通过独立 CI 的扩展产物，核对 provenance 和 hash；
-   按扩展说明为 Compose 增加挂载、配置或服务，同步非秘密环境变量说明。
-   当前 Compose 只预置已接入组合，不提供任意 jar 自动发现或自动安装。
-3. 为新组合增加生产流程验收，验证装载、真实登录、保存读回、允许/拒绝与副作用，
-   以及适用的停用、缺组件、撤权和迁移；验证与其他已启用扩展同时运行的行为。
-   本仓负责组合，宿主和扩展各自负责公共机制及业务/UI 的独立验收。
-
-现有 Release 选择器支持清单中的两个插件，`select-application-project-release.py`
-及应用组验收脚本专用于 RBAC；新扩展必须提供自己的正式产物核验与集成用例，
-不能将 RBAC 矩阵通过写成新扩展已验收。
+使用现有功能不需要执行扩展接入工作。新项目的职责、宿主契约、发布和组合验收顺序见
+[新扩展接入指南](docs/new-extension-integration.md)；修改已有扩展见
+[开发指南](docs/extension-development.md)。
 
 ---
 

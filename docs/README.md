@@ -6,6 +6,9 @@
 
 ## 安装与使用
 
+三类读者入口：[完整部署与使用](../README.md#快速开始)、[修改现有扩展](extension-development.md)、
+[接入新扩展](new-extension-integration.md)。下面的目录供选定路线后按需查阅。
+
 | 任务 | 入口 |
 | --- | --- |
 | 第一次启动、创建账号、选择是否启用 RBAC | [根仓 README](../README.md) |
