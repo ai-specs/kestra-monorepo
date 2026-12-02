@@ -101,7 +101,7 @@ docker compose up -d
 ```
 
 启动后打开 `http://localhost:8080/ui/`，完成首装与生产登录。模式 B 先按
-[AMIS 权限准备](../kestra-plugin-amis-apps/README.md#p0-页面与权限准备)授予入口及目标资源权限，
+[AMIS 权限准备](first-use-journey.md#amis-页面与-api)授予入口及目标资源权限，
 再按插件 README 的首个应用示例保存 `company.p1` 的 `p1-async` Flow 和 `/p1/controls.json`。
 访问 `http://localhost:8080/company.p1/p1-async/pages/home`，选择 `Scenario=save`，
 填写 Name 与 Category，点击 `Save changed data`；应显示 `Saved: <Name>`，并能在 Kestra 查看对应执行。

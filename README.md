@@ -18,6 +18,7 @@ API、页面、配置和维护流程由对应 `kestra-plugin-*` 独立仓的 REA
 | 不启用 RBAC，先部署宿主 | 下方快速开始与模式 A |
 | 使用当前 RBAC 组合 | “选择是否启用 RBAC”及插件 README |
 | 以 Flow 提供页面、API 与编辑器 | [AMIS Apps 部署](docs/amis-apps-deployment.md) |
+| 从零体验宿主与扩展，并保留可复验现场 | [首次使用路线](docs/first-use-journey.md) |
 | 接入新的扩展功能集 | “接入其他扩展功能集”及 overlay README 的通用扩展接入指南 |
 | 升级共同使用的宿主 | “已有安装升级与恢复验收” |
 
@@ -50,6 +51,11 @@ cd kestra-monorepo
 ```
 
 > 已有工作树缺少 submodule 时，运行 `git submodule update --init --recursive`。
+
+子模块锁定的是已验收运行版本，不自动跟随各独立仓 `main`。独立仓较新的文档整理
+不会自动更新这里的 jar、镜像或子模块。当前部署按本仓指南和版本锁执行；
+查看最新排版与导航可打开独立仓的 GitHub README，但其新增能力仍须与锁定产物核对。
+不要为获取新文档运行 `git submodule update --remote`，它会改变源码选择。
 
 ### 2. 配置环境变量
 
@@ -248,6 +254,9 @@ Copy-Item .work/rbac-release/kestra-rbac-authorizer.jar deployment/libs/kestra-r
 3. 运行 `docker compose up -d`，打开 `http://localhost:8080/ui/`。
 4. 在首装页阅读“已启用细粒度访问控制”提示，填写账号并创建。账号、应用组、初始权限及首账号授予在一个事务中完成，不需要 JSON 或 Java CLI。
 5. 使用新账号登录，进入 dashboard；从导航进入访问控制管理，复核初始 `main` 应用组及 `admin` scope。
+
+首次可用后，按[首次使用路线](docs/first-use-journey.md#登录后先做什么)体验
+Flow 保存与执行、权限管理、AMIS 页面和编辑器；该路线也说明正常拒绝与缺陷如何区分。
 
 RBAC 首装授权、权限表达式、账号生命周期和管理页面行为由插件仓维护；本仓只保留部署步骤与组合验收入口。详见 [插件 README](kestra-plugin-rbac/README.md) 和 [RBAC 首次安装体验](docs/rbac-onboarding-experience.md)。
 

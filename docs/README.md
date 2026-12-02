@@ -9,6 +9,7 @@
 | 任务 | 入口 |
 | --- | --- |
 | 第一次启动、创建账号、选择是否启用 RBAC | [根仓 README](../README.md) |
+| 按用户顺序体验功能并保留现场 | [首次使用路线](first-use-journey.md) |
 | 安装 AMIS 页面、API 与编辑器 | [AMIS Apps 部署](amis-apps-deployment.md) |
 | 了解两个扩展的用途与职责 | [扩展清单](extensions.md) |
 | 下载正式插件、理解 Release 文件、更新 JVM | [插件发布与消费](plugin-artifact-delivery.md) |
