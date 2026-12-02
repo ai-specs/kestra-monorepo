@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {downloadPluginRelease, validateReleaseLocator} from '../plugin-release.mjs'
@@ -147,6 +147,8 @@ for (const repository of ['ai-specs/kestra-plugin-rbac', 'ai-specs/kestra-plugin
       const result = await select(data)
       assert.equal(result.releaseDirectory, join(data.destination, 'release'))
       assert.deepEqual(readFileSync(result.jarPath), jar)
+      assert.equal(statSync(result.jarPath).mode & 0o777, 0o644)
+      assert.equal(statSync(result.jarAssetPath).mode & 0o777, 0o644)
       assert.deepEqual(readFileSync(result.jarAssetPath), jar)
       assert.equal(readFileSync(join(result.releaseDirectory, 'reports/retained.json'), 'utf8'), '{"synthetic":true}')
       assert.equal(result.bundleSha256, sha256(data.content.bundle))

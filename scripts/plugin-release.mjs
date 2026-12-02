@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs'
+import {chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {artifactRunner} from './plugin-actions-artifact.mjs'
@@ -268,6 +268,8 @@ export async function downloadPluginRelease(repository, locator, destination, ex
       id: release.id, tag_name: release.tag_name, draft: release.draft, prerelease: release.prerelease,
       published_at: release.published_at, immutable: release.immutable, assets: metadata
     }
+    chmodSync(jarPath, 0o644)
+    chmodSync(join(assetDirectory, profile.jar), 0o644)
     const result = {
       releaseDirectory, jarPath, jarSha256: expected.jarSha256, manifest, release: structuredClone(locator), releaseMetadata,
       tagCommit, bundleSha256: sha256(bytes.bundle), manifestSha256: sha256(bytes.manifest), checksumsSha256: sha256(bytes.checksums),
