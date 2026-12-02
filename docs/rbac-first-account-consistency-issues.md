@@ -1,5 +1,9 @@
 # 模式 A / 模式 B 首装用户「使用表现一致」缺陷与需求清单
 
+> 历史缺陷与交付记录。下文原复现和候选结论不作为新任务，先阅读“主控交付记录”。
+> 当前权限范围以[插件规则](../kestra-plugin-rbac/README.md#权限表达式规则)和
+> [首装组合回归条件](rbac-onboarding-experience.md)为准，不按首账号身份直接放行。
+
 - 提出日期：2026-11-11
 - 适用仓库：`ai-specs/kestra-monorepo`、`ai-specs/kestra-overlay`、`ai-specs/kestra-plugin-rbac`
 - 本文件最初由测试方提出；下文原始调查保留，当前实施结果以主控交付记录为准。

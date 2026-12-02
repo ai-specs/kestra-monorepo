@@ -1,7 +1,7 @@
 # 扩展功能集清单
 
 本文件是 `kestra-monorepo` 的跨仓扩展目录。它适用于当前扩展和未来新增的
-`kestra-plugin-*` 项目，不把当前唯一已接入的 RBAC 扩展当作通用业务模板。
+`kestra-plugin-*` 项目，不把 RBAC 或 AMIS 的业务约定当作未来扩展的通用模板。
 
 ## 当前清单
 

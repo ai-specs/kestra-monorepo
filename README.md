@@ -17,6 +17,7 @@ API、页面、配置和维护流程由对应 `kestra-plugin-*` 独立仓的 REA
 |---|---|
 | 不启用 RBAC，先部署宿主 | 下方快速开始与模式 A |
 | 使用当前 RBAC 组合 | “选择是否启用 RBAC”及插件 README |
+| 以 Flow 提供页面、API 与编辑器 | [AMIS Apps 部署](docs/amis-apps-deployment.md) |
 | 接入新的扩展功能集 | “接入其他扩展功能集”及 overlay README 的通用扩展接入指南 |
 | 升级共同使用的宿主 | “已有安装升级与恢复验收” |
 
@@ -26,6 +27,13 @@ API、页面、配置和维护流程由对应 `kestra-plugin-*` 独立仓的 REA
 ---
 
 ## 快速开始
+
+以下默认启动模式 A，不启用扩展。需要 RBAC 时，先按[模式 B](#模式-b使用-rbac自动首装)
+安装 jar 并设置开关，再首次启动；需要页面与 API 时参阅[AMIS Apps 部署](docs/amis-apps-deployment.md)。
+
+前置条件：Git、Docker Engine 或 Docker Desktop、Docker Compose 2.24.4+，以及仓库和
+宿主私有 GHCR 镜像的读取权限。本机端口8080需空闲。只运行宿主不需要 JDK、Gradle 或 Node.js；
+使用自动产物核验和维护者测试时，才按对应文档安装工具。
 
 ### 1. 克隆仓库
 
@@ -74,11 +82,8 @@ Copy-Item .env.example .env
 宿主最新发布。更新前必须核对所有已启用扩展的公开契约、正式编译输入及组合结果：
 
 ```bash
-# 查看 overlay 仓最新成功的 CI run
-gh run list -R ai-specs/kestra-overlay --workflow <workflow-name> --limit 5
-
-# 从成功 run 的产物中提取镜像 digest
-gh run view -R ai-specs/kestra-overlay <run-id>
+# 查看宿主正式检查记录；不自动改变当前部署版本
+gh run list -R ai-specs/kestra-overlay --workflow overlay.yml --status success --limit 5
 ```
 
 > ⚠️ 不要随意改用 `latest` tag 或未验证的候选 digest。digest 与插件 jar 的兼容性由 CI 验证保障。
@@ -86,12 +91,24 @@ gh run view -R ai-specs/kestra-overlay <run-id>
 ### 3. 启动服务
 
 ```bash
+docker compose config --quiet
+docker compose pull
 docker compose up -d
+docker compose ps
 ```
+
+如启动失败，先执行 `docker compose logs --tail=100 kestra` 和 `docker compose logs --tail=100 postgres`
+定位配置或连接错误；不要清空数据卷来重试。示例仅用于本机 `localhost:8080`，对外部署还需
+按[宿主 OIDC 部署契约](kestra-overlay/docs/r-oidc-server.md)统一配置 issuer、公开 URL、回调与 HTTPS。
 
 ### 4. 访问
 
-打开浏览器访问 <http://localhost:8080/ui/>，完成首次安装。
+打开 <http://localhost:8080/ui/>，按首装页面创建账号，再经登录页进入仪表盘。
+如果数据库已经安装过，会直接进入登录流程，不会再次创建管理员。
+模式 A 保留登录认证，但不提供 RBAC 的细粒度授权。
+
+停止服务用 `docker compose stop`；更新配置后用 `docker compose up -d`。
+**不要运行 `docker compose down -v` 清理日常部署**，它会删除数据库和存储卷。
 
 ---
 
@@ -106,6 +123,7 @@ kestra-monorepo/
 │   └── libs/              # 应用 classpath 扩展（如 rbac jar）
 ├── kestra-overlay/        # submodule：宿主镜像
 ├── kestra-plugin-rbac/    # submodule：RBAC 插件
+├── kestra-plugin-amis-apps/ # submodule：AMIS 页面与 API 插件
 ├── docs/                   # 需求与契约文档
 └── scripts/                # 验收与辅助脚本
 ```
@@ -136,7 +154,7 @@ kestra-monorepo/
    以及适用的停用、缺组件、撤权和迁移；验证与其他已启用扩展同时运行的行为。
    本仓负责组合，宿主和扩展各自负责公共机制及业务/UI 的独立验收。
 
-当前没有通用的任意扩展发布选择器。下方 `select-application-project-release.py`
+现有 Release 选择器支持清单中的两个插件，`select-application-project-release.py`
 及应用组验收脚本专用于 RBAC；新扩展必须提供自己的正式产物核验与集成用例，
 不能将 RBAC 矩阵通过写成新扩展已验收。
 
@@ -144,147 +162,10 @@ kestra-monorepo/
 
 ## AMIS Apps：正式产物部署
 
-版本与产物唯一入口为 `deployment/amis-apps-release.json`。
-上一次完整交付基线为根仓 `f9d46bf` / 成功 CI `46744438410`：已实际下载检查
-P0 44、P1 24、P2 24、P3 21、P4 14，均零失败/跳过/未运行；Compose 的 REST56、
-必需集成53、生产UI88及升级A/B各19阶段通过。后续分发渠道或正式选择变更，
-仍须核对对应提交的成功 CI，不能以该历史基线替代。
-选择文件的 `stage: P3` 表示独立插件公开产物的能力阶段；P4 是本仓组合硬化门，
-不另造插件版本或更改正式 jar。完整审计入口见实施差异报告的最新交付核验。
-每阶段交付还必须核对根仓最终提交的成功 CI，实际下载并检查 P0 44 项回归、P1 模式 A/B
-24 项流程及既有 Compose、升级回归报告。独立宿主或插件检查不能代替本仓组合验收。
-P0 的历史验收为根仓 `6030704` / CI `45865697765`，不作为当前组合的版本锁。
-以下步骤只消费已发布正式产物；当前组合唯一入口为 `deployment/amis-apps-release.json`。
+AMIS Apps 让一个 Flow 承载 JSON 页面、页面 API 和执行逻辑，包含可视化编辑器。
+它可单独使用，也可与 RBAC 组合。按[AMIS Apps 部署指南](docs/amis-apps-deployment.md)
+安装已发布 jar、设置开关并验证页面；业务声明与示例归[AMIS 插件 README](kestra-plugin-amis-apps/README.md)。
 
-文档按三层分工：本节负责镜像、jar、Compose 和更新；宿主
-[扩展接入指南](https://github.com/ai-specs/kestra-overlay/blob/main/README.md#通用扩展接入指南)
-负责公开承载机制；[AMIS Apps README](kestra-plugin-amis-apps/README.md)
-负责 Flow、页面/schema、API 及权限契约。本节不复制权限模型或业务声明。
-
-### 1. 核验正式选择并下载
-
-正式选择由 `deployment/amis-apps-release.json` 维护，包含三个独立项目的提交、
-不可变宿主镜像 digest、两个插件的 Release ID、完整提交 tag、资产 ID 与摘要、
-宿主 executable 与两个 jar 的 SHA-256，
-以及精确 Java 测试数。缺失或与 root 已提交 gitlink、
-`.env.example` 不一致时，预备器必须失败，不得手填示例 hash 绕过。
-
-在本仓根目录执行。需要 Node.js 24、Python 3、JDK 25、Git、GitHub CLI、Docker
-及 probe 编译脚本所需的 `curl`、`sha256sum`。两个插件均从按提交固定的 GitHub Releases 下载，
-使用已有 GitHub CLI 登录权限；宿主镜像的 GHCR 读取权限另外配置
-（本地可执行 `docker login ghcr.io`）。不克隆 AMIS 源码或构建插件。
-分发规则、保留期限及历史版本兼容见[插件 jar 发布与消费](docs/plugin-artifact-delivery.md)。
-
-```bash
-# macOS / Linux；每次使用尚不存在的输出目录，保留旧证据。
-mkdir -p .work
-node --input-type=module <<'JS'
-import {writeFileSync} from 'node:fs';
-import {resolve} from 'node:path';
-writeFileSync('.work/amis-install-options.json', JSON.stringify({
-  directory: resolve('.work/amis-install-inputs'),
-  selectionFile: resolve('deployment/amis-apps-release.json')
-}), {mode: 0o600, flag: 'wx'});
-JS
-node scripts/prepare-amis-apps-acceptance.mjs .work/amis-install-options.json
-```
-
-预备器核对两个 Release 的来源快照、tag 指向、资产元数据、实际摘要及完整报告，
-下载并核对 RBAC 产物，
-拉取固定宿主镜像，仅创建未启动容器提取 executable，随后移除该容器并编译根仓 probe。
-它不启动 PostgreSQL 或 Kestra，不创建业务数据。成功结果保存在
-`.work/amis-install-inputs/runner-options.json`；`prepared: true` 只表示输入准备通过。
-
-### 2. 安装已核验 jar 并启用
-
-首次部署先按快速开始准备 `.env` 的数据库密码及 UI client secret。下列命令再次核对
-实际下载字节，将 AMIS jar 放入 Compose 已挂载的 `deployment/libs/`，并打印所选宿主：
-
-```bash
-node --input-type=module <<'JS'
-import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
-import {readFileSync, mkdirSync, copyFileSync} from 'node:fs';
-const prepared = JSON.parse(readFileSync('.work/amis-install-inputs/runner-options.json'));
-assert.equal(prepared.prepared, true);
-const selected = prepared.selected;
-const selection = JSON.parse(readFileSync('deployment/amis-apps-release.json'));
-assert.equal(selected.hostImage, selection.hostImage);
-assert.equal(selected.amisJarSha256, selection.amisJarSha256);
-assert.equal(createHash('sha256').update(readFileSync(selected.amisJar)).digest('hex'), selection.amisJarSha256);
-mkdirSync('deployment/libs', {recursive: true});
-copyFileSync(selected.amisJar, 'deployment/libs/kestra-amis-apps.jar');
-console.log('KESTRA_IMAGE=' + selected.hostImage);
-JS
-```
-
-将打印的完整 `KESTRA_IMAGE=…@sha256:…` 写入 `.env`，设置
-`KESTRA_AMIS_APPS_ENABLED=true`（默认 `false`）。不要使用 `latest` 或复用旧版本标签。
-Compose 将 `deployment/libs/` 只读挂载到 `/app/libs`；AMIS jar 必须位于
-`deployment/libs/kestra-amis-apps.jar`，不能放进任务插件目录。
-
-| 模式 | jar 与配置 | 登录和授权准备 |
-|---|---|---|
-| A | `KESTRA_RBAC_ENABLED=false`；不安装、也不保留可装载的 RBAC jar | 使用宿主生产登录，仍执行认证和 CSRF 检查 |
-| B | `KESTRA_RBAC_ENABLED=true`；安装同一 selection 对应的 RBAC jar | 通过既有 `kestra-ui` 运行时权限表，显式授予 AMIS entry 与目标 Flow 所需权限并关联用户 scope；按插件 README 配置 |
-
-模式 B 使用上一步预备器取得的对应 RBAC jar，不能混用其他版本：
-
-```bash
-node --input-type=module <<'JS'
-import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
-import {readFileSync, copyFileSync} from 'node:fs';
-const {prepared, selected} = JSON.parse(readFileSync('.work/amis-install-inputs/runner-options.json'));
-const selection = JSON.parse(readFileSync('deployment/amis-apps-release.json'));
-assert.equal(prepared, true);
-assert.equal(selected.hostImage, selection.hostImage);
-assert.equal(selected.rbacJarSha256, selection.rbacJarSha256);
-assert.equal(createHash('sha256').update(readFileSync(selected.rbacJar)).digest('hex'), selection.rbacJarSha256);
-copyFileSync(selected.rbacJar, 'deployment/libs/kestra-rbac-authorizer.jar');
-JS
-```
-
-模式 A 不执行上述 RBAC 复制命令；从模式 B 切换时，先将原 RBAC jar 移出挂载目录保存，
-再更新配置。首装管理员不会自动获得 AMIS 入口能力，不能用管理员登录成功推断授权已配置。
-按插件 README 保存 Flow 和 schema 后，使用其规范页面书签，经生产登录访问并验证提交结果。
-
-```bash
-docker compose pull kestra
-docker compose up -d
-```
-
-变更 `.env` 或挂载配置后使用 `docker compose up -d` 更新容器；仅替换 jar 时必须执行
-`docker compose restart kestra` 重启 JVM，才能装载新字节。保留所用 selection、provenance
-和 hash；关闭 AMIS 时设置 `KESTRA_AMIS_APPS_ENABLED=false` 并更新容器。
-
-### 3. 根仓组合验收入口
-
-`scripts/run-amis-apps-p0.mjs` 消费 0600 options JSON：从预备器结果取得 `selected`、
-`probeJar` 和 `rootDirectory`，另指定新的 `.work` 输出目录、端口 `18129`、
-正式 `scripts/amis-apps-expected-http.json` 的 `expected`，以及真实浏览器适配参数。
-CI 使用 Playwright 1.61.1 的绝对 module 路径，零授权拒绝文案取
-`expected.zeroGrantDenialText`。expected 文件以宿主公开行为和独立基线调查固定预期，
-不得从本次被测响应自动生成通过条件。
-预备器的 `runner-options.json` 是输入准备结果，不能直接当作完整 runner 配置执行。
-
-runner 创建自身独占的单个 PostgreSQL，串行验证 A/B，并在 `finally` 清理所创建资源；
-不要让它与已有测试 Compose 并行运行。它不是用户部署启动命令。
-根仓验收检查生产登录、真实保存读回、授权/撤权、拒绝无副作用及故障恢复；
-独立插件负责主题/语言/窄屏等浏览器矩阵，本仓核验其正式报告，不重复完整视觉矩阵。
-P0 基线必须完整保留 44 项。选择阶段为 `P1` 时，先执行同一正式 jar 的 P0 回归，
-再执行 `scripts/run-amis-apps-p1.mjs` 的 A/B 共 24 项生产流程；不能用插件的控件
-transport 报告代替本仓生产执行。P1 runner 同样消费 0600 options JSON，字段为
-`directory`、`selected`、`probeJar`、`port` 和 `browser`，其中 `selected` 与 P0
-来自同一次正式预备结果，`directory` 必须是新的根仓 `.work` 子目录。CI 依此顺序
-串行执行，两门之间清理上一套 Compose，不并行启动第二个 PostgreSQL。
-
-P1 根报告将真实浏览器凭据提交和签名身份，与独立数据库执行库存、输入、原生输出读回、
-AMIS 结果及拒绝后至少 5 秒的内容摘要绑定。正式检查必须给
-`scripts/check-amis-apps-p1-report.mjs` 传入报告、独立预期输入 JSON 和证据目录；
-缺少附件、摘要不符、未运行或失败均不能通过。`scripts/stage-amis-p1-evidence.mjs`
-只隔离可上传证据，不决定业务验收结果，也不发布私密配置或原始凭据。
-只有所选阶段全部正式输入及对应根仓矩阵通过最终提交的 CI，才能更新阶段结论。
 
 ---
 
@@ -317,6 +198,7 @@ Compose 默认关闭上游匿名用量与 UI 事件上报，使用
 本仓当前选定插件提交 `f47fac8`，成功源 CI `46821997337`、发布 CI `46824973049`，正式 jar SHA-256：
 `dc4fd08151603b38675dc3d45c3797c2227c39d0b482edbaac3e33957da5f101`。
 先安装并登录 GitHub CLI（`gh auth login`），账号须能读取插件仓 Release。
+下方 macOS/Linux 命令还需要 Node.js 24 读取版本锁；Windows PowerShell 使用其 JSON 命令。
 当前选择的完整 tag 由版本锁读取，不使用 latest。四项资产用途见 Release 发布文字。
 
 ```bash
@@ -354,7 +236,7 @@ Copy-Item .work/rbac-release/kestra-rbac-authorizer.jar deployment/libs/kestra-r
 
 将命令输出与上方 SHA-256 比较；不匹配时不要启动。下载目录已存在文件时，先确认它们
 是否属于同一正式 Release，不覆盖其他版本。已有部署替换 jar 前保留旧正式文件和数据备份。
-自动化部署和完整证据校验使用下方选择器及统一 Release 消费器，固定 ID 和资产摘要；
+自动化部署和完整证据校验使用[维护者选择器与验收入口](docs/compose-acceptance.md)，固定 ID 和资产摘要；
 手动 checksum 不能代替成功 CI、来源与根仓组合验收。
 
 使用本仓选定的正式 overlay 镜像与兼容插件 jar。空数据库首次部署只需：
@@ -387,36 +269,9 @@ RBAC 首装授权、权限表达式、账号生命周期和管理页面行为由
 
 ## 验收测试
 
-以下是当前 RBAC 组合的完整验收入口，不是任意扩展的通用验收命令。
-macOS / Linux 执行；GitHub CLI 须能读取对应两个独立仓的 Actions：
+维护者运行真实组合验收的前置、命令、测试范围及升级恢复入口，统一见
+[维护者组合验收](docs/compose-acceptance.md)。部署用户不需要运行这些测试才能使用系统。
 
-```bash
-# 安装与 CI 相同的浏览器驱动；Linux 系统依赖可使用 install --with-deps chromium。
-npm install --prefix .work/ci-browser playwright@1.61.1
-.work/ci-browser/node_modules/.bin/playwright install chromium
-export NODE_PATH="$PWD/.work/ci-browser/node_modules"
-# 使用尚不存在的目录，避免覆盖旧报告。脚本按当前 submodule HEAD 选择成功的正式 CI。
-mkdir -p .work/compose-release
-sed -n 's/^KESTRA_IMAGE=//p' .env.example > .work/compose-release/image
-python3 scripts/select-application-project-release.py .work/compose-release
-KESTRA_IMAGE=$(cat .work/compose-release/image)
-JAR_SHA256=$(python3 -c 'import json; print(json.load(open(".work/compose-release/release-evidence.json"))["jarSha256"])')
-./scripts/blackbox-application-projects.sh --run --browser ci \
-  --image "$KESTRA_IMAGE" \
-  --jar .work/compose-release/plugin-artifact/build/libs/kestra-rbac-authorizer.jar \
-  --sha256 "$JAR_SHA256" --release-evidence .work/compose-release/release-evidence.json \
-  --root "$PWD" --overlay "$PWD/kestra-overlay" --plugin "$PWD/kestra-plugin-rbac"
-```
-
-此入口要求三仓干净，使用正式镜像与实际下载的正式 jar；只运行一套验收 Compose。
-开始前停止已有本地测试 Compose，保留其卷；不要同时运行另一套 PostgreSQL。
-macOS 长时间本地验收时，在验收命令前加 `caffeinate -dimsu`，使防睡眠只持续到该命令结束。
-本机睡眠会暂停浏览器和 Docker，恢复后产生的传输超时不能作为授权通过或失败的证据。
-`.work/compose-release` 已有下载时，改用新目录并相应替换上述路径，不删除旧证据。
-默认执行 `new-install` 及必需的 schema2 declaration-upgrade 门；没有显式选择
-`legacy-migration` 时，不运行 schema1、旧凭据与物理回滚，也不将其计为通过。
-
-> 该脚本为 bash 脚本，Windows 上需在 Git Bash 或 WSL 中运行。需要 Docker Compose 2.24.4+、JDK 25、Node.js 24、Python 3、GitHub CLI。
 
 ---
 
@@ -425,33 +280,18 @@ macOS 长时间本地验收时，在验收命令前加 `caffeinate -dimsu`，使
 | 文档 | 内容 |
 |---|---|
 | [docs/ci-duration-observation.md](docs/ci-duration-observation.md) | CI 用时基线、持续观察与治理触发条件 |
-| [docs/plugin-artifact-delivery.md](docs/plugin-artifact-delivery.md) | 插件 jar 的统一 Actions artifact 分发、校验与历史兼容 |
+| [docs/plugin-artifact-delivery.md](docs/plugin-artifact-delivery.md) | 插件 jar 的长期 Release 分发、校验与历史兼容 |
 | [docs/application-group-target-model.md](docs/application-group-target-model.md) | 应用组概念模型 |
 | [docs/rbac-ui-contract.md](docs/rbac-ui-contract.md) | RBAC UI 授权契约 |
 | [docs/access-control-ui-requirements.md](docs/access-control-ui-requirements.md) | 访问控制管理 UI 需求规格 |
 | [docs/rbac-onboarding-experience.md](docs/rbac-onboarding-experience.md) | RBAC 首次安装使用流程与验收条件 |
 | [docs/amis-apps-requirements.md](docs/amis-apps-requirements.md) | AMIS Apps 扩展功能集需求基线 |
 | [docs/upstream-upgrade-acceptance.md](docs/upstream-upgrade-acceptance.md) | 上游升级、正式输入与模式 A/B 一致恢复验收 |
-| [docs/rbac-acceptance.md](docs/rbac-acceptance.md) | 组合验收记录（历史） |
-| [implementation-gap-report.md](implementation-gap-report.md) | 实施差异报告（历史） |
-| [deprecated.md](deprecated.md) | 已归档的历史验收记录 |
+| [docs/README.md](docs/README.md) | 按读者任务分类的文档目录及历史归档 |
+| [docs/compose-acceptance.md](docs/compose-acceptance.md) | 维护者生产组合验收命令与边界 |
 
 ### 已有安装升级与恢复验收
 
-上游版本升级除默认新安装门外，还必须执行已有安装的真实升级与一致恢复。
-影响评估脚本、固定升级规则和 AI 任务模板归宿主仓 `scripts/assess-upstream-upgrade.py`、
-`AGENTS.md` 与 `docs/upstream-upgrade-agent.md`。评估输出只提供证据，不替代主控逐项裁决。
-运行入口、正式产物验证和模式 A/B 输入见
-[上游升级组合验收](docs/upstream-upgrade-acceptance.md)。该入口使用已有 PostgreSQL
-中的独立测试数据库，不修改用户部署，不把只更换旧镜像称为回滚。
-当前 v2.0.13 正式宿主由 `.env.example` 固定，插件采用上方模式 B 的正式输入。
-历史 `feb817c` / `71ec20c` 升级记录不作为本轮版本锁。根仓 CI 分别执行生产组合 job 和独立升级 job；
-升级 job 以已发布的 v2.0.11 组合为起点，串行执行模式 A、B 的真实升级与一致恢复。
-必须核对对应最终提交下载报告中的19阶段、发布输入和资源清理；脚本或离线测试
-存在不能替代真实结果。升级前已有的全部适用 CI 门必须通过，新增 bug 回归不能
-代替原有回归。
-
-Playground 卡灰的 v2.0.11 复现记录保留为历史。当前 v2.0.13 的结论按正式镜像及
-插件的真实浏览器交互、执行结果和按钮恢复判定，见
-[Playground 缺陷说明](docs/playground-run-task-stuck-disabled.md)。升级 CI 成功不能
-单独证明某一缺陷已修复。
+升级前备份数据库、存储、安装凭据和配置，不把更换旧镜像当作完整回滚。
+操作与验证边界见[升级与恢复验收](docs/upstream-upgrade-acceptance.md)；
+宿主上游升级规则归 [overlay 升级指南](kestra-overlay/docs/upstream-upgrade-agent.md)。

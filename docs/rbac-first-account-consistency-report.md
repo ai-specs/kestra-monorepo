@@ -1,5 +1,8 @@
 # 模式 A / 模式 B 首装用户权限一致性对照报告
 
+> 历史复现报告，路径、版本和结论仅对应下述测试日期。纠正后的授权范围与交付见
+> [主控记录](rbac-first-account-consistency-issues.md)，当前部署见[根仓 README](../README.md)。
+
 - 测试日期：2026-11-11
 - 仓库：`D:\kestra-monorepo`（monorepo `8bee572`，overlay 子模块 `a7598d5`，rbac 子模块 `ae81aa1`）
 - 镜像：`ghcr.io/ai-specs/kestra-overlay@sha256:7bc1f7f7b0f110e76c074b026d42fb8cb5d75d562902b6a319e08739d2a5a7cc`
