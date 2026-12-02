@@ -558,7 +558,7 @@ jobs:
           set -euo pipefail
           test -n "$GH_TOKEN"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Prepare formal AMIS OCI and public host RBAC inputs
+      - name: Prepare formal plugin Actions artifacts and public host inputs
         run: |
           set -euo pipefail
           node --input-type=module <<'AMIS_PREPARE_JS'

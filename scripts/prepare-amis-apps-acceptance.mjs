@@ -7,12 +7,14 @@ import {createHash,randomUUID} from 'node:crypto'
 import {mkdirSync,readFileSync,writeFileSync,lstatSync,realpathSync} from 'node:fs'
 import {dirname,join,resolve,sep} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
-import {download} from './amis-apps-oci.mjs'
+import {download as downloadOci} from './amis-apps-oci.mjs'
+import {download as downloadActions} from './amis-apps-actions.mjs'
+import {artifactRunner, validateArtifactLocator} from './plugin-actions-artifact.mjs'
 
 const repository=resolve(dirname(fileURLToPath(import.meta.url)),'..')
 const execute=promisify(execFile),hex=/^[a-f0-9]{64}$/,commit=/^[a-f0-9]{40}$/
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
-const defaultRunner=(command,args,{cwd,env}={})=>execute(command,args,{cwd,env:{...process.env,...env},encoding:'buffer',timeout:1200000,maxBuffer:32*1024*1024})
+const defaultRunner=(command,args,{cwd,env}={})=>command==='gh'?artifactRunner(command,args):execute(command,args,{cwd,env:{...process.env,...env},encoding:'buffer',timeout:1200000,maxBuffer:512*1024*1024})
 function safeProbeFailure(error) {
   const scrub=value=>{
     const text=Buffer.isBuffer(value)?value.toString('utf8'):typeof value==='string'?value:''
@@ -30,7 +32,7 @@ function safeProbeFailure(error) {
   return {schemaVersion:1,stage:'compile-root-probe',category,exit,signal,stdout:scrub(error?.stdout),stderr:scrub(error?.stderr),scope:'Known probe compilation command output only; no environment, command line or arbitrary exception message'}
 }
 const repositories={hostCommit:'kestra-overlay',amisCommit:'kestra-plugin-amis-apps',rbacCommit:'kestra-plugin-rbac'}
-const fields=['stage','hostCommit','amisCommit','rbacCommit','hostImage','hostExecutableSha256','amisArtifactImage','amisJarSha256','rbacJarSha256','expectedJavaTests']
+const fields=['stage','hostCommit','amisCommit','rbacCommit','hostImage','hostExecutableSha256','amisJarSha256','rbacJarSha256','expectedJavaTests']
 function regular(path) {
   const stat=lstatSync(path)
   assert(stat.isFile()&&!stat.isSymbolicLink()&&realpathSync(path)===path,'Regular file without symlink ancestry required: '+path)
@@ -39,12 +41,14 @@ function regular(path) {
 function json(path){return JSON.parse(regular(path).toString('utf8'))}
 function selectionValue(value) {
   assert(value&&typeof value==='object'&&!Array.isArray(value),'Selection object required')
-  assert.deepEqual(Object.keys(value).sort(),[...fields,...(['P2','P3'].includes(value.stage)?['uiUnitTests']:[])].sort(),'Exact selection fields required')
+  const artifactField=value.amisArtifact?'amisArtifact':'amisArtifactImage'
+  assert.deepEqual(Object.keys(value).sort(),[...fields,artifactField,...(['P2','P3'].includes(value.stage)?['uiUnitTests']:[])].sort(),'Exact selection fields required')
   validateAmisReleaseExpected({stage:value.stage,expectedTests:value.expectedJavaTests,...(['P2','P3'].includes(value.stage)?{uiUnitTests:value.uiUnitTests}:{})})
   for(const key of Object.keys(repositories))assert(commit.test(value[key]),'Invalid selection commit: '+key)
   for(const key of ['hostExecutableSha256','amisJarSha256','rbacJarSha256'])assert(hex.test(value[key]),'Invalid selection hash: '+key)
   assert.match(value.hostImage,/^ghcr\.io\/ai-specs\/kestra-overlay@sha256:[a-f0-9]{64}$/)
-  assert.match(value.amisArtifactImage,/^ghcr\.io\/ai-specs\/kestra-plugin-amis-apps-artifact@sha256:[a-f0-9]{64}$/)
+  if(value.amisArtifact){validateArtifactLocator(value.amisArtifact);assert.equal(value.amisArtifact.name,'kestra-amis-apps')}
+  else assert.match(value.amisArtifactImage,/^ghcr\.io\/ai-specs\/kestra-plugin-amis-apps-artifact@sha256:[a-f0-9]{64}$/)
   assert(Number.isSafeInteger(value.expectedJavaTests)&&value.expectedJavaTests>0,'Exact positive Java test count required')
   return structuredClone(value)
 }
@@ -56,9 +60,10 @@ function selectionValue(value) {
  * submodule sources. Public checkouts and the unchanged public Actions selector
  * live in the new area. downloadAmis is a synthetic unit seam; production uses
  * the existing OCI downloader with its complete registry/release reader checks.
+ * Actions artifacts are the current channel; OCI remains for explicit historical selections.
  * runner(command,argv,{cwd?,env?}) receives argv, never shell command text.
  */
-export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,downloadAmis=download}={}) {
+export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,downloadAmis}={}) {
   assert(options&&typeof options.directory==='string','New output directory required')
   assert(!options.selection||!options.selectionFile,'Choose selection or selectionFile')
   const selection=selectionValue(options.selection??json(resolve(options.selectionFile??join(repository,'deployment/amis-apps-release.json'))))
@@ -95,13 +100,17 @@ export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,do
       assert.deepEqual(images,['KESTRA_IMAGE='+selection.hostImage],'.env.example host image differs')
       return root
     })
-    const amis=await step('formal-amis-oci',async()=>{
-      const result=await downloadAmis(selection.amisArtifactImage,join(area,'amis-oci'),{
+    const amis=await step(selection.amisArtifact?'formal-amis-actions':'formal-amis-oci',async()=>{
+      const location=selection.amisArtifact??selection.amisArtifactImage
+      const directory=join(area,selection.amisArtifact?'amis-actions':'amis-oci')
+      const downloader=downloadAmis??(selection.amisArtifact?downloadActions:downloadOci)
+      const result=await downloader(location,directory,{
         stage:selection.stage,amisCommit:selection.amisCommit,hostImage:selection.hostImage,hostExecutableSha256:selection.hostExecutableSha256,
         jarSha256:selection.amisJarSha256,expectedTests:selection.expectedJavaTests,...(['P2','P3'].includes(selection.stage)?{uiUnitTests:selection.uiUnitTests}:{}),
       },{runner})
-      assert.equal(result.image,selection.amisArtifactImage)
-      assert.equal(result.releaseDirectory,join(area,'amis-oci/release'))
+      if(selection.amisArtifact)assert.deepEqual(result.artifact,selection.amisArtifact)
+      else assert.equal(result.image,selection.amisArtifactImage)
+      assert.equal(result.releaseDirectory,join(directory,'release'))
       assert.equal(digest(regular(join(result.releaseDirectory,'kestra-amis-apps.jar'))),selection.amisJarSha256)
       assert.equal(result.audit?.stage,selection.stage);assert.equal(result.audit.commit,selection.amisCommit)
       assert.equal(result.audit.java.tests,selection.expectedJavaTests)

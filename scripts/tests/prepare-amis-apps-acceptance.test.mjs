@@ -99,7 +99,7 @@ function fixture(t,fault={}) {
   }
   return {options,calls,downloads,dependencies:{runner,downloadAmis},parent}
 }
-test('SYNTHETIC fixed selection -> public checkout/selector + delegated OCI reader + never-started executable + probe + runner options',async t=>{
+test('SYNTHETIC fixed selection -> public checkout/selector + historical OCI reader + never-started executable + probe + runner options',async t=>{
   const f=fixture(t),result=await prepareAmisAppsAcceptance(f.options,f.dependencies)
   assert.equal(result.prepared,true);assert.equal(result.selected.rootCommit,'f'.repeat(40))
   assert.equal(result.selected.amisReleaseDirectory,join(f.options.directory,'amis-oci/release'))
@@ -117,6 +117,23 @@ test('SYNTHETIC fixed selection -> public checkout/selector + delegated OCI read
   assert.equal(f.calls.filter(row=>row.command==='git'&&row.args[0]==='clone').length,2)
   assert.equal(JSON.parse(readFileSync(join(f.options.directory,'preparation-report.json'))).cleanup.hostContainer,'removed')
   assert.deepEqual(JSON.parse(readFileSync(join(f.options.directory,'runner-options.json'))),result)
+})
+test('SYNTHETIC current Actions selection uses the exact locator and retains all production input checks',async t=>{
+  const f=fixture(t)
+  delete f.options.selection.amisArtifactImage
+  f.options.selection.amisArtifact={id:21,runId:11,name:'kestra-amis-apps',digest:'sha256:'+'d'.repeat(64)}
+  const previous=f.dependencies.downloadAmis
+  f.dependencies.downloadAmis=async(locator,destination,expected,transport)=>{
+    assert.deepEqual(locator,f.options.selection.amisArtifact)
+    const value=await previous(locator,destination,expected,transport)
+    delete value.image
+    return {...value,artifact:locator}
+  }
+  const result=await prepareAmisAppsAcceptance(f.options,f.dependencies)
+  assert.equal(result.selected.amisReleaseDirectory,join(f.options.directory,'amis-actions/release'))
+  assert.deepEqual(result.selected.amisArtifact,f.options.selection.amisArtifact)
+  assert(!('amisArtifactImage' in result.selected))
+  assert(JSON.parse(readFileSync(join(f.options.directory,'preparation-report.json'))).steps.some(row=>row.name==='formal-amis-actions'&&row.status==='passed'))
 })
 for(const [fault,phase]of [['gitlink','root-selection'],['reader','formal-amis-oci'],['amisHash','formal-amis-oci'],['auditCommit','formal-amis-oci'],['auditCount','formal-amis-oci'],['auditSkip','formal-amis-oci'],['publicCommit','public-actions-selection'],['publicAttached','public-actions-selection'],['publicRemote','public-actions-selection'],['rbacHash','public-actions-selection'],['rbacSymlink','public-actions-selection'],['rbacHost','public-actions-selection'],['rbacExeHash','public-actions-selection'],['sourceIncomplete','public-actions-selection'],['sourceCI','public-actions-selection'],['pull','formal-host-executable'],['owner','formal-host-executable'],['running','formal-host-executable'],['cp','formal-host-executable'],['exeHash','formal-host-executable'],['cleanup','formal-host-executable'],['compile','compile-root-probe'],['probeHash','compile-root-probe'],['probeReadiness','compile-root-probe']])test(`SYNTHETIC rejects ${fault}; retains partial evidence and exact cleanup`,async t=>{
   const f=fixture(t,{[fault]:true})

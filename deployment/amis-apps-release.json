@@ -1,11 +1,16 @@
 {
   "stage": "P3",
   "hostCommit": "4c5ba4d59ab231c00e84722aac4865c8074e0d01",
-  "amisCommit": "42450c42392252733b7f768a6cdc37849c115e45",
+  "amisCommit": "642b3985b7c1ee7f1300e0cfcc0210494d44a3b0",
   "rbacCommit": "62ead6ff356492e8e7cceed45d994d25a79ac6e0",
   "hostImage": "ghcr.io/ai-specs/kestra-overlay@sha256:4a5096f0c22506c0ad58be3a87ab47f86af67ffc18424f5d02fbb00ee16e391c",
   "hostExecutableSha256": "a1308561fcb9e216d86070ddf741017557817b13ce3762a495817d897cedc369",
-  "amisArtifactImage": "ghcr.io/ai-specs/kestra-plugin-amis-apps-artifact@sha256:366f75edb374218e4d9915f9b7d076d3a0dfb61723adbf106903c7ec4d8362dc",
+  "amisArtifact": {
+    "id": 15564819866,
+    "name": "kestra-amis-apps",
+    "digest": "sha256:9ff8e6c9324fb49e2e7664bd08ec4b2eae320ea1a844d1193853a3be940c15f2",
+    "runId": 46800741346
+  },
   "amisJarSha256": "37ee6f7ece909f0fbfc0d4836b3a8bdac76f241e0d2864959f9603afb0d14161",
   "rbacJarSha256": "dc4fd08151603b38675dc3d45c3797c2227c39d0b482edbaac3e33957da5f101",
   "expectedJavaTests": 398,

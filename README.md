@@ -144,11 +144,11 @@ kestra-monorepo/
 
 ## AMIS Apps：正式产物部署
 
-当前组合的 P0–P4 生产阶段已通过，版本与产物唯一入口为
-`deployment/amis-apps-release.json`。根仓 `26cfd23` 的 CI `46694160261` 中 AMIS任务成功，
-实际下载检查 P0 44、P1 24、P2 24、P3 21、P4 14，均零失败/跳过/未运行；升级A/B各19阶段通过。
-按维护者对本次测试观察器修复的裁决，未受影响的 Compose 可复用 CI `46624868443`
-已下载检查的 REST56、必需集成53、生产UI88；不得将尚未结束的后续Compose记为成功。
+版本与产物唯一入口为 `deployment/amis-apps-release.json`。
+上一次完整交付基线为根仓 `f9d46bf` / 成功 CI `46744438410`：已实际下载检查
+P0 44、P1 24、P2 24、P3 21、P4 14，均零失败/跳过/未运行；Compose 的 REST56、
+必需集成53、生产UI88及升级A/B各19阶段通过。后续分发渠道或正式选择变更，
+仍须核对对应提交的成功 CI，不能以该历史基线替代。
 选择文件的 `stage: P3` 表示独立插件公开产物的能力阶段；P4 是本仓组合硬化门，
 不另造插件版本或更改正式 jar。完整审计入口见实施差异报告的最新交付核验。
 每阶段交付还必须核对根仓最终提交的成功 CI，实际下载并检查 P0 44 项回归、P1 模式 A/B
@@ -164,14 +164,16 @@ P0 的历史验收为根仓 `6030704` / CI `45865697765`，不作为当前组合
 ### 1. 核验正式选择并下载
 
 正式选择由 `deployment/amis-apps-release.json` 维护，包含三个独立项目的提交、
-不可变宿主和 AMIS artifact 镜像 digest、宿主 executable 与两个 jar 的 SHA-256，
+不可变宿主镜像 digest、AMIS Actions artifact 的 run ID、artifact ID、名称与 ZIP digest、
+宿主 executable 与两个 jar 的 SHA-256，
 以及精确 Java 测试数。缺失或与 root 已提交 gitlink、
 `.env.example` 不一致时，预备器必须失败，不得手填示例 hash 绕过。
 
 在本仓根目录执行。需要 Node.js 24、Python 3、JDK 25、Git、GitHub CLI、Docker
-及 probe 编译脚本所需的 `curl`、`sha256sum`；公开 overlay/RBAC Actions 下载使用
-已有 GitHub CLI 登录权限。私有 AMIS 只从正式 OCI 包下载，须先配置 GHCR
-`read:packages` 访问权限（本地可执行 `docker login ghcr.io`），不克隆私有 AMIS 源码。
+及 probe 编译脚本所需的 `curl`、`sha256sum`。两个插件均从 Actions artifact 下载，
+使用已有 GitHub CLI 登录权限；宿主镜像的 GHCR 读取权限另外配置
+（本地可执行 `docker login ghcr.io`）。不克隆 AMIS 源码或构建插件。
+分发规则、保留期限及历史版本兼容见[插件 jar 发布与消费](docs/plugin-artifact-delivery.md)。
 
 ```bash
 # macOS / Linux；每次使用尚不存在的输出目录，保留旧证据。
@@ -187,7 +189,8 @@ JS
 node scripts/prepare-amis-apps-acceptance.mjs .work/amis-install-options.json
 ```
 
-预备器核对正式 OCI 的 source/publisher 和完整报告，下载并核对公开 RBAC 产物，
+预备器核对 AMIS 的成功 source/publisher、Actions artifact 元数据、实际 ZIP digest 及完整报告，
+下载并核对 RBAC 产物，
 拉取固定宿主镜像，仅创建未启动容器提取 executable，随后移除该容器并编译根仓 probe。
 它不启动 PostgreSQL 或 Kestra，不创建业务数据。成功结果保存在
 `.work/amis-install-inputs/runner-options.json`；`prepared: true` 只表示输入准备通过。
@@ -407,6 +410,7 @@ macOS 长时间本地验收时，在验收命令前加 `caffeinate -dimsu`，使
 | 文档 | 内容 |
 |---|---|
 | [docs/ci-duration-observation.md](docs/ci-duration-observation.md) | CI 用时基线、持续观察与治理触发条件 |
+| [docs/plugin-artifact-delivery.md](docs/plugin-artifact-delivery.md) | 插件 jar 的统一 Actions artifact 分发、校验与历史兼容 |
 | [docs/application-group-target-model.md](docs/application-group-target-model.md) | 应用组概念模型 |
 | [docs/rbac-ui-contract.md](docs/rbac-ui-contract.md) | RBAC UI 授权契约 |
 | [docs/access-control-ui-requirements.md](docs/access-control-ui-requirements.md) | 访问控制管理 UI 需求规格 |

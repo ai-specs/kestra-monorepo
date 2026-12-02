@@ -19,6 +19,53 @@
 根仓负责集成 CI；宿主和插件的内部构建、单元及视觉矩阵由所属仓观察和治理。
 明显变化时追加记录，没有明显变化无需每次提交文档，也不为观察目的重复触发 CI。
 
+## 使用 GitHub CLI 取证
+
+统一使用已认证的 `gh` 查询，不用浏览器页面抓取或直接 HTTP 请求替代，避免私有仓、
+日志和 artifact 的授权差异。先运行 `gh auth status`；需要登录时使用 `gh auth login`。
+不得输出 `gh auth token`、将 token 写入命令参数，或把凭据保存到观察文档。
+以下命令显式指定仓库，不依赖当前目录的默认仓库。
+
+```bash
+# 查看近期完整成功的根仓运行；失败和取消的运行另行查看，不混入成功基线。
+gh run list --repo ai-specs/kestra-monorepo \
+  --workflow compose-acceptance.yml --status success --limit 10 \
+  --json databaseId,headSha,createdAt,startedAt,updatedAt,conclusion
+
+# 查询指定运行的整体、任务及步骤时间。替换 run ID 后用于后续样本。
+gh run view 46744438410 --repo ai-specs/kestra-monorepo \
+  --json databaseId,headSha,status,conclusion,createdAt,startedAt,updatedAt,jobs
+
+# 只显示各 job 的时间和用时（秒）；用于已完成运行。
+gh run view 46744438410 --repo ai-specs/kestra-monorepo --json jobs \
+  --jq '.jobs[] | {name, conclusion, startedAt, completedAt, seconds: ((.completedAt | fromdateiso8601) - (.startedAt | fromdateiso8601))}'
+
+# 查看失败步骤原始日志；成功运行的阶段分析使用 --log。
+gh run view 46796550702 --repo ai-specs/kestra-plugin-amis-apps --log-failed
+
+# 进一步读取指定 job 的日志；job ID 来自上方 jobs 中的 databaseId。
+gh run view 46744438410 --repo ai-specs/kestra-monorepo \
+  --job 142990108583 --log
+
+# 查询 artifact 元数据，核对 ID、名称、大小、摘要、过期状态及所属提交。
+gh api --paginate repos/ai-specs/kestra-monorepo/actions/runs/46744438410/artifacts \
+  --jq '.artifacts[] | {id, name, size_in_bytes, digest, expired, workflow_run}'
+
+# 下载到尚不存在的目录；命令示例不自动执行，不覆盖旧证据。
+gh run download 46744438410 --repo ai-specs/kestra-monorepo \
+  --dir .work/ci-duration-46744438410
+```
+
+`gh api` 使用 GitHub CLI 的认证，不等同于未认证 HTTP 请求。
+查询独立仓时替换 `--repo` 或 `repos/<owner>/<repo>`，先用 `gh workflow list --repo <owner>/<repo>`
+确认实际 workflow 名称，不猜测文件名。不同 CLI 版本的 JSON 字段以 `gh run view --help`
+和当前命令提示为准；本记录使用 `startedAt`，不是 `startedTime`。
+
+等待正在运行的 CI 时，使用 `gh run watch <run-id> --repo <owner>/<repo> --interval 900 --compact --exit-status`。
+按维护者要求以15分钟为默认轮询间隔；明确收到失败或完成信息时可以立即核对。
+观察超时或网络错误不代表 CI 已停止，必须核对同一个 run，不得因此推送或重复触发 workflow。
+本机 zsh 已定义 `proxy_on` 时，可以在网络故障后启用代理重试同一查询；不记录代理凭据。
+
 ## 观察、调查与治理时机
 
 单次变慢不能区分运行环境波动和持续成本增长。必须依次区分记录异常、确认趋势和实施治理；
@@ -104,3 +151,24 @@ Compose 主验收步骤从 1小时43分29秒增至 2小时14分15秒。
 追加时记录：日期、仓库和 workflow、本次与基线 run ID、提交、结论、总用时、排队时间、
 各 job 用时、最慢步骤、范围和正式输入变化、增长区间、证据、原因可信度、负责仓及下一步。
 治理后用相近范围的成功运行验证收益，并核对必需验收门仍完整执行。
+
+## 发布渠道统一期间的观察样本
+
+本轮统一两个插件的 jar 发布与消费流程时，利用实际必需 CI 继续观察，不为计时另行触发运行。
+不同仓库和 workflow 分别比较；AMIS 源检查、后置发布和根仓组合不能直接比较总分钟数。
+
+| 仓库 / workflow | 运行 | 提交 | 结果与已观察用时 | 用途 |
+| --- | --- | --- | --- | --- |
+| AMIS / AMIS independent checks | [46388903465](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/46388903465) | `42450c42392252733b7f768a6cdc37849c115e45` | success；总用时14分56秒 | 本轮源检查的历史成功比较基线 |
+| AMIS / AMIS independent checks | [46796550702](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/46796550702) | `f26d69a88ed66406c822d6349b51ae7a32bb3194` | failure；job 4分47秒，止于 P1 控件浏览器门 | 失败诊断样本，不作完整成功时长比较 |
+| AMIS / AMIS independent checks | [46798766812](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/46798766812) | `642b3985b7c1ee7f1300e0cfcc0210494d44a3b0` | success；总用时15分43秒，job 15分40秒 | 比源检查基线增加47秒，约5.2%；继续观察 |
+| AMIS / Publish verified AMIS artifact | [46800741346](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/46800741346) | `642b3985b7c1ee7f1300e0cfcc0210494d44a3b0` | success；总用时21秒 | Actions分发的首次成功发布样本，不与源检查或根仓组合时长混比 |
+
+该失败运行的 P1 控件门为19通过、1失败，后续生产门未运行，不能把提前结束理解为提速。
+中文桌面用例中 Tags 输入显示已改，但 POST 仍含旧值；已确认测试没有等待嵌套输入的父表单模型提交。
+修复仅在测试 schema 增加父模型值的可见观察点，真实移焦后等待它显示新值再保存，保留原 typed POST 断言。
+实际 jar SHA-256 与上次正式产物相同，不据此把测试故障描述为产品回退，也不据此跳过修复后的完整 CI。
+失败日志、实际下载报告和 trace 保存在 `.work/plugin-artifact-unification/`。
+修复后的完整源检查与独立发布均成功，既有矩阵继续执行。
+根仓最终运行的原始用时随正式交付审计保留，后续按本文件命令取用；明显变化时追加分析。
+本轮样本不证明持续变慢，不启动治理。

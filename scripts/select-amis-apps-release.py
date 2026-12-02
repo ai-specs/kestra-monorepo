@@ -4,23 +4,28 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import time
 
 REPOSITORY = 'ai-specs/kestra-plugin-amis-apps'
 HOST = r'ghcr\.io/ai-specs/kestra-overlay@sha256:[a-f0-9]{64}'
-IMAGE = r'ghcr\.io/ai-specs/kestra-plugin-amis-apps-artifact@sha256:[a-f0-9]{64}'
+PAYLOAD_NAME = 'kestra-amis-apps'
 
 
 def redact(text):
+    text = re.sub(r'(https?://[^\s"\'?]+)\?[^\s"\']+', r'\1?[REDACTED]', text)
     text = re.sub(r'(?i)(bearer\s+)[^\s"\']+', r'\1[REDACTED]', text)
     text = re.sub(r'(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)', '[REDACTED]', text)
     return re.sub(r'(?i)((?:token|password|secret|authorization)\s*[:=]\s*)[^\s,;]+', r'\1[REDACTED]', text)
 
 
 def gh_transport(args):
-    result = subprocess.run(['gh', *args], capture_output=True, text=True, check=False)
-    if result.returncode:
-        raise RuntimeError(redact(result.stderr))
-    return result.stdout
+    for attempt in range(3):
+        result = subprocess.run(['gh', *args], capture_output=True, text=True, check=False, timeout=1200)
+        if not result.returncode:
+            return result.stdout
+        if attempt == 2 or not re.search(r'EOF|ETIMEDOUT|ECONNRESET|TLS handshake timeout|502 Bad Gateway|503 Service Unavailable', result.stderr, re.I):
+            raise RuntimeError(redact(result.stderr))
+        time.sleep(attempt + 1)
 
 
 def select_release(commit, host_image, output, transport=gh_transport):
@@ -62,12 +67,20 @@ def select_release(commit, host_image, output, transport=gh_transport):
         publisher = max(publishers, key=lambda run: int(run['id']))
         artifact_name = f'amis-publication-{commit}'
         artifacts = pages(f'repos/{REPOSITORY}/actions/runs/{publisher["id"]}/artifacts', 'artifacts')
-        candidates = [artifact for artifact in artifacts if artifact.get('name') == artifact_name]
-        assert len(candidates) == 1, 'Exactly one publication artifact required in latest successful publisher'
-        artifact = candidates[0]
-        assert artifact.get('expired') is False, 'Publication artifact expired'
+        def publisher_artifact(name):
+            candidates = [item for item in artifacts if item.get('name') == name]
+            assert len(candidates) == 1, f'Exactly one {name} artifact required in latest successful publisher'
+            item = candidates[0]
+            assert type(item.get('id')) is int and item['id'] > 0, 'Invalid artifact ID'
+            assert sum(other.get('id') == item['id'] for other in artifacts) == 1, 'Duplicate artifact ID'
+            assert item.get('expired') is False, f'{name} artifact expired'
+            run = item.get('workflow_run', {})
+            assert run.get('head_sha') == commit and run.get('id') == publisher['id'], 'Artifact run/head mismatch'
+            return item
+
+        artifact = publisher_artifact(artifact_name)
+        payload = publisher_artifact(PAYLOAD_NAME)
         metadata = artifact.get('workflow_run', {})
-        assert metadata.get('head_sha') == commit and str(metadata.get('id')) == str(publisher['id']), 'Artifact run/head mismatch'
         destination = output / 'publication'
         transport(['run', 'download', str(publisher['id']), '--repo', REPOSITORY,
                    '--name', artifact_name, '--dir', str(destination)])
@@ -87,7 +100,14 @@ def select_release(commit, host_image, output, transport=gh_transport):
         assert str(source.get('runId')) in sources, 'Receipt source CI run mismatch'
         for key, expected in {'headSha': commit, 'status': 'completed', 'conclusion': 'success', 'event': 'push', 'branch': 'main'}.items():
             assert source.get(key) == expected, f'Receipt source CI {key} mismatch'
-        assert re.fullmatch(IMAGE, receipt.get('image', '')), 'Immutable AMIS artifact image required'
+        payload_reference = receipt.get('artifact')
+        assert isinstance(payload_reference, dict), 'AMIS Actions artifact required'
+        assert type(payload_reference.get('id')) is int and payload_reference['id'] > 0, 'Invalid receipt artifact ID'
+        assert type(payload_reference.get('runId')) is int, 'Invalid receipt artifact run ID'
+        digest = payload_reference.get('digest')
+        assert isinstance(digest, str) and re.fullmatch(r'sha256:[a-f0-9]{64}', digest), 'Invalid artifact digest'
+        assert payload_reference == {'id': payload['id'], 'name': PAYLOAD_NAME,
+                                     'digest': payload.get('digest'), 'runId': publisher['id']}, 'Receipt payload artifact mismatch'
         assert re.fullmatch(r'[a-f0-9]{64}', receipt.get('jarSha256', '')), 'Invalid jar SHA-256'
         assert provenance.get('repository') == REPOSITORY and provenance.get('commit') == commit, 'Provenance source mismatch'
         assert provenance.get('sourceCi') == source, 'Provenance source CI mismatch'
@@ -96,7 +116,7 @@ def select_release(commit, host_image, output, transport=gh_transport):
         assert provenance.get('host', {}).get('image') == host_image, 'Compilation host image mismatch'
         selection = {'repository': REPOSITORY, 'headSha': commit, 'sourceRunId': sources[str(source['runId'])]['id'],
                      'publisherRunId': publisher['id'], 'artifactId': artifact['id'], 'artifactName': artifact_name,
-                     'artifactHeadSha': metadata['head_sha'], 'image': receipt['image'],
+                     'artifactHeadSha': metadata['head_sha'], 'artifact': payload_reference,
                      'jarSha256': receipt['jarSha256'], 'hostImage': host_image,
                      'receipt': str(next(destination.rglob('publication-receipt.json')).relative_to(output)),
                      'provenance': str(next(destination.rglob('release-provenance.json')).relative_to(output))}

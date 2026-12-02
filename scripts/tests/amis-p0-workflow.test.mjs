@@ -43,7 +43,7 @@ test('existing compose and upgrade jobs remain byte-identical; only amis-p0 appe
   assert.equal(hash(workflow.slice(0,start)),'7e6e82d091e3ad69fe2abf0410ee98364deb1cbdebb1dcdb41de59dddd77babe')
   assert.equal((job.match(/^  [a-z][a-z0-9-]+:\s*$/gm)??[]).length,1)
 })
-test('AMIS CI uses root-only checkout, fixed JDK/Node/Playwright and read-only authenticated OCI',()=>{
+test('AMIS CI uses root-only checkout, fixed JDK/Node/Playwright and read-only formal artifact inputs',()=>{
   assert.equal((job.match(/uses: actions\/checkout@/g)??[]).length,1)
   for(const text of ['submodules: false','persist-credentials: false',"java-version: '25'","node-version: '24'",'playwright@1.61.1','packages: read','actions: read','GH_TOKEN: ${{ github.token }}','--password-stdin','timeout-minutes: 125'])assert(job.includes(text),text)
   assert(!/submodule update|kestra-plugin-amis-apps\.git|select-amis-apps-release\.py|OVERLAY_READ_DEPLOY_KEY|RBAC_READ_DEPLOY_KEY/.test(job))
