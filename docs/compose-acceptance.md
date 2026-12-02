@@ -84,4 +84,3 @@ Playground 卡灰的 v2.0.11 复现记录保留为历史。当前 v2.0.13 的结
 插件的真实浏览器交互、执行结果和按钮恢复判定，见
 [Playground 缺陷说明](playground-run-task-stuck-disabled.md)。升级 CI 成功不能
 单独证明某一缺陷已修复。
-

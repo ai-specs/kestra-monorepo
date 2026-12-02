@@ -115,4 +115,3 @@ docker compose up -d
 
 日常使用无需执行测试 runner。生产组合矩阵、探针配置和报告检查入口见
 [维护者组合验收](compose-acceptance.md#amis-p0p4-组合验收)。
-
