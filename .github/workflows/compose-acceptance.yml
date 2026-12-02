@@ -84,6 +84,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install pinned composition YAML reader
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify root acceptance observer and browser-adapter regressions
         run: |
           set -euo pipefail
@@ -400,6 +402,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install pinned composition YAML reader
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify root acceptance observer and browser-adapter regressions
         run: |
           set -euo pipefail
@@ -542,6 +546,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install pinned composition YAML reader
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check AMIS formal consumer inputs and workflow regression
         run: |
           set -euo pipefail

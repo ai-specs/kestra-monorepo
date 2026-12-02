@@ -1,6 +1,6 @@
 import {java378Baseline, ui211Baseline} from './amis-apps-p1-named-baseline.mjs'
 import {validateP2PublishedReports} from './amis-apps-p2-published-report.mjs'
-import {validateP3TransportArtifact, validateP3ProductionArtifact} from './amis-apps-p3-published-report.mjs'
+import {validateP3TransportArtifact, validateP3ProductionArtifact,validateNativeEditorArtifact} from './amis-apps-p3-published-report.mjs'
 import {java375Baseline, ui189Baseline, validateP1Reports, p1SourceEvidence} from './amis-apps-p1-report-validator.mjs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
@@ -217,7 +217,10 @@ export function validateAmisPublishedRelease(directory, expected) {
       commit: expected.amisCommit, jarSha256: provenance.jarSha256,
       hostImage: expected.hostImage, hostExecutableSha256: expected.hostExecutableSha256,
       sourceTar: join(root, 'source.tar')})
-    p3 = {transport, production}
+    const nativeEditor=existsSync(join(root,'editor-reports/experience/report.json'))?
+      validateNativeEditorArtifact(join(root,'editor-reports/experience'),{commit:expected.amisCommit,editorSources,
+        assets:loadJson(join(root,'editor-reports/transport/transport-summary.json'),'P3 transport').inputs.assets}):undefined
+    p3 = {transport, production,...(nativeEditor?{nativeEditor}:{})}
   }
   return {stage: expected.stage, ...(p1 ? {p1} : {}), ...(p2 ? {p2} : {}), ...(p3 ? {p3} : {}), commit: provenance.commit, java, ui: {runtime: 35, preferences: 2, unit: unit.testcases, skipped: 0, flaky: 0}, sourceTar, jarAudit, files: actualFiles.length}
 }

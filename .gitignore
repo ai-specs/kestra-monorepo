@@ -2,6 +2,7 @@
 .env
 /.env.bak-*
 .work/
+/node_modules/
 deployment/libs/*.jar
 deployment/libs/releases/
 deployment/plugins/*.jar

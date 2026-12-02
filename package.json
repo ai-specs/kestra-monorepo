@@ -1,0 +1,7 @@
+{
+  "name": "kestra-composition-tools",
+  "private": true,
+  "version": "0.0.0",
+  "engines": {"node": ">=24"},
+  "dependencies": {"yaml": "2.8.2"}
+}

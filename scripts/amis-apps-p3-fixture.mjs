@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync, realpathSync, lstatSync} from 'node:fs'
 import {join, sep} from 'node:path'
 import {createHash} from 'node:crypto'
+import {parsePublishedFlow} from './published-flow-yaml.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
@@ -20,7 +21,7 @@ export function loadAmisP3Examples(directory, namespaceMap) {
     const bytes = readFileSync(file)
     assert.match(provenance.files?.[path] ?? '', /^[a-f0-9]{64}$/)
     assert.equal(hash(bytes), provenance.files[path], 'Published P3 example hash differs')
-    return JSON.parse(bytes)
+    return path.endsWith('.yaml')?parsePublishedFlow(bytes):JSON.parse(bytes)
   }
   const manifest = load('examples/p3/scenarios.json')
   assert.equal(manifest.schemaVersion, 1)

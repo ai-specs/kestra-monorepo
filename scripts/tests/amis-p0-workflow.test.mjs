@@ -38,9 +38,13 @@ function evidence(t){
 }
 const files=directory=>readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?files(join(directory,entry.name)).map(path=>entry.name+'/'+path):[entry.name]).sort()
 
-test('existing compose and upgrade jobs remain byte-identical; only amis-p0 appended',()=>{
+test('existing jobs retain their exact baseline apart from the explicit pinned YAML reader install',()=>{
   assert(start>0)
-  assert.equal(hash(workflow.slice(0,start)),'7e6e82d091e3ad69fe2abf0410ee98364deb1cbdebb1dcdb41de59dddd77babe')
+  const install='      - name: Install pinned composition YAML reader\n        run: npm ci --ignore-scripts --no-audit --no-fund\n'
+  const baseline=workflow.slice(0,start)
+  assert.equal(baseline.split(install).length-1,2)
+  assert.equal(job.split(install).length-1,1)
+  assert.equal(hash(baseline.replaceAll(install,'')),'7e6e82d091e3ad69fe2abf0410ee98364deb1cbdebb1dcdb41de59dddd77babe')
   assert.equal((job.match(/^  [a-z][a-z0-9-]+:\s*$/gm)??[]).length,1)
 })
 test('AMIS CI uses root-only checkout, fixed JDK/Node/Playwright and read-only formal artifact inputs',()=>{

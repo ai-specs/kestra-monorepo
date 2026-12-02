@@ -7,6 +7,27 @@ import {p1SourceEvidence} from './amis-apps-p1-report-validator.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const hex = /^[a-f0-9]{64}$/
+export const nativeEditorCases=Object.freeze([
+  'native component panel canvas and property panel are usable',
+  'native component insertion and field properties persist after reload',
+  'native undo redo survive the isolated preview round trip',
+  'a new draft clears the previous saved message',
+  'switching files resets history without undoing into another file'
+])
+
+export function validateNativeEditorArtifact(directory,{commit,editorSources,assets}={}) {
+  const root=realpathSync(directory),report=JSON.parse(readBound(root,'report.json'))
+  assert.equal(report.schemaVersion,1);assert.match(report.scope,/TEST TRANSPORT ONLY/)
+  assert.equal(report.inputs.commit,commit)
+  assert.deepEqual(report.inputs.source,editorSources);assert.deepEqual(report.inputs.assets,assets)
+  assert.match(report.originalReportSha256,hex)
+  assert.deepEqual([report.passed,report.failed,report.skipped,report.notRun],[5,0,0,0])
+  assert.deepEqual(report.cases.map(row=>row.name),nativeEditorCases)
+  for(const row of report.cases){assert.equal(row.status,'passed');assert(row.attachments.length>0)
+    for(const ref of row.attachments)readBound(root,ref.path,ref.sha256)
+  }
+  return {scope:'downloaded-native-editor-test-transport',passed:5,failed:0,skipped:0,notRun:0}
+}
 export const p3TransportIds = Object.freeze([
   'P3-T01-file-tree', 'P3-T02-page-list', 'P3-T03-json-open',
   'P3-T04-visual-edit', 'P3-T05-offline-preview', 'P3-T06-save-readback',

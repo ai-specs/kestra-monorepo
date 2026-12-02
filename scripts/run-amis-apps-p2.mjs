@@ -10,6 +10,7 @@ import {amisP2Cases,amisP2PerModeCases,amisP2ObservationWindowMs} from './amis-a
 import {validateAmisPublishedRelease} from './amis-apps-release.mjs'
 import {createAmisProductionEnvironment} from './amis-apps-production-environment.mjs'
 import {loadAmisP2Examples,seedAmisP2Examples} from './amis-apps-p2-fixture.mjs'
+import {parsePublishedFlow} from './published-flow-yaml.mjs'
 import {amisP1Deployment,verifyAmisP1DeniedEffects} from './run-amis-apps-p1.mjs'
 import {assertEquivalentExecutionState} from './amis-apps-execution-state.mjs'
 import {createAmisUiOAuth} from './amis-apps-ui-oauth.mjs'
@@ -77,7 +78,7 @@ export function loadP2Variant(directory,id,namespace) {
  const variant=JSON.parse(manifestBytes).variants.filter(v=>v.id===id&&v.variantOf==='multi-app');assert.equal(variant.length,1)
  const path=variant[0].flow;assert(/^examples\/p2\/[a-z0-9-]+\.yaml$/.test(path));const file=join(base,path);assert(!lstatSync(file).isSymbolicLink()&&lstatSync(file).isFile());assert(realpathSync(file).startsWith(base+sep))
  let ancestor=base;for(const part of path.split('/')){ancestor=join(ancestor,part);assert(!lstatSync(ancestor).isSymbolicLink(),'Variant symlink forbidden')}
- const bytes=readFileSync(file);assert.equal(sha(bytes),provenance.files[path]);const flow=JSON.parse(bytes);assert.equal(flow.namespace,'company.p2');assert.equal(flow.id,'multi-app')
+ const bytes=readFileSync(file);assert.equal(sha(bytes),provenance.files[path]);const flow=parsePublishedFlow(bytes);assert.equal(flow.namespace,'company.p2');assert.equal(flow.id,'multi-app')
  return {...flow,namespace}
 }
 export function verifyP2RefreshRejection(result,before,after) {

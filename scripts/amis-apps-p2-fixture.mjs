@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync,realpathSync,lstatSync} from 'node:fs'
 import {resolve,sep} from 'node:path'
 import {createHash} from 'node:crypto'
+import {parsePublishedFlow} from './published-flow-yaml.mjs'
 
 const namespacePattern=/^[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*$/
 const itemPattern=/^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/
@@ -23,7 +24,7 @@ export function loadAmisP2Examples(releaseDirectory,namespaceMap) {
     const bytes=readFileSync(file)
     assert.match(provenance.files?.[path]??'',/^[a-f0-9]{64}$/)
     assert.equal(hash(bytes),provenance.files[path],'Published P2 example hash differs')
-    return JSON.parse(bytes)
+    return path.endsWith('.yaml')?parsePublishedFlow(bytes):JSON.parse(bytes)
   }
   const manifest=load('examples/p2/scenarios.json')
   assert.equal(manifest.schemaVersion,1)

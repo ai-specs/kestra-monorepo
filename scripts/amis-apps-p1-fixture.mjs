@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync,realpathSync,lstatSync} from 'node:fs'
 import {resolve,sep} from 'node:path'
 import {createHash} from 'node:crypto'
+import {parsePublishedFlow} from './published-flow-yaml.mjs'
 
 /** Only the downloaded immutable release is an input. No adjacent source lookup. */
 export function loadAmisP1Examples(releaseDirectory,namespace) {
@@ -15,7 +16,7 @@ export function loadAmisP1Examples(releaseDirectory,namespace) {
     const bytes=readFileSync(file)
     assert.match(provenance.files?.[path]??'',/^[a-f0-9]{64}$/)
     assert.equal(createHash('sha256').update(bytes).digest('hex'),provenance.files[path],'Published example hash differs')
-    return JSON.parse(bytes)
+    return path.endsWith('.yaml')?parsePublishedFlow(bytes):JSON.parse(bytes)
   }
   const manifest=load('examples/p1/scenarios.json')
   assert.equal(manifest.schemaVersion,1)

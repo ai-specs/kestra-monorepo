@@ -8,6 +8,10 @@
 以下是当前 RBAC 组合的完整验收入口，不是任意扩展的通用验收命令。
 macOS / Linux 执行；GitHub CLI 须能读取插件 Releases 及宿主的正式 Actions 报告：
 
+首次运行根仓 Node.js 验收脚本前，执行 `npm ci --ignore-scripts --no-audit --no-fund`。
+根仓使用锁定的 YAML 解析器读取正式插件 bundle 中的 Flow 示例；普通 Docker Compose
+运行不依赖该 Node.js 工具依赖，不读取相邻插件源码。
+
 ```bash
 # 安装与 CI 相同的浏览器驱动；Linux 系统依赖可使用 install --with-deps chromium。
 npm install --prefix .work/ci-browser playwright@1.61.1
