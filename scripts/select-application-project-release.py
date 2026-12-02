@@ -10,6 +10,7 @@ import stat
 import zipfile
 import unicodedata
 import time
+import argparse
 
 
 def checked_output(args, binary=False):
@@ -47,13 +48,85 @@ def pages(path, key):
     raise AssertionError('API pagination limit exceeded')
 
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('output', type=Path)
+parser.add_argument('--release-selection', type=Path)
+parser.add_argument('--legacy-actions', action='store_true')
+arguments = parser.parse_args()
+assert not (arguments.release_selection and arguments.legacy_actions), 'Choose one delivery channel'
 root = Path(__file__).resolve().parent.parent
-output = Path(sys.argv[1]).resolve()
+selection_path = arguments.release_selection or root / 'deployment/amis-apps-release.json'
+release_selection = None
+if arguments.release_selection:
+    assert selection_path.is_file(), 'Explicit Release selection file missing'
+if not arguments.legacy_actions and selection_path.is_file():
+    configured = json.loads(selection_path.read_text())
+    if 'rbacRelease' in configured:
+        assert isinstance(configured['rbacRelease'], dict) and configured['rbacRelease'], 'Pinned RBAC Release required'
+        release_selection = configured
+    elif arguments.release_selection:
+        raise AssertionError('Pinned RBAC Release required')
+output = arguments.output.resolve()
 output.mkdir(parents=True, exist_ok=True)
 evidence = {}
+
+
+def verify_plugin_payload(destination, repository):
+    jar = destination / 'build/libs/kestra-rbac-authorizer.jar'
+    actual = hashlib.sha256(jar.read_bytes()).hexdigest()
+    provenance = json.loads((destination / '.integration/host-provenance.json').read_text())
+    assert provenance['image'] == (output / 'image').read_text().strip(), 'Published plugin compilation image differs from deployment'
+    for directory in ['.evidence/unit/results', '.evidence/postgres/results', '.evidence/lifecycle/results']:
+        assert list((destination / directory).glob('*.xml')), f'Missing downloaded {directory}'
+    for script, directory in [
+        ('check-application-project-tests.py', '.evidence/unit/results'),
+        ('check-policy-tests.py', '.evidence/postgres/results'),
+        ('check-declaration-upgrade-tests.py', '.evidence/postgres/results'),
+        ('check-lifecycle-tests.py', '.evidence/lifecycle/results'),
+    ]:
+        extra = [str(destination / '.integration/host-provenance.json')] if script == 'check-lifecycle-tests.py' else []
+        command(sys.executable, str(root / repository / 'scripts' / script), str(destination / directory), *extra)
+    return actual
+
+
 for name, repository in [('overlay', 'kestra-overlay'), ('plugin', 'kestra-plugin-rbac')]:
     assert Path(command('git', '-C', str(root / repository), 'rev-parse', '--show-toplevel')).resolve() == (root / repository).resolve(), 'Independent submodule checkout required'
     commit = command('git', '-C', str(root / repository), 'rev-parse', 'HEAD')
+    if name == 'plugin' and release_selection:
+        assert release_selection['rbacCommit'] == commit, 'Release source differs from gitlink'
+        image = (output / 'image').read_text().strip()
+        assert release_selection['hostImage'] == image, 'Release selection host differs'
+        locator_file = output / 'rbac-release-locator.json'
+        expected_file = output / 'rbac-release-expected.json'
+        for path in [locator_file, expected_file]:
+            assert not path.exists(), 'Do not reuse earlier Release inputs'
+        locator_file.write_text(json.dumps(release_selection['rbacRelease']))
+        expected_file.write_text(json.dumps({
+            'commit': commit, 'jarSha256': release_selection['rbacJarSha256'], 'hostImage': image,
+            'hostExecutableSha256': release_selection['hostExecutableSha256'],
+        }))
+        area = output / 'plugin-release'
+        downloaded = json.loads(command('node', str(root / 'scripts/plugin-release.mjs'),
+                                        'ai-specs/kestra-plugin-rbac', str(locator_file), str(area), str(expected_file)))
+        manifest = downloaded['manifest']
+        payload = Path(downloaded['releaseDirectory']).resolve()
+        assert payload.is_relative_to(area.resolve()) and payload.is_dir(), 'Release payload escapes download'
+        destination = output / 'plugin-artifact'
+        assert not destination.exists(), 'Do not reuse an earlier plugin payload'
+        payload.rename(destination)
+        evidence.update({
+            'pluginRunId': manifest['sourceCi']['runId'],
+            'pluginArtifactId': manifest['bundle']['sourceArtifact']['id'],
+            'pluginArtifactDigest': manifest['bundle']['sourceArtifact']['digest'],
+            'pluginRelease': downloaded['release'], 'pluginReleaseManifest': manifest,
+            'pluginSourceCiEvidence': manifest['sourceCiEvidence'],
+            'pluginReleaseId': downloaded['release']['id'],
+            'pluginBundleAssetId': downloaded['release']['assets']['bundle']['id'],
+            'pluginHostExecutableSha256': release_selection['hostExecutableSha256'],
+            'jarSha256': verify_plugin_payload(destination, repository),
+        })
+        assert evidence['jarSha256'] == release_selection['rbacJarSha256'], 'Release jar differs'
+        continue
     runs = pages(f'repos/ai-specs/{repository}/actions/runs?head_sha={commit}&status=success', 'workflow_runs')
     workflow = '.github/workflows/' + ('overlay.yml' if name == 'overlay' else 'build.yml')
     runs = [run for run in runs if run['head_sha'] == commit and run['event'] == 'push'
@@ -98,21 +171,6 @@ for name, repository in [('overlay', 'kestra-overlay'), ('plugin', 'kestra-plugi
                 assert total <= 2 * 1024 ** 3, 'Artifact unpacked size limit exceeded'
             destination.mkdir(mode=0o700)
             bundle.extractall(destination)
-        jar = destination / 'build/libs/kestra-rbac-authorizer.jar'
-        evidence['jarSha256'] = hashlib.sha256(jar.read_bytes()).hexdigest()
-        provenance = json.loads((destination / '.integration/host-provenance.json').read_text())
-        image = (output / 'image').read_text().strip()
-        assert provenance['image'] == image, 'Published plugin compilation image differs from deployment'
-        for directory in ['.evidence/unit/results', '.evidence/postgres/results', '.evidence/lifecycle/results']:
-            assert list((destination / directory).glob('*.xml')), f'Missing downloaded {directory}'
-        command(sys.executable, str(root / repository / 'scripts/check-application-project-tests.py'),
-                str(destination / '.evidence/unit/results'))
-        command(sys.executable, str(root / repository / 'scripts/check-policy-tests.py'),
-                str(destination / '.evidence/postgres/results'))
-        command(sys.executable, str(root / repository / 'scripts/check-declaration-upgrade-tests.py'),
-                str(destination / '.evidence/postgres/results'))
-        command(sys.executable, str(root / repository / 'scripts/check-lifecycle-tests.py'),
-                str(destination / '.evidence/lifecycle/results'),
-                str(destination / '.integration/host-provenance.json'))
+        evidence['jarSha256'] = verify_plugin_payload(destination, repository)
 (output / 'release-evidence.json').write_text(json.dumps(evidence, indent=2) + '\n')
 print(json.dumps(evidence))

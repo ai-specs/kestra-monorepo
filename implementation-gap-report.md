@@ -103,7 +103,8 @@ CI `46624868443` 的可视化保存轨迹纠正前述取消原因推断：文件
 
 发布渠道统一（维护者2026-12-01提出，P0–P4交付后另行实施）：AMIS和RBAC最终
 都通过挂载jar运行于同一正式overlay容器。历史AMIS OCI包只是jar、报告和来源的分发包装，
-不是独立运行服务。本轮统一为Actions artifact分发，保留独立成功CI、jar及ZIP摘要、
+不是独立运行服务。本轮统一为按完整提交定位的GitHub Releases长期分发，Actions artifact
+仅保留CI证据和发布中间输入。保留独立成功CI、jar及ZIP摘要、
 完整报告、来源核对和正式宿主输入；不修改产品运行逻辑。规则、权限、保留期限及
 历史兼容见[插件jar发布与消费](docs/plugin-artifact-delivery.md)，组合版本以
 `deployment/amis-apps-release.json`为准；最终状态须由对应提交的成功CI及实际下载审计证明。

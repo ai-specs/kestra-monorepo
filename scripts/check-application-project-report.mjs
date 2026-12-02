@@ -23,6 +23,7 @@ import {classifyAccessControlDiagnostics} from './access-control-browser-diagnos
 import {assertRbacOnboardingReport,classifyRbacOnboardingDiagnostics,scopedRbacOnboardingEvents} from './rbac-onboarding-browser.mjs'
 import {assertHostInitialAccountReports,assertHostOnboardingBrowserEvidence,committedHostOnboardingSources,assertHostOnboardingDiagnostics} from './rbac-onboarding-published-evidence.mjs'
 import {assertNamespacePermissionEvidence} from './namespace-permission-evidence.mjs'
+import {validateReleaseLocator} from './plugin-release.mjs'
 
 const [file, image, jarSha256, rootCommit, overlayCommit, pluginCommit] = process.argv.slice(2)
 assert(file && /^ghcr\.io\/ai-specs\/kestra-overlay@sha256:[0-9a-f]{64}$/.test(image ?? ''), 'Explicit immutable image required')
@@ -184,6 +185,50 @@ assert.deepEqual(assertStablePopupReferenceCases(geometryGate.stablePopupReferen
 assert(/^[a-f0-9]{64}$/.test(geometryGate.sha256),'Downloaded native geometry report hash missing')
 const pluginUi=report.sources?.plugin?.downloadedUiTests
 const pluginBrowser=report.sources?.plugin?.downloadedBrowserUiGate
+const pluginRelease=report.sources?.plugin?.release
+if(pluginRelease){
+  validateReleaseLocator(pluginRelease.locator)
+  const locator=pluginRelease.locator,manifest=pluginRelease.manifest,metadata=pluginRelease.metadata
+  assert.equal(locator.tagName,'commit-'+pluginCommit)
+  assert.equal(pluginRelease.tagCommit,pluginCommit)
+  assert.equal(pluginRelease.jarSha256,jarSha256)
+  assert.equal(locator.assets.jar.digest,'sha256:'+jarSha256)
+  assert.equal(locator.assets.bundle.digest,'sha256:'+pluginRelease.bundleSha256)
+  assert.equal(locator.assets.manifest.digest,'sha256:'+pluginRelease.manifestSha256)
+  assert.equal(createHash('sha256').update(pluginRelease.rawManifest).digest('hex'),pluginRelease.manifestSha256)
+  assert.deepEqual(JSON.parse(pluginRelease.rawManifest),manifest)
+  assert.equal(manifest.repository,'ai-specs/kestra-plugin-rbac');assert.equal(manifest.commit,pluginCommit)
+  assert.equal(manifest.sourceCi.runId,locator.sourceRunId)
+  assert.equal(manifest.sourceCiEvidence.headSha,pluginCommit)
+  assert.equal(manifest.sourceCiEvidence.status,'completed');assert.equal(manifest.sourceCiEvidence.conclusion,'success')
+  const jobs=manifest.sourceCiEvidence.jobs.filter(job=>job.name==='build')
+  assert.equal(jobs.length,1)
+  const job=jobs[0],steps=job.steps.filter(step=>step.name==='Verify policy storage against PostgreSQL')
+  assert.equal(job.status,'completed');assert.equal(job.conclusion,'success');assert.equal(steps.length,1)
+  const step=steps[0]
+  assert.equal(step.status,'completed');assert.equal(step.conclusion,'success')
+  const proofs=report.gateEvidence.lifecycleArtifacts.filter(item=>item.repository==='plugin'&&item.backendEvidence)
+  assert(proofs.length>0,'Release source CI must bind actual PostgreSQL evidence')
+  for(const artifact of proofs){
+    const proof=artifact.backendEvidence
+    assert.equal(proof.jobId,job.databaseId);assert.equal(proof.jobName,job.name)
+    assert.equal(proof.stepNumber,step.number);assert.equal(proof.stepName,step.name)
+    assert.equal(proof.status,job.status);assert.equal(proof.conclusion,job.conclusion)
+    assert.equal(proof.stepStatus,step.status);assert.equal(proof.stepConclusion,step.conclusion)
+    assert.equal(proof.runId,manifest.sourceCi.runId)
+    assert.equal(proof.artifactId,manifest.bundle.sourceArtifact.id)
+    assert.equal(proof.headSha,manifest.commit)
+  }
+  assert.equal(manifest.host.image,image)
+  assert.equal(manifest.host.executableSha256,report.stages.find(stage=>stage.id==='publication-gate').evidence.hostExecutableSha256)
+  assert.equal(metadata.id,locator.id);assert.equal(metadata.tag_name,locator.tagName)
+  assert.equal(metadata.draft,false);assert.equal(metadata.prerelease,false);assert.equal(typeof metadata.immutable,'boolean')
+  assert(Number.isFinite(Date.parse(metadata.published_at)))
+  for(const [role,asset]of Object.entries(locator.assets)){
+    const actual=metadata.assets[role]
+    assert.equal(actual.id,asset.id);assert.equal(actual.name,asset.name);assert.equal(actual.digest,asset.digest)
+  }
+}
 assert.equal(pluginBrowser?.commit,pluginCommit);assert.equal(pluginBrowser.image,image)
 assert.equal(pluginBrowser.sha256,createHash('sha256').update(pluginBrowser.rawReport).digest('hex'))
 assert.equal(pluginBrowser.jarUiBundleSha256,pluginBrowser.validation.inputs.bundleSha256,'Browser bundle differs from selected formal jar')

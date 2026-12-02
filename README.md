@@ -164,13 +164,13 @@ P0 的历史验收为根仓 `6030704` / CI `45865697765`，不作为当前组合
 ### 1. 核验正式选择并下载
 
 正式选择由 `deployment/amis-apps-release.json` 维护，包含三个独立项目的提交、
-不可变宿主镜像 digest、AMIS Actions artifact 的 run ID、artifact ID、名称与 ZIP digest、
+不可变宿主镜像 digest、两个插件的 Release ID、完整提交 tag、资产 ID 与摘要、
 宿主 executable 与两个 jar 的 SHA-256，
 以及精确 Java 测试数。缺失或与 root 已提交 gitlink、
 `.env.example` 不一致时，预备器必须失败，不得手填示例 hash 绕过。
 
 在本仓根目录执行。需要 Node.js 24、Python 3、JDK 25、Git、GitHub CLI、Docker
-及 probe 编译脚本所需的 `curl`、`sha256sum`。两个插件均从 Actions artifact 下载，
+及 probe 编译脚本所需的 `curl`、`sha256sum`。两个插件均从按提交固定的 GitHub Releases 下载，
 使用已有 GitHub CLI 登录权限；宿主镜像的 GHCR 读取权限另外配置
 （本地可执行 `docker login ghcr.io`）。不克隆 AMIS 源码或构建插件。
 分发规则、保留期限及历史版本兼容见[插件 jar 发布与消费](docs/plugin-artifact-delivery.md)。
@@ -189,7 +189,7 @@ JS
 node scripts/prepare-amis-apps-acceptance.mjs .work/amis-install-options.json
 ```
 
-预备器核对 AMIS 的成功 source/publisher、Actions artifact 元数据、实际 ZIP digest 及完整报告，
+预备器核对两个 Release 的来源快照、tag 指向、资产元数据、实际摘要及完整报告，
 下载并核对 RBAC 产物，
 拉取固定宿主镜像，仅创建未启动容器提取 executable，随后移除该容器并编译根仓 probe。
 它不启动 PostgreSQL 或 Kestra，不创建业务数据。成功结果保存在
@@ -314,16 +314,22 @@ Compose 默认关闭上游匿名用量与 UI 事件上报，使用
 `kestra.anonymous-usage-report.enabled: false` 和
 `kestra.ui-anonymous-usage-report.enabled: false`。这两个配置不影响 RBAC 授权或生产登录。
 
-本仓当前选定插件提交 `62ead6f`，成功 CI run `46575470390`，正式 jar SHA-256：
+本仓当前选定插件提交 `f47fac8`，成功源 CI `46821997337`、发布 CI `46824973049`，正式 jar SHA-256：
 `dc4fd08151603b38675dc3d45c3797c2227c39d0b482edbaac3e33957da5f101`。
-先安装并登录 GitHub CLI（`gh auth login`），账号须能读取插件仓 Actions artifact：
+先安装并登录 GitHub CLI（`gh auth login`），账号须能读取插件仓 Release。
+当前选择的完整 tag 由版本锁读取，不使用 latest。四项资产用途见 Release 发布文字。
 
 ```bash
 # macOS / Linux；在本仓根目录执行
-mkdir -p .work/rbac-release deployment/libs
-gh run download 46575470390 -R ai-specs/kestra-plugin-rbac \
-  --name kestra-rbac-authorizer --dir .work/rbac-release
-cp .work/rbac-release/build/libs/kestra-rbac-authorizer.jar deployment/libs/kestra-rbac-authorizer.jar
+mkdir -p .work deployment/libs
+test ! -e .work/rbac-release
+RBAC_RELEASE_TAG=$(node -p "require('./deployment/amis-apps-release.json').rbacRelease.tagName")
+gh release download "$RBAC_RELEASE_TAG" -R ai-specs/kestra-plugin-rbac --dir .work/rbac-release
+cd .work/rbac-release
+# macOS；Linux 使用 sha256sum -c SHA256SUMS
+shasum -a 256 -c SHA256SUMS
+cd ../..
+cp .work/rbac-release/kestra-rbac-authorizer.jar deployment/libs/kestra-rbac-authorizer.jar
 # macOS
 shasum -a 256 deployment/libs/kestra-rbac-authorizer.jar
 # Linux
@@ -332,20 +338,29 @@ sha256sum deployment/libs/kestra-rbac-authorizer.jar
 
 ```powershell
 # Windows PowerShell；在本仓根目录执行
-New-Item -ItemType Directory -Force .work/rbac-release, deployment/libs | Out-Null
-gh run download 46575470390 -R ai-specs/kestra-plugin-rbac `
-  --name kestra-rbac-authorizer --dir .work/rbac-release
-Copy-Item .work/rbac-release/build/libs/kestra-rbac-authorizer.jar deployment/libs/kestra-rbac-authorizer.jar
+New-Item -ItemType Directory -Force .work, deployment/libs | Out-Null
+if (Test-Path .work/rbac-release) { throw 'Use a new download directory' }
+$RbacSelection = Get-Content deployment/amis-apps-release.json -Raw | ConvertFrom-Json
+gh release download $RbacSelection.rbacRelease.tagName -R ai-specs/kestra-plugin-rbac --dir .work/rbac-release
+if ($LASTEXITCODE -ne 0) { throw 'Release download failed' }
+Get-Content .work/rbac-release/SHA256SUMS | ForEach-Object {
+  $ExpectedHash, $AssetName = $_ -split '  ', 2
+  $ActualHash = (Get-FileHash (Join-Path .work/rbac-release $AssetName) -Algorithm SHA256).Hash.ToLower()
+  if ($ActualHash -ne $ExpectedHash) { throw "Checksum mismatch: $AssetName" }
+}
+Copy-Item .work/rbac-release/kestra-rbac-authorizer.jar deployment/libs/kestra-rbac-authorizer.jar
 (Get-FileHash deployment/libs/kestra-rbac-authorizer.jar -Algorithm SHA256).Hash.ToLower()
 ```
 
 将命令输出与上方 SHA-256 比较；不匹配时不要启动。下载目录已存在文件时，先确认它们
-是否属于同一正式 run，不覆盖其他版本。已有部署替换 jar 前保留旧正式文件和数据备份。
+是否属于同一正式 Release，不覆盖其他版本。已有部署替换 jar 前保留旧正式文件和数据备份。
+自动化部署和完整证据校验使用下方选择器及统一 Release 消费器，固定 ID 和资产摘要；
+手动 checksum 不能代替成功 CI、来源与根仓组合验收。
 
 使用本仓选定的正式 overlay 镜像与兼容插件 jar。空数据库首次部署只需：
 
-1. 从下方明确列出的成功插件 CI run 下载正式 artifact，将其中的
-   `build/libs/kestra-rbac-authorizer.jar` 放到本仓 `deployment/libs/kestra-rbac-authorizer.jar`。
+1. 按上方版本锁从正式 Release 下载插件 jar，放到本仓
+   `deployment/libs/kestra-rbac-authorizer.jar`。
    按下方已核对的 SHA-256 验证文件；不编译宿主或插件。
 2. 在 `.env` 中设置 `KESTRA_RBAC_ENABLED=true`。默认 UI scopes 保持原值，宿主自动补充应用组选择 scope。
 3. 运行 `docker compose up -d`，打开 `http://localhost:8080/ui/`。
@@ -361,7 +376,7 @@ RBAC 首装授权、权限表达式、账号生命周期和管理页面行为由
 已经完成安装的数据库不会再次开放首装或自动补授管理员。不得删除安装凭据或清空用户来重复首装；已有部署按插件公开维护流程处理，先保护原数据。
 
 > 本节 RBAC 正式宿主 `4c5ba4d` 的 CI `46373108361` 五个 job 成功；当前部署选择须与插件 provenance 一并核对。
-> 插件 `62ead6f` 消费该正式宿主输入，CI `46575470390` 成功且实际 artifact 已下载审计；
+> 插件 `f47fac8` 消费该正式宿主输入，源CI与发布CI成功，实际Release资产须与版本锁核对；
 > 后端337、PostgreSQL115（含声明升级9）、生命周期30、页面984均通过，部署前核对 jar 哈希。
 > 根仓 CI 独立验证正式组合的生产流程、授权范围与副作用；不能用独立仓 CI 代替。
 > AI 入口需要显式租户 READ/EXECUTE；普通资源的全域读取不隐含执行、输出或租户级功能授权。

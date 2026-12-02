@@ -1,15 +1,33 @@
 {
   "stage": "P3",
   "hostCommit": "4c5ba4d59ab231c00e84722aac4865c8074e0d01",
-  "amisCommit": "642b3985b7c1ee7f1300e0cfcc0210494d44a3b0",
-  "rbacCommit": "62ead6ff356492e8e7cceed45d994d25a79ac6e0",
+  "amisCommit": "f1888c9193ac0c7d8657a64fea101383440559d2",
+  "rbacCommit": "f47fac84db66eb46231a2acf1db25bc1f4c39893",
   "hostImage": "ghcr.io/ai-specs/kestra-overlay@sha256:4a5096f0c22506c0ad58be3a87ab47f86af67ffc18424f5d02fbb00ee16e391c",
   "hostExecutableSha256": "a1308561fcb9e216d86070ddf741017557817b13ce3762a495817d897cedc369",
-  "amisArtifact": {
-    "id": 15564819866,
-    "name": "kestra-amis-apps",
-    "digest": "sha256:9ff8e6c9324fb49e2e7664bd08ec4b2eae320ea1a844d1193853a3be940c15f2",
-    "runId": 46800741346
+  "amisRelease": {
+    "id": 465898154,
+    "tagName": "commit-f1888c9193ac0c7d8657a64fea101383440559d2",
+    "sourceRunId": 46822000858,
+    "publisherRunId": 46824441219,
+    "assets": {
+      "jar": {"id": 820930988, "name": "kestra-amis-apps.jar", "digest": "sha256:37ee6f7ece909f0fbfc0d4836b3a8bdac76f241e0d2864959f9603afb0d14161"},
+      "bundle": {"id": 820931064, "name": "plugin-bundle.zip", "digest": "sha256:0b3c24c874057afa4ab4641a33aba0be8e8cbb7781aab43baa04606994ed7f73"},
+      "manifest": {"id": 820931182, "name": "plugin-release.json", "digest": "sha256:40eab83c9c1024cb67eb3fbc1dfa368b6f87e1692e9e90084f9610d9c0c28f40"},
+      "checksums": {"id": 820931231, "name": "SHA256SUMS", "digest": "sha256:36c8b5cc0e0cb99ef8099850623f3b9ef93a3f154db876d8420d985dd162bd21"}
+    }
+  },
+  "rbacRelease": {
+    "id": 465901039,
+    "tagName": "commit-f47fac84db66eb46231a2acf1db25bc1f4c39893",
+    "sourceRunId": 46821997337,
+    "publisherRunId": 46824973049,
+    "assets": {
+      "jar": {"id": 820941699, "name": "kestra-rbac-authorizer.jar", "digest": "sha256:dc4fd08151603b38675dc3d45c3797c2227c39d0b482edbaac3e33957da5f101"},
+      "bundle": {"id": 820941770, "name": "plugin-bundle.zip", "digest": "sha256:00f1db442682ca13bc289507acba169c46263a3e7f6d03985d244c6e009021df"},
+      "manifest": {"id": 820941869, "name": "plugin-release.json", "digest": "sha256:1cf65c1780d29a6d6da8579e5c312b7e7500234ed96f2977b5c9ebd52d26ff3d"},
+      "checksums": {"id": 820941933, "name": "SHA256SUMS", "digest": "sha256:16bec09b7d0eb2c02d4516459fa98896e0f1e1e3027dc4493fd71e807f1583fa"}
+    }
   },
   "amisJarSha256": "37ee6f7ece909f0fbfc0d4836b3a8bdac76f241e0d2864959f9603afb0d14161",
   "rbacJarSha256": "dc4fd08151603b38675dc3d45c3797c2227c39d0b482edbaac3e33957da5f101",

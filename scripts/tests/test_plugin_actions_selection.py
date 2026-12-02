@@ -100,8 +100,8 @@ class PluginActionsSelectionTests(unittest.TestCase):
             self.assertEqual((self.output / 'plugin-artifact' / name).read_bytes(), content)
         return 'synthetic downstream checker passed\n'
 
-    def select(self):
-        with patch.object(sys, 'argv', [str(SCRIPT), str(self.output)]), \
+    def select(self, *arguments):
+        with patch.object(sys, 'argv', [str(SCRIPT), str(self.output), *(arguments or ['--legacy-actions'])]), \
                 patch('subprocess.check_output', side_effect=self.transport), \
                 contextlib.redirect_stdout(io.StringIO()):
             return runpy.run_path(str(SCRIPT), run_name='__main__')
@@ -252,6 +252,53 @@ class PluginActionsSelectionTests(unittest.TestCase):
                     namespace['checked_output'](['gh', 'api', 'download'], binary=True)
                 self.assertEqual(command.call_count, calls)
                 self.assertNotIn('SYNTHETIC', str(caught.exception))
+
+    def test_pinned_release_uses_retained_ci_evidence_without_plugin_actions_requests(self):
+        locator = {'id': 41, 'tagName': 'commit-' + COMMIT, 'sourceRunId': 20, 'publisherRunId': 40,
+                   'assets': {'bundle': {'id': 42}}}
+        configured = {'rbacCommit': COMMIT, 'rbacJarSha256': hashlib.sha256(JAR).hexdigest(),
+                      'hostImage': HOST, 'hostExecutableSha256': 'd' * 64, 'rbacRelease': locator}
+        configured_path = self.output / 'selection.json'
+        configured_path.write_text(json.dumps(configured))
+        original = self.transport
+
+        def transport(arguments, **options):
+            if arguments[0] != 'node':
+                return original(arguments, **options)
+            arguments = list(arguments)
+            self.calls.append(arguments)
+            self.assertEqual(Path(arguments[1]), ROOT / 'scripts/plugin-release.mjs')
+            self.assertEqual(arguments[2], 'ai-specs/kestra-plugin-rbac')
+            self.assertEqual(json.loads(Path(arguments[3]).read_text()), locator)
+            self.assertEqual(json.loads(Path(arguments[5]).read_text())['jarSha256'], hashlib.sha256(JAR).hexdigest())
+            payload = Path(arguments[4]) / 'release'
+            for name, content in self.files.items():
+                target = payload / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+            manifest = {'sourceCi': {'runId': 20}, 'sourceCiEvidence': {'headSha': COMMIT, 'status': 'completed', 'conclusion': 'success'},
+                        'bundle': {'sourceArtifact': {'id': 30, 'digest': self.artifact['digest']}}}
+            return json.dumps({'manifest': manifest, 'release': locator, 'releaseDirectory': str(payload)})
+
+        self.transport = transport
+        self.select('--release-selection', str(configured_path))
+        evidence = json.loads((self.output / 'release-evidence.json').read_text())
+        self.assertEqual(evidence['pluginRelease'], locator)
+        self.assertEqual(evidence['pluginRunId'], 20)
+        self.assertEqual(evidence['pluginArtifactId'], 30)
+        self.assertEqual(len(self.checkers), 4)
+        self.assertFalse(any(call[:2] == ['gh', 'api'] and 'kestra-plugin-rbac/actions/' in call[2] for call in self.calls))
+
+    def test_explicit_release_selection_cannot_fall_back_to_actions(self):
+        with self.assertRaisesRegex(AssertionError, 'Explicit Release selection file missing'):
+            self.select('--release-selection', str(self.output / 'missing.json'))
+        for configured in [{}, {'rbacRelease': None}, {'rbacRelease': {}}]:
+            with self.subTest(configured=configured):
+                path = self.output / 'selection.json'
+                path.write_text(json.dumps(configured))
+                with self.assertRaisesRegex(AssertionError, 'Pinned RBAC Release required'):
+                    self.select('--release-selection', str(path))
+                self.assertEqual(self.calls, [])
 
 
 if __name__ == '__main__':

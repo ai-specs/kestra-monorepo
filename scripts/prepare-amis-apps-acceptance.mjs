@@ -9,6 +9,8 @@ import {dirname,join,resolve,sep} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {download as downloadOci} from './amis-apps-oci.mjs'
 import {download as downloadActions} from './amis-apps-actions.mjs'
+import {download as downloadReleases} from './amis-apps-releases.mjs'
+import {validateReleaseLocator} from './plugin-release.mjs'
 import {artifactRunner, validateArtifactLocator} from './plugin-actions-artifact.mjs'
 
 const repository=resolve(dirname(fileURLToPath(import.meta.url)),'..')
@@ -41,13 +43,20 @@ function regular(path) {
 function json(path){return JSON.parse(regular(path).toString('utf8'))}
 function selectionValue(value) {
   assert(value&&typeof value==='object'&&!Array.isArray(value),'Selection object required')
-  const artifactField=value.amisArtifact?'amisArtifact':'amisArtifactImage'
-  assert.deepEqual(Object.keys(value).sort(),[...fields,artifactField,...(['P2','P3'].includes(value.stage)?['uiUnitTests']:[])].sort(),'Exact selection fields required')
+  const deliveryFields=value.amisRelease?['amisRelease','rbacRelease']:[value.amisArtifact?'amisArtifact':'amisArtifactImage']
+  assert.deepEqual(Object.keys(value).sort(),[...fields,...deliveryFields,...(['P2','P3'].includes(value.stage)?['uiUnitTests']:[])].sort(),'Exact selection fields required')
   validateAmisReleaseExpected({stage:value.stage,expectedTests:value.expectedJavaTests,...(['P2','P3'].includes(value.stage)?{uiUnitTests:value.uiUnitTests}:{})})
   for(const key of Object.keys(repositories))assert(commit.test(value[key]),'Invalid selection commit: '+key)
   for(const key of ['hostExecutableSha256','amisJarSha256','rbacJarSha256'])assert(hex.test(value[key]),'Invalid selection hash: '+key)
   assert.match(value.hostImage,/^ghcr\.io\/ai-specs\/kestra-overlay@sha256:[a-f0-9]{64}$/)
-  if(value.amisArtifact){validateArtifactLocator(value.amisArtifact);assert.equal(value.amisArtifact.name,'kestra-amis-apps')}
+  if(value.amisRelease){
+    for(const [key,source,jar]of [['amisRelease','amisCommit','amisJarSha256'],['rbacRelease','rbacCommit','rbacJarSha256']]){
+      validateReleaseLocator(value[key])
+      assert.equal(value[key].tagName,'commit-'+value[source])
+      assert.equal(value[key].assets.jar.digest,'sha256:'+value[jar])
+    }
+  }
+  else if(value.amisArtifact){validateArtifactLocator(value.amisArtifact);assert.equal(value.amisArtifact.name,'kestra-amis-apps')}
   else assert.match(value.amisArtifactImage,/^ghcr\.io\/ai-specs\/kestra-plugin-amis-apps-artifact@sha256:[a-f0-9]{64}$/)
   assert(Number.isSafeInteger(value.expectedJavaTests)&&value.expectedJavaTests>0,'Exact positive Java test count required')
   return structuredClone(value)
@@ -57,10 +66,9 @@ function selectionValue(value) {
  * options: {directory: NEW absolute root .work child, selectionFile?: path}.
  * selectionFile defaults to deployment/amis-apps-release.json; selection may be
  * supplied directly for programmatic callers/tests. Never reads .env or adjacent
- * submodule sources. Public checkouts and the unchanged public Actions selector
- * live in the new area. downloadAmis is a synthetic unit seam; production uses
- * the existing OCI downloader with its complete registry/release reader checks.
- * Actions artifacts are the current channel; OCI remains for explicit historical selections.
+ * submodule sources. Public checkouts and pinned consumer scripts live in the new area.
+ * downloadAmis is a synthetic unit seam. Releases are the permanent channel;
+ * Actions and OCI remain for explicit historical selections, without fallback.
  * runner(command,argv,{cwd?,env?}) receives argv, never shell command text.
  */
 export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,downloadAmis}={}) {
@@ -100,15 +108,16 @@ export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,do
       assert.deepEqual(images,['KESTRA_IMAGE='+selection.hostImage],'.env.example host image differs')
       return root
     })
-    const amis=await step(selection.amisArtifact?'formal-amis-actions':'formal-amis-oci',async()=>{
-      const location=selection.amisArtifact??selection.amisArtifactImage
-      const directory=join(area,selection.amisArtifact?'amis-actions':'amis-oci')
-      const downloader=downloadAmis??(selection.amisArtifact?downloadActions:downloadOci)
+    const amis=await step(selection.amisRelease?'formal-amis-release':selection.amisArtifact?'formal-amis-actions':'formal-amis-oci',async()=>{
+      const location=selection.amisRelease??selection.amisArtifact??selection.amisArtifactImage
+      const directory=join(area,selection.amisRelease?'amis-release':selection.amisArtifact?'amis-actions':'amis-oci')
+      const downloader=downloadAmis??(selection.amisRelease?downloadReleases:selection.amisArtifact?downloadActions:downloadOci)
       const result=await downloader(location,directory,{
         stage:selection.stage,amisCommit:selection.amisCommit,hostImage:selection.hostImage,hostExecutableSha256:selection.hostExecutableSha256,
         jarSha256:selection.amisJarSha256,expectedTests:selection.expectedJavaTests,...(['P2','P3'].includes(selection.stage)?{uiUnitTests:selection.uiUnitTests}:{}),
       },{runner})
-      if(selection.amisArtifact)assert.deepEqual(result.artifact,selection.amisArtifact)
+      if(selection.amisRelease)assert.deepEqual(result.release,selection.amisRelease)
+      else if(selection.amisArtifact)assert.deepEqual(result.artifact,selection.amisArtifact)
       else assert.equal(result.image,selection.amisArtifactImage)
       assert.equal(result.releaseDirectory,join(directory,'release'))
       assert.equal(digest(regular(join(result.releaseDirectory,'kestra-amis-apps.jar'))),selection.amisJarSha256)
@@ -119,11 +128,17 @@ export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,do
       return result
     })
     const publicRoot=join(area,'public'),publicEvidence=join(area,'public-release')
-    const publication=await step('public-actions-selection',async()=>{
+    const publication=await step(selection.rbacRelease?'public-release-selection':'public-actions-selection',async()=>{
       mkdirSync(publicRoot);mkdirSync(join(publicRoot,'scripts'));mkdirSync(publicEvidence)
       const selector=regular(join(repository,'scripts/select-application-project-release.py'))
       const selectorPath=join(publicRoot,'scripts/select-application-project-release.py')
       writeFileSync(selectorPath,selector,{mode:0o600,flag:'wx'})
+      const consumerSourceHashes={}
+      if(selection.rbacRelease)for(const name of ['plugin-release.mjs','plugin-actions-artifact.mjs']){
+        const bytes=regular(join(repository,'scripts',name))
+        writeFileSync(join(publicRoot,'scripts',name),bytes,{mode:0o600,flag:'wx'})
+        consumerSourceHashes[name]=digest(bytes)
+      }
       for(const [key,name]of [['hostCommit','kestra-overlay'],['rbacCommit','kestra-plugin-rbac']]) {
         const checkout=join(publicRoot,name),remote=`https://github.com/ai-specs/${name}.git`
         await run('git',['clone','--no-checkout','--depth','1','--',remote,checkout])
@@ -135,12 +150,29 @@ export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,do
         assert.equal(await run('git',['-C',checkout,'config','--get','remote.origin.url']),remote,'Public remote differs')
       }
       writeFileSync(join(publicEvidence,'image'),selection.hostImage+'\n',{mode:0o600,flag:'wx'})
-      await run('python3',[selectorPath,publicEvidence])
+      const selectorArgs=[selectorPath,publicEvidence]
+      if(selection.rbacRelease){
+        const path=join(publicEvidence,'release-selection.json')
+        writeFileSync(path,JSON.stringify(Object.fromEntries(['rbacCommit','rbacJarSha256','hostImage','hostExecutableSha256','rbacRelease'].map(key=>[key,selection[key]]))),{mode:0o600,flag:'wx'})
+        selectorArgs.push('--release-selection',path)
+      }
+      else selectorArgs.push('--legacy-actions')
+      await run('python3',selectorArgs)
       const evidence=json(join(publicEvidence,'release-evidence.json'))
       for(const key of ['overlayRunId','pluginRunId','pluginArtifactId'])assert(Number.isSafeInteger(evidence[key])&&evidence[key]>0,'Positive public Actions receipt required: '+key)
       assert.equal(evidence.jarSha256,selection.rbacJarSha256)
+      if(selection.rbacRelease)assert.deepEqual(evidence.pluginRelease,selection.rbacRelease)
       const runs=[]
       for(const [name,key,shaKey,workflow]of [['kestra-overlay','overlayRunId','hostCommit','overlay.yml'],['kestra-plugin-rbac','pluginRunId','rbacCommit','build.yml']]) {
+        if(name==='kestra-plugin-rbac'&&selection.rbacRelease){
+          const snapshot=evidence.pluginSourceCiEvidence
+          assert.equal(snapshot.headSha,selection.rbacCommit)
+          assert.equal(snapshot.status,'completed');assert.equal(snapshot.conclusion,'success')
+          assert.equal(evidence.pluginRunId,selection.rbacRelease.sourceRunId)
+          write(name+'-source-ci.json',snapshot)
+          runs.push({repository:name,runId:evidence[key],commit:selection[shaKey],source:'release-ci-snapshot'})
+          continue
+        }
         const runEvidence=JSON.parse(await run('gh',['api',`repos/ai-specs/${name}/actions/runs/${evidence[key]}`]))
         for(const [field,expected]of Object.entries({id:evidence[key],head_sha:selection[shaKey],head_branch:'main',event:'push',status:'completed',conclusion:'success',path:'.github/workflows/'+workflow}))assert.equal(runEvidence[field],expected,'Public source CI differs: '+field)
         assert.equal(runEvidence.head_repository?.full_name,'ai-specs/'+name)
@@ -151,7 +183,7 @@ export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,do
       const host=json(join(publicEvidence,'plugin-artifact/.integration/host-provenance.json'))
       assert.equal(host.image,selection.hostImage,'RBAC host image differs')
       assert.equal(host.sha256,selection.hostExecutableSha256,'RBAC host executable SHA differs')
-      return {evidence,runs,selectorSha256:digest(selector),rbacJar}
+      return {evidence,runs,selectorSha256:digest(selector),consumerSourceHashes,rbacJar}
     })
     const hostPath=join(area,'host-executable.jar')
     await step('formal-host-executable',async()=>{

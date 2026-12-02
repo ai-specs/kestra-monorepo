@@ -46,6 +46,7 @@ import {derive as deriveAccessControlGates,lifecycleXmlInputs,parseLifecycleJUni
 import {runAccessControlV3Transactions} from './access-control-v3-transactions.mjs'
 import {createOwnedAccessControlUiControls,persistentPsqlSession} from './access-control-v3-ui-controls.mjs'
 import {assertApplicationGroupPluginEntries,assertApplicationGroupSchemaTables} from './application-group-artifact-contract.mjs'
+import {downloadPluginRelease} from './plugin-release.mjs'
 import {assertPluginUiBrowserReport,assertHostAuthenticationUiReports,assertHostBookmarkReports,committedHostBookmarkHashes,assertHostAuthenticationRecoveryBrowserReport,committedPluginUiHashes,aggregateUiHashes,assertStablePopupReferenceCases,stablePopupReferenceCaseName} from './published-ui-browser-evidence.mjs'
 
 /** Development can relax only root cleanliness, never independent release inputs. */
@@ -236,6 +237,20 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
     if(mode==='config-check')return {exitCode:0,reportPath}
     await stage('publication-gate',async()=>{
       const evidence=JSON.parse(readFileSync(options['--release-evidence']??'','utf8'))
+      let pluginReleaseDownload
+      if(evidence.pluginRelease){
+        pluginReleaseDownload=await downloadPluginRelease('ai-specs/kestra-plugin-rbac',evidence.pluginRelease,join(output,'downloaded-plugin-release'),{
+          commit:report.inputs.pluginCommit,jarSha256:report.inputs.jarSha256,hostImage:report.inputs.image,
+          ...(evidence.pluginHostExecutableSha256?{hostExecutableSha256:evidence.pluginHostExecutableSha256}:{})
+        })
+        const manifest=pluginReleaseDownload.manifest
+        assert.equal(manifest.sourceCi.runId,evidence.pluginRunId)
+        assert.equal(manifest.bundle.sourceArtifact.id,evidence.pluginArtifactId)
+        report.sources.plugin.release={locator:pluginReleaseDownload.release,manifest,metadata:pluginReleaseDownload.releaseMetadata,
+          tagCommit:pluginReleaseDownload.tagCommit,jarSha256:pluginReleaseDownload.jarSha256,
+          bundleSha256:pluginReleaseDownload.bundleSha256,manifestSha256:pluginReleaseDownload.manifestSha256,
+          rawManifest:readFileSync(pluginReleaseDownload.manifestPath,'utf8')}
+      }
       const previouslyDownloadedHostArtifact=(name,metadata)=>{
         const cached=runtime.downloadedHostArtifacts?.[name]
         if(!cached)return null
@@ -251,7 +266,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       const runs={}
       for(const [name,repo]of [['overlay','kestra-overlay'],['plugin','kestra-plugin-rbac']]) {
         assert(Number.isSafeInteger(evidence[name+'RunId']),'formal '+name+' run ID required')
-        const run=JSON.parse(command('gh',['run','view',String(evidence[name+'RunId']),'-R','ai-specs/'+repo,'--json','headSha,status,conclusion,url,jobs']))
+        const run=name==='plugin'&&pluginReleaseDownload?pluginReleaseDownload.manifest.sourceCiEvidence:JSON.parse(command('gh',['run','view',String(evidence[name+'RunId']),'-R','ai-specs/'+repo,'--json','headSha,status,conclusion,url,jobs']))
         assert.equal(run.status,'completed');assert.equal(run.conclusion,'success');assert.equal(run.headSha,report.inputs[name+'Commit'])
         report.sources[name].ci={headSha:run.headSha,status:run.status,conclusion:run.conclusion,url:run.url};runs[name]=run
       }
@@ -376,14 +391,21 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
         commit:report.inputs.overlayCommit,image:report.inputs.image,rawReport:recoveryRaw,runnerSha256:recoveryRunnerSha256,
         validation:assertHostAuthenticationRecoveryBrowserReport(recoveryRaw,recoveryRunnerSha256)}
       assert(Number.isSafeInteger(evidence.pluginArtifactId),'explicit plugin artifact ID required')
-      const artifact=JSON.parse(command('gh',['api','repos/ai-specs/kestra-plugin-rbac/actions/artifacts/'+evidence.pluginArtifactId]))
-      assert.equal(artifact.name,'kestra-rbac-authorizer');assert.equal(artifact.expired,false)
-      assert.equal(artifact.workflow_run?.id,evidence.pluginRunId);assert.equal(artifact.workflow_run?.head_sha,report.inputs.pluginCommit)
-      const artifacts=JSON.parse(command('gh',['api','repos/ai-specs/kestra-plugin-rbac/actions/runs/'+evidence.pluginRunId+'/artifacts?per_page=100']))
-      assert.equal(artifacts.artifacts.filter(item=>item.name==='kestra-rbac-authorizer'&&!item.expired).length,1,'artifact name is ambiguous')
-      assert(artifacts.artifacts.some(item=>item.id===evidence.pluginArtifactId),'artifact is not listed in selected run')
-      let downloaded
-      if(runtime.downloadedArtifact) {
+      let artifact,downloaded
+      if(pluginReleaseDownload){
+        artifact={id:pluginReleaseDownload.manifest.bundle.sourceArtifact.id}
+        downloaded=pluginReleaseDownload.releaseDirectory
+      } else {
+        artifact=JSON.parse(command('gh',['api','repos/ai-specs/kestra-plugin-rbac/actions/artifacts/'+evidence.pluginArtifactId]))
+        assert.equal(artifact.name,'kestra-rbac-authorizer');assert.equal(artifact.expired,false)
+        assert.equal(artifact.workflow_run?.id,evidence.pluginRunId);assert.equal(artifact.workflow_run?.head_sha,report.inputs.pluginCommit)
+        const artifacts=JSON.parse(command('gh',['api','repos/ai-specs/kestra-plugin-rbac/actions/runs/'+evidence.pluginRunId+'/artifacts?per_page=100']))
+        assert.equal(artifacts.artifacts.filter(item=>item.name==='kestra-rbac-authorizer'&&!item.expired).length,1,'artifact name is ambiguous')
+        assert(artifacts.artifacts.some(item=>item.id===evidence.pluginArtifactId),'artifact is not listed in selected run')
+      }
+      if(pluginReleaseDownload) {
+        assert.equal(artifact.id,evidence.pluginArtifactId)
+      } else if(runtime.downloadedArtifact) {
         assert.equal(runtime.downloadedArtifact.runId,evidence.pluginRunId)
         assert.equal(runtime.downloadedArtifact.artifactId,evidence.pluginArtifactId)
         downloaded=realpathSync(runtime.downloadedArtifact.directory)

@@ -16,6 +16,12 @@ const selection={stage:'P0',hostCommit:'a'.repeat(40),amisCommit:'b'.repeat(40),
   hostExecutableSha256:hash(exe),amisArtifactImage:'ghcr.io/ai-specs/kestra-plugin-amis-apps-artifact@sha256:'+'d'.repeat(64),
   amisJarSha256:hash(amis),rbacJarSha256:hash(rbac),expectedJavaTests:355}
 const id='e'.repeat(64)
+function releaseLocator(commit,jarName,jarHash,sourceRunId,publisherRunId) {
+  return {id:201,tagName:'commit-'+commit,sourceRunId,publisherRunId,assets:Object.fromEntries(
+    [['jar',jarName,'sha256:'+jarHash],['bundle','plugin-bundle.zip','sha256:'+'1'.repeat(64)],
+      ['manifest','plugin-release.json','sha256:'+'2'.repeat(64)],['checksums','SHA256SUMS','sha256:'+'3'.repeat(64)]]
+      .map(([role,name,digest],index)=>[role,{id:301+index,name,digest}]))}
+}
 function fixture(t,fault={}) {
   mkdirSync(join(root,'.work'),{recursive:true})
   const parent=mkdtempSync(join(root,'.work/amis-preparer-synthetic-'));t.after(()=>rmSync(parent,{recursive:true,force:true}))
@@ -54,7 +60,8 @@ function fixture(t,fault={}) {
       assert.deepEqual(readFileSync(args[0]),readFileSync(join(root,'scripts/select-application-project-release.py')))
       const dest=args[1]
       assert.equal(readFileSync(join(dest,'image'),'utf8').trim(),selection.hostImage)
-      put(join(dest,'release-evidence.json'),{overlayRunId:101,pluginRunId:102,pluginArtifactId:103,jarSha256:selection.rbacJarSha256})
+      put(join(dest,'release-evidence.json'),{overlayRunId:101,pluginRunId:102,pluginArtifactId:103,jarSha256:selection.rbacJarSha256,
+        ...(options.selection?.rbacRelease?{pluginRelease:options.selection.rbacRelease,pluginSourceCiEvidence:{headSha:selection.rbacCommit,status:'completed',conclusion:'success'}}:{})})
       const jar=join(dest,'plugin-artifact/build/libs/kestra-rbac-authorizer.jar')
       put(jar,fault.rbacHash?'bad jar':rbac)
       if(fault.rbacSymlink){rmSync(jar);put(join(dest,'linked.jar'),rbac);symlinkSync(join(dest,'linked.jar'),jar)}
@@ -134,6 +141,27 @@ test('SYNTHETIC current Actions selection uses the exact locator and retains all
   assert.deepEqual(result.selected.amisArtifact,f.options.selection.amisArtifact)
   assert(!('amisArtifactImage' in result.selected))
   assert(JSON.parse(readFileSync(join(f.options.directory,'preparation-report.json'))).steps.some(row=>row.name==='formal-amis-actions'&&row.status==='passed'))
+})
+test('SYNTHETIC permanent Releases use paired exact pins and archived source CI evidence',async t=>{
+  const f=fixture(t)
+  delete f.options.selection.amisArtifactImage
+  f.options.selection.amisRelease=releaseLocator(selection.amisCommit,'kestra-amis-apps.jar',selection.amisJarSha256,11,12)
+  f.options.selection.rbacRelease=releaseLocator(selection.rbacCommit,'kestra-rbac-authorizer.jar',selection.rbacJarSha256,102,104)
+  const previous=f.dependencies.downloadAmis
+  f.dependencies.downloadAmis=async(locator,destination,expected,transport)=>{
+    assert.deepEqual(locator,f.options.selection.amisRelease)
+    const value=await previous(locator,destination,expected,transport)
+    delete value.image
+    return {...value,release:locator}
+  }
+  const result=await prepareAmisAppsAcceptance(f.options,f.dependencies)
+  assert.equal(result.selected.amisReleaseDirectory,join(f.options.directory,'amis-release/release'))
+  assert.deepEqual(result.selected.amisRelease,f.options.selection.amisRelease)
+  const receipt=JSON.parse(readFileSync(join(f.options.directory,'preparation-report.json')))
+  assert(receipt.steps.some(row=>row.name==='formal-amis-release'&&row.status==='passed'))
+  assert(receipt.steps.some(row=>row.name==='public-release-selection'&&row.status==='passed'))
+  assert.equal(f.calls.filter(row=>row.command==='gh'&&row.args.some(value=>value.includes('kestra-plugin-rbac'))).length,0)
+  for(const name of ['plugin-release.mjs','plugin-actions-artifact.mjs'])assert.deepEqual(readFileSync(join(f.options.directory,'public/scripts',name)),readFileSync(join(root,'scripts',name)))
 })
 for(const [fault,phase]of [['gitlink','root-selection'],['reader','formal-amis-oci'],['amisHash','formal-amis-oci'],['auditCommit','formal-amis-oci'],['auditCount','formal-amis-oci'],['auditSkip','formal-amis-oci'],['publicCommit','public-actions-selection'],['publicAttached','public-actions-selection'],['publicRemote','public-actions-selection'],['rbacHash','public-actions-selection'],['rbacSymlink','public-actions-selection'],['rbacHost','public-actions-selection'],['rbacExeHash','public-actions-selection'],['sourceIncomplete','public-actions-selection'],['sourceCI','public-actions-selection'],['pull','formal-host-executable'],['owner','formal-host-executable'],['running','formal-host-executable'],['cp','formal-host-executable'],['exeHash','formal-host-executable'],['cleanup','formal-host-executable'],['compile','compile-root-probe'],['probeHash','compile-root-probe'],['probeReadiness','compile-root-probe']])test(`SYNTHETIC rejects ${fault}; retains partial evidence and exact cleanup`,async t=>{
   const f=fixture(t,{[fault]:true})

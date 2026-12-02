@@ -163,6 +163,11 @@ Compose 主验收步骤从 1小时43分29秒增至 2小时14分15秒。
 | AMIS / AMIS independent checks | [46796550702](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/46796550702) | `f26d69a88ed66406c822d6349b51ae7a32bb3194` | failure；job 4分47秒，止于 P1 控件浏览器门 | 失败诊断样本，不作完整成功时长比较 |
 | AMIS / AMIS independent checks | [46798766812](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/46798766812) | `642b3985b7c1ee7f1300e0cfcc0210494d44a3b0` | success；总用时15分43秒，job 15分40秒 | 比源检查基线增加47秒，约5.2%；继续观察 |
 | AMIS / Publish verified AMIS artifact | [46800741346](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/46800741346) | `642b3985b7c1ee7f1300e0cfcc0210494d44a3b0` | success；总用时21秒 | Actions分发的首次成功发布样本，不与源检查或根仓组合时长混比 |
+| 根仓 / Monorepo Compose acceptance | [46803636258](https://github.com/ai-specs/kestra-monorepo/actions/runs/46803636258) | `21374ef57f956f9c6eac649d0523c8d6f58138ae` | success；总用时1小时52分57秒，Compose 1小时52分52秒，AMIS 1小时28分21秒，升级6分04秒 | 相比上次2小时16分19秒缩短23分22秒；未实施提速改造 |
+| RBAC / build | [46817539939](https://github.com/ai-specs/kestra-plugin-rbac/actions/runs/46817539939) | `b8fa8a56c461e8f3ecb09cd67e33e8434c6855cf` | success；总用时19分32秒 | Release阶段源检查样本，保留既有矩阵 |
+| RBAC / Publish verified RBAC Release | [46819945163](https://github.com/ai-specs/kestra-plugin-rbac/actions/runs/46819945163) | `b8fa8a56c461e8f3ecb09cd67e33e8434c6855cf` | success；总用时27秒 | 独立后置发布，不重新编译 |
+| AMIS / AMIS independent checks | [46817545718](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/46817545718) | `5c7ec20607ea1ec840c180d5c43c67f30008e273` | success；总用时15分24秒 | 比14分56秒基线增加28秒，未确认持续变慢 |
+| AMIS / Publish verified AMIS artifact | [46819447157](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/46819447157) | `5c7ec20607ea1ec840c180d5c43c67f30008e273` | success；总用时53秒 | 产物转存Release并验证四项资产，不重新编译 |
 
 该失败运行的 P1 控件门为19通过、1失败，后续生产门未运行，不能把提前结束理解为提速。
 中文桌面用例中 Tags 输入显示已改，但 POST 仍含旧值；已确认测试没有等待嵌套输入的父表单模型提交。
@@ -172,3 +177,5 @@ Compose 主验收步骤从 1小时43分29秒增至 2小时14分15秒。
 修复后的完整源检查与独立发布均成功，既有矩阵继续执行。
 根仓最终运行的原始用时随正式交付审计保留，后续按本文件命令取用；明显变化时追加分析。
 本轮样本不证明持续变慢，不启动治理。
+根仓本次时长恢复到接近初始成功基线：比1小时46分05秒增加6分52秒，约6.5%，且已增加P4范围。
+这说明此前单次增长没有形成已确认的持续趋势；不能反向声称已证明 runner 是唯一原因。
