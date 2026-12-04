@@ -97,6 +97,19 @@ test('completed tree abort requires exact response and visible refreshed tree',(
   assert.equal(classifyP3Diagnostics({integrity:[],events:value.events},{base,browser:value.browser}).errors.length,1)
  }
 })
+test('refreshed file abort requires actual response bytes and complete copied schema',()=>{
+ const url=base+'/company/app/editor-api/file?namespace=company&path=%2Fhome.json'
+ const original={id:'file-request',kind:'request',method:'GET',url,requestId:'file-one',documentId:'refresh-document',observedAt:new Date(10).toISOString()}
+ const response={...original,id:'file-response',kind:'http-response',status:200,observedAt:new Date(20).toISOString()}
+ const aborted={...original,id:'file-aborted',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED',observedAt:new Date(30).toISOString()}
+ const body={text:'{"type":"page","body":{"type":"form","api":"post:run"}}'},responseText=JSON.stringify(body)
+ const browser={checks:[{id:'refresh-canonical-editor',status:'passed',observation:{fileRead:{requestId:'file-one',documentId:'refresh-document',path:new URL(url).pathname+new URL(url).search,body,responseText,responseSha256:createHash('sha256').update(responseText).digest('hex')},after:{draft:body.text}}}]}
+ assert.equal(classifyP3Diagnostics({integrity:[],events:[original,response,aborted]},{base,browser}).errors.length,0)
+ for(const change of [value=>value.events.splice(1,1),value=>value.browser.checks[0].observation.fileRead.documentId='other',value=>value.browser.checks[0].observation.fileRead.responseSha256='0'.repeat(64),value=>value.browser.checks[0].observation.after.draft='{"type":"page"}']){
+  const value=structuredClone({events:[original,response,aborted],browser});change(value)
+  assert.equal(classifyP3Diagnostics({integrity:[],events:value.events},{base,browser:value.browser}).errors.length,1)
+ }
+})
 test('console is classified only when tied to exact expected network refusal',()=>{
  const console={...error,id:'console',kind:'console-error',source:'network',message:'Failed to load resource: the server responded with a status of 412 (Precondition Failed)'}
  assert.deepEqual(classifyP3Diagnostics({integrity:[],events:[request,error,console]},{base,requests:[observed]}).errors,[])
@@ -108,6 +121,8 @@ function fakeAdapter(){
  return {calls,async goto(url){calls.push(['goto',url])},async fill(selector,value){calls.push(['fill',selector,value])},async click(selector){calls.push(['click',selector])},
   async reload(){calls.push(['reload'])},async waitForFunction(_fn,args){calls.push(['wait',args])},
   async setClipboardPermission(){},async readClipboard(){return '{"type":"page"}'},async focus(){},async press(){},
+  async diagnostics(){return {events:[{kind:'http-response',method:'GET',status:200,requestId:'refresh-file',documentId:'refresh-document',url:base+'/company.amis.a/editor-app/editor-api/file?namespace=company.amis.a&path=%2Fpages%2Fhome.json'}]}},
+  async responseBody(){return {body:JSON.stringify({text:'{"type":"page"}'}),base64Encoded:false}},
   async evaluate(fn,args){if(fn.name==='p3FileRequest')return {status:403,method:args.method??'GET',path:'/file'};return {path:'/company.amis.a/editor-app/editor',title:'AMIS Editor',draft:'{"type":"page"}',buttons:[]}},
   async captureFailure(){calls.push(['capture'])},async dispose(){},async diagnosticEvidenceReference(){return {events:1}}}
 }
