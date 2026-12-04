@@ -413,7 +413,17 @@ export async function runAmisP3OnPage(page,options,kind,control){
   const responseSend=(method,params)=>responseSession?responseSession.send(method,params):page.cdp(method,params)
   await responseSend('Network.enable',{maxTotalBufferSize:32*1024*1024,maxResourceBufferSize:2*1024*1024})
   adapter.responseBody=requestId=>responseSend('Network.getResponseBody',{requestId})
-  adapter.waitUntilIdle=()=>page.waitForLoadState('networkidle',{timeout:45000})
+  adapter.waitUntilIdle=async()=>{
+   const end=Date.now()+45000
+   while(Date.now()<end){
+    const {events}=await adapter.diagnostics()
+    const pending=events.filter(event=>event.kind==='request'&&event.url.startsWith(options.base+'/')&&/\/(?:editor-api|editor-assets|apis)\//.test(new URL(event.url).pathname)
+     &&!events.some(response=>response.requestId===event.requestId&&response.documentId===event.documentId&&['http-response','http-error','request-failed'].includes(response.kind)))
+    if(!pending.length)return
+    await delay(100)
+   }
+   throw Error('Editor requests did not close before navigation or evidence capture')
+  }
   const navigate=adapter.goto
   adapter.goto=async url=>{await adapter.waitUntilIdle();return navigate(url)}
   report=await runP3AdapterCase(adapter,options,{account:privateValue.account,switchAccount:privateValue.switchAccount,
