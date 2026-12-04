@@ -148,7 +148,7 @@ export function registerP3AutomaticRefusals(events,options){
  const prefix=`/${options.scenario.namespace}/${options.scenario.flowId}`
  const paths=options.id==='B-runtime-only-account-cannot-use-editor'
   ?new Set([prefix+'/editor-api/tree'])
-  :options.id==='B-revocation-refresh-logout-and-account-switch'?new Set([prefix+'/editor',prefix+'/editor-api/tree']):new Set()
+  :options.id==='B-revocation-refresh-logout-and-account-switch'?new Set([prefix+'/editor',prefix+'/editor-api/tree',prefix+'/editor-api/file']):new Set()
  const result=[]
  for(const event of events){
   if(event.kind!=='http-error'||event.method!=='GET'||![401,403].includes(event.status))continue
@@ -156,6 +156,10 @@ export function registerP3AutomaticRefusals(events,options){
   if(url.pathname.endsWith('/tree')){
    if(url.searchParams.getAll('namespace').length!==1||url.searchParams.get('namespace')!==options.scenario.namespace
      ||url.searchParams.getAll('path').length!==1||url.searchParams.get('path')!=='/'||[...url.searchParams.keys()].some(key=>!['namespace','path'].includes(key)))continue
+  }else if(url.pathname.endsWith('/file')){
+   if(url.searchParams.getAll('namespace').length!==1||url.searchParams.get('namespace')!==options.scenario.namespace
+     ||url.searchParams.getAll('path').length!==1||url.searchParams.get('path')!==options.scenario.namespaceFile
+     ||[...url.searchParams.keys()].some(key=>!['namespace','path'].includes(key)))continue
   }else if(url.search)continue
   const request=events.find(row=>row.kind==='request'&&row.requestId===event.requestId&&row.documentId===event.documentId&&row.url===event.url&&row.method==='GET')
   if(!request||!event.requestId||!event.documentId)continue
