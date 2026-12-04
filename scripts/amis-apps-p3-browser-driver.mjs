@@ -443,7 +443,13 @@ export async function runAmisP3OnPage(page,options,kind,control){
   responseSession=kind==='playwright'?await page.context().newCDPSession(page):null
   const responseSend=(method,params)=>responseSession?responseSession.send(method,params):page.cdp(method,params)
   await responseSend('Network.enable',{maxTotalBufferSize:32*1024*1024,maxResourceBufferSize:2*1024*1024})
-  adapter.responseBody=requestId=>responseSend('Network.getResponseBody',{requestId})
+  const responseBodies=new Map()
+  if(responseSession)responseSession.on('Network.loadingFinished',event=>{
+   const pending=responseSend('Network.getResponseBody',{requestId:event.requestId})
+   responseBodies.set(event.requestId,pending)
+   pending.catch(()=>{})
+  })
+  adapter.responseBody=requestId=>responseBodies.get(requestId)??responseSend('Network.getResponseBody',{requestId})
   adapter.waitUntilIdle=async()=>{
    const end=Date.now()+45000
    while(Date.now()<end){
