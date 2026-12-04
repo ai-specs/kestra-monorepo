@@ -80,6 +80,15 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
  assert.deepEqual(diagnostics.integrity,[],'Collector integrity failed')
  const events=diagnostics.events,classifications=[],errors=[]
  const same=(left,right)=>left.requestId===right.requestId&&left.documentId===right.documentId&&left.url===right.url
+ for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
+  const url=new URL(event.url)
+  if(url.origin!==base||!url.pathname.endsWith('/editor-api/tree')||url.searchParams.get('path')!=='/')continue
+  const response=events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
+  const refreshed=browser?.checks?.find(row=>row.id==='refresh-canonical-editor'&&row.status==='passed')?.observation
+  if(!response||!refreshed?.after?.tree?.length||refreshed.after.buttons?.some(button=>button.text==='Reload'&&button.disabled))continue
+  if(Date.parse(response.observedAt)>Date.parse(event.observedAt))continue
+  classifications.push({id:event.id,kind:'completed-tree-response-with-rendered-refresh',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
+ }
  for(const request of events.filter(event=>event.kind==='request'&&event.url.startsWith(base+'/')&&/\/(?:editor-api|apis)\//.test(new URL(event.url).pathname))){
   assert(request.requestId&&request.documentId)
   assert(events.some((event,index)=>index>events.indexOf(request)&&same(event,request)&&event.method===request.method&&['http-response','http-error','request-failed'].includes(event.kind)),'P3 business request lacks source-bound closure')
