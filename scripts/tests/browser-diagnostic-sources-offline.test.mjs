@@ -13,6 +13,9 @@ test('login auth double log accepts bounded scheduling only with unique aborted 
   event('log1','console-error',{url:documentUrl,documentUrl,message:'Error during authentication check: TypeError: Failed to fetch',observedAt:time(104),stack:[stack]}),
   event('log2','console-error',{url:documentUrl,documentUrl,message:'Error during authentication check: TypeError: Failed to fetch',observedAt:time(104),stack:[{...stack,functionName:'outer'},stack]}),navigation]
  assert.equal(run(events).errors.length,0)
+ const scheduled=structuredClone(events);scheduled[3].observedAt=time(106)
+ assert.equal(run(scheduled).errors.length,0)
+ for(const offset of [115,205]){const late=structuredClone(events);late[3].observedAt=time(offset);assert(run(late).errors.some(row=>row.kind==='console-error'))}
  for(const change of [rows=>rows.pop(),rows=>rows[1].observedAt=time(-1),rows=>rows[2].documentId='foreign',rows=>rows[3].stack[1]={...rows[3].stack[1],line:11}]){const rows=structuredClone(events);change(rows);assert(run(rows).errors.some(row=>row.kind==='console-error'))}
 })
 function oldWorker() {
