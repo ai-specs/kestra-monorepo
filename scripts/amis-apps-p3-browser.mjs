@@ -186,6 +186,7 @@ export async function replaceP3CodeThroughUi(adapter, text) {
     await adapter.press(p3CodeInput, 'ControlOrMeta+A')
     await adapter.evaluate(value => navigator.clipboard.writeText(value), text)
     await adapter.press(p3CodeInput, 'ControlOrMeta+V')
+    await adapter.press(p3CodeInput, 'Tab')
   } finally {
     await adapter.evaluate(value => navigator.clipboard.writeText(value), previous)
   }
