@@ -168,7 +168,7 @@ export async function readP3EditorThroughUi(adapter) {
     await adapter.press(p3CodeInput, 'ControlOrMeta+A')
     await adapter.press(p3CodeInput, 'ControlOrMeta+C')
     await adapter.waitForFunction(async value => await navigator.clipboard.readText() !== value, marker)
-    const draft = await adapter.readClipboard()
+    const draft = (await adapter.readClipboard()).trimEnd()
     assert(draft, 'Native code selection must contain the complete draft')
     return {...await adapter.evaluate(p3EditorObservation), draft}
   } finally {
