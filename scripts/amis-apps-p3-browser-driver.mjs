@@ -417,7 +417,7 @@ export async function runAmisP3OnPage(page,options,kind,control){
    const end=Date.now()+45000
    while(Date.now()<end){
     const {events}=await adapter.diagnostics()
-    const pending=events.filter(event=>event.kind==='request'&&event.url.startsWith(options.base+'/')&&/\/(?:editor-api|editor-assets|apis)\//.test(new URL(event.url).pathname)
+    const pending=events.filter(event=>event.kind==='request'&&event.url.startsWith(options.base+'/')&&/\/(?:editor-api|apis)\//.test(new URL(event.url).pathname)
      &&!events.some(response=>response.requestId===event.requestId&&response.documentId===event.documentId&&['http-response','http-error','request-failed'].includes(response.kind)))
     if(!pending.length)return
     await delay(100)
