@@ -110,6 +110,17 @@ test('refreshed file abort requires actual response bytes and complete copied sc
   assert.equal(classifyP3Diagnostics({integrity:[],events:value.events},{base,browser:value.browser}).errors.length,1)
  }
 })
+test('reopened tree abort requires bound response bytes and every visible node',()=>{
+ const path='/company/app/editor-api/tree?namespace=company&path=%2F',url=base+path
+ const original={id:'tree',kind:'request',method:'GET',url,requestId:'tree-id',documentId:'doc'}
+ const response={...original,id:'response',kind:'http-response',status:200},aborted={...original,id:'abort',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED'}
+ const body=[{path:'/pages',directory:true}],responseText=JSON.stringify(body)
+ const browser={checks:[{id:'editor-reload-readback',status:'passed',observation:{tree:[{text:'▸ /pages'}],treeRead:{requestId:'tree-id',documentId:'doc',path,body,responseText,responseSha256:createHash('sha256').update(responseText).digest('hex')}}}]}
+ assert.equal(classifyP3Diagnostics({integrity:[],events:[original,response,aborted]},{base,browser}).errors.length,0)
+ for(const change of [value=>value.browser.checks[0].observation.tree=[],value=>value.browser.checks[0].observation.treeRead.responseSha256='0'.repeat(64),value=>value.browser.checks[0].observation.treeRead.documentId='wrong']){
+  const value=structuredClone({browser});change(value);assert.equal(classifyP3Diagnostics({integrity:[],events:[original,response,aborted]},{base,browser:value.browser}).errors.length,1)
+ }
+})
 test('console is classified only when tied to exact expected network refusal',()=>{
  const console={...error,id:'console',kind:'console-error',source:'network',message:'Failed to load resource: the server responded with a status of 412 (Precondition Failed)'}
  assert.deepEqual(classifyP3Diagnostics({integrity:[],events:[request,error,console]},{base,requests:[observed]}).errors,[])

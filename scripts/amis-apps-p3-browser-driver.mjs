@@ -80,6 +80,15 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
  assert.deepEqual(diagnostics.integrity,[],'Collector integrity failed')
  const events=diagnostics.events,classifications=[],errors=[]
  const same=(left,right)=>left.requestId===right.requestId&&left.documentId===right.documentId&&left.url===right.url
+ const reopened=browser?.checks?.find(row=>row.id==='editor-reload-readback'&&row.status==='passed')?.observation
+ for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
+  const proof=reopened?.treeRead
+  if(!proof||proof.requestId!==event.requestId||proof.documentId!==event.documentId||base+proof.path!==event.url)continue
+  const response=events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
+  if(!response||!events.some(row=>row.kind==='request'&&same(row,event)&&row.method==='GET'))continue
+  try{assert.equal(hash(proof.responseText),proof.responseSha256);assert.deepEqual(JSON.parse(proof.responseText),proof.body);assert(Array.isArray(proof.body)&&proof.body.length);for(const entry of proof.body)assert(reopened.tree.some(node=>node.text===entry.path||node.text==='▸ '+entry.path))}catch{continue}
+  classifications.push({id:event.id,kind:'completed-tree-response-with-reopened-nodes',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
+ }
  const refreshProof=browser?.checks?.find(row=>row.id==='refresh-canonical-editor'&&row.status==='passed')?.observation
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
   const proof=refreshProof?.fileRead
@@ -351,7 +360,7 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
    }else if(name==='json-save-preserves-api-behavior-and-reloads'){
     await step('json-save',async()=>{const opened=await openFile(adapter,scenario);const schema={...opened.schema,title};const submitted=await jsonDraft(schema);const response=await actualPut(adapter,options,submitted);report.requests.push(response);assert.equal(response.status,200);await adapter.waitForFunction(p3EditorReady,{status:'Saved and read back'});const after=await readP3EditorThroughUi(adapter);assert.equal(JSON.parse(after.draft).title,title);return {submitted,before:opened.schema,after}})
     const stored=await step('native-readback',()=>readback(scenario.namespaceFile,title));assert.deepEqual(JSON.parse(stored.text).body,JSON.parse(report.checks.find(row=>row.id==='json-save').observation.submitted).body)
-    await step('runtime-api-submit',()=>runtime(title,true));await step('editor-reload-readback',async()=>{await adapter.goto(options.base+editorPath);await openFile(adapter,scenario);return adapter.evaluate(p3EditorObservation)})
+    await step('runtime-api-submit',()=>runtime(title,true));await step('editor-reload-readback',async()=>{await adapter.goto(options.base+editorPath);await openFile(adapter,scenario);await click(adapter,'Files');const diagnostics=await adapter.diagnostics();const event=diagnostics.events.filter(row=>row.kind==='http-response'&&row.method==='GET'&&row.status===200&&new URL(row.url).pathname===prefix+'/editor-api/tree').at(-1);const treeRead=await readP3UiResponse(adapter,event,options.base);return {...await adapter.evaluate(p3EditorObservation),treeRead}})
    }else if(name==='parent-file-is-readable-and-write-denied'){
     await step('parent-file',async()=>{
      const parent=options.parentNamespace,sourcePath=scenario.namespaceFile
