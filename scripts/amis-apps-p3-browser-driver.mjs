@@ -147,7 +147,7 @@ function atTime(event){return Date.parse(event.observedAt)}
 export function registerP3AutomaticRefusals(events,options){
  const prefix=`/${options.scenario.namespace}/${options.scenario.flowId}`
  const paths=options.id==='B-runtime-only-account-cannot-use-editor'
-  ?new Set([prefix+'/editor-api/tree'])
+  ?new Set([prefix+'/editor-api/tree',prefix+'/editor-api/file'])
   :options.id==='B-revocation-refresh-logout-and-account-switch'?new Set([prefix+'/editor',prefix+'/editor-api/tree',prefix+'/editor-api/file']):new Set()
  const result=[]
  for(const event of events){
@@ -414,6 +414,8 @@ export async function runAmisP3OnPage(page,options,kind,control){
   await responseSend('Network.enable',{maxTotalBufferSize:32*1024*1024,maxResourceBufferSize:2*1024*1024})
   adapter.responseBody=requestId=>responseSend('Network.getResponseBody',{requestId})
   adapter.waitUntilIdle=()=>page.waitForLoadState('networkidle',{timeout:45000})
+  const navigate=adapter.goto
+  adapter.goto=async url=>{await adapter.waitUntilIdle();return navigate(url)}
   report=await runP3AdapterCase(adapter,options,{account:privateValue.account,switchAccount:privateValue.switchAccount,
    onIdentity:subject=>signedIdentity(page,kind,options,subject),control,record:save})
   await adapter.waitUntilIdle()
