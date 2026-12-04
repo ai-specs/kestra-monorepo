@@ -4,6 +4,7 @@ import {resolve, join, sep} from 'node:path'
 import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
 import {p1SourceEvidence} from './amis-apps-p1-report-validator.mjs'
+import {assertP3NativeCodeContent} from './amis-apps-p3-browser.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const hex = /^[a-f0-9]{64}$/
@@ -12,7 +13,8 @@ export const nativeEditorCases=Object.freeze([
   'native component insertion and field properties persist after reload',
   'native undo redo survive the isolated preview round trip',
   'a new draft clears the previous saved message',
-  'switching files resets history without undoing into another file'
+  'switching files resets history without undoing into another file',
+  'unchanged files switch and reload without discard confirmation'
 ])
 
 export function validateNativeEditorArtifact(directory,{commit,editorSources,assets}={}) {
@@ -21,12 +23,12 @@ export function validateNativeEditorArtifact(directory,{commit,editorSources,ass
   assert.equal(report.inputs.commit,commit)
   assert.deepEqual(report.inputs.source,editorSources);assert.deepEqual(report.inputs.assets,assets)
   assert.match(report.originalReportSha256,hex)
-  assert.deepEqual([report.passed,report.failed,report.skipped,report.notRun],[5,0,0,0])
+  assert.deepEqual([report.passed,report.failed,report.skipped,report.notRun],[6,0,0,0])
   assert.deepEqual(report.cases.map(row=>row.name),nativeEditorCases)
   for(const row of report.cases){assert.equal(row.status,'passed');assert(row.attachments.length>0)
     for(const ref of row.attachments)readBound(root,ref.path,ref.sha256)
   }
-  return {scope:'downloaded-native-editor-test-transport',passed:5,failed:0,skipped:0,notRun:0}
+  return {scope:'downloaded-native-editor-test-transport',passed:6,failed:0,skipped:0,notRun:0}
 }
 export const p3TransportIds = Object.freeze([
   'P3-T01-file-tree', 'P3-T02-page-list', 'P3-T03-json-open',
@@ -107,13 +109,30 @@ export function validateP3ProductionArtifact(directory, expected) {
       assert.deepEqual(evidence.responses.map(value => value.status).sort((a, b) => a - b), [200, 412])
       assert.equal(evidence.responses[0].ifMatch, evidence.responses[1].ifMatch)
       const winner = evidence.responses.find(value => value.status === 200)
+      const loser = evidence.responses.find(value => value.status === 412)
       assert.equal(evidence.savedBytes.text, winner.requestBody)
       assert.equal(hash(Buffer.from(evidence.savedBytes.text)), winner.body.sha256)
       assert.equal(evidence.identities.length, 2)
+      assert.equal(evidence.loserDraft,loser.requestBody)
+      for(const response of evidence.responses){assert.equal(typeof response.beforeClickCode,'string');assertP3NativeCodeContent(response.requestBody,response.beforeClickCode)}
       if (row.id === p3ProductionIds[9]) {
         assert.equal(evidence.jvmContainerIds.length, 2)
         assert.equal(new Set(evidence.jvmContainerIds).size, 2)
       }
+    }
+    if(row.id===p3ProductionIds[5]){
+      const boundary=evidence.parentBoundary;assert(boundary)
+      for(const key of ['directRead','parentTree','unreferenced'])assert.equal(boundary[key],403)
+      assert.equal(boundary.relatedRead,200);assert.equal(boundary.readonlyCodeUnchanged,true)
+      assert.equal(hash(boundary.sourceDocument.text),boundary.sourceDocument.sha256)
+      assert.equal(JSON.parse(boundary.sourceDocument.text).definitions.editorParent.$ref,'nsfile://'+boundary.targetPath)
+      assert.equal(boundary.readonlyCodeBefore,boundary.readonlyCodeAfter)
+      assert.deepEqual(JSON.parse(boundary.readonlyCodeBefore),JSON.parse(evidence.openedParent.text))
+      assert.equal(evidence.openedParent.namespace,boundary.targetNamespace);assert.equal(evidence.openedParent.readonly,true);assert.equal(evidence.openedParent.canWrite,false)
+      assert([403,404,405].includes(evidence.relatedWriteStatus))
+      const refusal=evidence.relatedWriteDenied;assert.deepEqual(refusal.responses.map(value=>[value.method,value.status]),[['PUT',evidence.relatedWriteStatus]])
+      const effects=refusal.sideEffects;assert(effects.windowMs>=5000&&effects.observations.length>=2);assert.deepEqual(effects.before,effects.after)
+      for(const observation of effects.observations)assert.deepEqual(observation.sources,effects.before)
     }
     if (row.id === p3ProductionIds[13]) {
       assert.equal(evidence.locked.status, 423)
@@ -226,6 +245,22 @@ print('editor snapshot matches published jar')`
     }
     assert.equal(evidence.requests.filter(r => /^https?:/.test(r.url) && new URL(r.url).origin !== 'http://127.0.0.1:4190').length, 0)
     const writes = evidence.state.inventory.filter(r => r.method === 'PUT')
+    if(row.id==='P3-T08-invalid-json'){
+      assert.equal(writes.length,0);assert.equal(evidence.observation.draft,'{\n  "type":');assert.match(evidence.observation.status,/Unexpected end of JSON input/)
+    }
+    if(row.id==='P3-T12-parent-readonly'){
+      const value=evidence.observation.readonly,discovery=value?.discovery
+      assert(value&&discovery);assert.equal(writes.length,0)
+      assert.deepEqual(discovery.beforeClick.relatedReads,[])
+      assert.equal(discovery.beforeClick.inventory.filter(request=>request.url.includes('/related-file')).length,0)
+      assert.equal(discovery.forgedStatus,403);assert.equal(discovery.siblingStatus,403)
+      assert.deepEqual(discovery.rejected.relatedReads,[])
+      assert.equal(discovery.rejected.schema,discovery.beforeClick.schema);assert.equal(discovery.rejected.version,discovery.beforeClick.version)
+      assert.deepEqual(discovery.rejected.files,discovery.beforeClick.files)
+      assert.equal(value.after,value.before);assert.equal(evidence.observation.draft,value.before);assert.equal(value.saveDisabled,true)
+      assert.equal(value.parentBefore.readonly,true);assert.equal(value.parentBefore.canWrite,false)
+      assert.deepEqual(value.parentAfter,value.parentBefore)
+    }
     if (row.id === 'P3-T04-visual-edit') {
       assert.equal(writes.length, 1); assert.equal(writes[0].status, 200)
       assert.equal(JSON.parse(writes[0].body).title, 'P3 visual field saved')
@@ -246,8 +281,27 @@ print('editor snapshot matches published jar')`
         assert.deepEqual(item.errors, [])
         assert.deepEqual(item.refreshedPreferences, {theme: item.theme, locale: item.locale})
         assert.equal(item.focus.overflow, false); assert.equal(item.focus.outline, 'solid'); assert.equal(item.focus.outlineWidth, '3px')
-        assert.equal(item.visual.effectiveBackground, item.theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(7, 13, 20)')
-        assert.equal(item.visual.color, item.theme === 'light' ? 'rgb(21, 27, 38)' : 'rgb(247, 248, 250)')
+        assert.equal(item.editingTheme,'light');assert.equal(item.themeControlDisabled,true)
+        assert.equal(item.focus.background,'rgb(245, 245, 250)')
+        assert.equal(item.visual.effectiveBackground,'rgb(255, 255, 255)');assert.equal(item.visual.color,'rgb(21, 27, 38)')
+        const codeBackground=item.codeBackground?.match(/[\d.]+/g)?.slice(0,3).map(Number)
+        assert(codeBackground?.length===3&&Math.min(...codeBackground)>200)
+        assert.equal(item.preview?.resolvedTheme,item.theme==='light'?'light':'dark');assert.equal(item.preview.returnedEditingLight,true)
+        assert.equal(item.preview.rendererTheme,item.preview.resolvedTheme==='light'?'cxd':'dark')
+        const background=item.preview.inputBackground?.match(/[\d.]+/g)?.slice(0,3).map(Number)
+        const foreground=item.preview.inputColor?.match(/[\d.]+/g)?.slice(0,3).map(Number)
+        assert(background?.length===3&&foreground?.length===3)
+        if(item.preview.resolvedTheme==='dark')assert(Math.max(...background)<100&&Math.min(...foreground)>140)
+        else assert(Math.min(...background)>200&&Math.max(...foreground)<100)
+        assert.equal(item.preview.pageClass,item.preview.rendererTheme+'-Page')
+        const pageBackground=item.preview.pageBackground?.match(/[\d.]+/g)?.slice(0,3).map(Number)
+        const titleColor=item.preview.titleColor?.match(/[\d.]+/g)?.slice(0,3).map(Number)
+        const titleBackground=item.preview.titleBackground?.match(/[\d.]+/g)?.slice(0,3).map(Number)
+        assert(pageBackground?.length===3&&titleColor?.length===3&&titleBackground?.length===3)
+        assert(item.preview.resolvedTheme==='dark'?Math.max(...pageBackground)<100:Math.min(...pageBackground)>200)
+        const luminance=channels=>channels.map(value=>value/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4).reduce((sum,value,index)=>sum+value*[.2126,.7152,.0722][index],0)
+        const contrast=(Math.max(luminance(titleColor),luminance(titleBackground))+.05)/(Math.min(luminance(titleColor),luminance(titleBackground))+.05)
+        assert(contrast>=4.5&&Math.abs(contrast-item.preview.titleContrast)<.000001)
       }
     }
   }

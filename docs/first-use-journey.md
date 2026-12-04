@@ -80,7 +80,9 @@ Flow 及 `/p1/controls.json` namespace file，再打开
 已保存上述页面后打开 `http://localhost:8080/company.p1/p1-async/editor`。
 编辑器要求同一入口能力、Flow READ 及对应 namespace file 管理权限，和执行页面的权限不同。
 在当前命名空间中选择已有 JSON，修改可见标题或字段，预览、保存、刷新读回，
-再打开运行页面确认变化。父级文件只读，预览不等同于已保存，保存不会修改 Flow 声明。
+再打开运行页面确认变化。文件面板只提供筛选与选择；新建文件使用原生命名空间文件管理。
+父级文件仅通过已保存页面明确引用后的关联资源入口访问，点击时检查文件读取权限并只读打开。
+编辑模式固定浅色，预览可切换浅色、深色或跟随系统。预览不等同于已保存，保存不会修改 Flow 声明。
 只读账号应能查看但不能保存；拒绝保存时核对原文件未变。具体字段边界以
 [编辑器契约](https://github.com/ai-specs/kestra-plugin-amis-apps/blob/main/docs/runtime-contract.md#p3-编辑器契约)为准。
 

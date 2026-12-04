@@ -5,6 +5,38 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,realpathSync} fr
 import {resolve,join,dirname,isAbsolute} from 'node:path'
 import {createHash} from 'node:crypto'
 import {amisP3Cases} from '../amis-apps-p3-cases.mjs'
+import {readP3UiResponse} from '../amis-apps-p3-browser-driver.mjs'
+import {assertP3PeerDrafts,openP3VisualThroughUi} from '../amis-apps-p3-browser-driver.mjs'
+test('peer drafts are compared against stored original without losing business ids',()=>{
+ const source={type:'page',body:{type:'form',id:'u:explicit',api:'post:run'},definitions:{payload:{id:'business'}}}
+ const first={...source,id:'u:first'},second={...source,id:'u:second'}
+ assertP3PeerDrafts(JSON.stringify(first),JSON.stringify(second),JSON.stringify(source))
+ for(const target of ['first','second'])for(const field of ['component','business']){
+  const actual=structuredClone(first),current=structuredClone(second),changed=target==='first'?actual:current
+  if(field==='component')changed.body.id='u:changed';else changed.definitions.payload.id='changed'
+  assert.throws(()=>assertP3PeerDrafts(JSON.stringify(actual),JSON.stringify(current),JSON.stringify(source)))
+ }
+})
+test('outline action passes only the uniquely resolved DOM CSS path to adapter',async()=>{
+ const calls=[]
+ await openP3VisualThroughUi({async evaluate(){return 'html > body:nth-of-type(1) > a:nth-of-type(2)'},async click(selector){assert(!selector.includes(':has('));calls.push(selector)},async waitForFunction(){}})
+ assert.deepEqual(calls,['html > body:nth-of-type(1) > a:nth-of-type(2)'])
+ await assert.rejects(openP3VisualThroughUi({async evaluate(){throw Error('Unique visible native outline tab required')}}),/Unique/)
+})
+test('UI response body is obtained from its exact CDP request without a second GET',async()=>{
+ const body={namespace:'company',path:'/home.json',readonly:true,canWrite:false,text:'{"type":"page"}'},text=JSON.stringify(body)
+ for(const base64Encoded of [false,true]){
+  const calls=[]
+  const adapter={async responseBody(requestId){calls.push(requestId);return {body:base64Encoded?Buffer.from(text).toString('base64'):text,base64Encoded}}}
+  const result=await readP3UiResponse(adapter,{kind:'http-response',method:'GET',status:200,requestId:'ui-read',documentId:'ui-document',url:'http://synthetic.invalid/file'},'http://synthetic.invalid')
+  assert.deepEqual(calls,['ui-read']);assert.deepEqual(result.body,body);assert.equal(result.responseText,text)
+  assert.equal(result.responseSha256,createHash('sha256').update(text).digest('hex'))
+ }
+ await assert.rejects(readP3UiResponse({async responseBody(){throw Error('Body unavailable')}},{kind:'http-response',method:'GET',status:200,requestId:'ui',documentId:'doc',url:'http://synthetic.invalid/file'},'http://synthetic.invalid'),/Body unavailable/)
+ for(const response of [{body:'not JSON',base64Encoded:false},{body:'{}'},{body:null,base64Encoded:false}]){
+  await assert.rejects(readP3UiResponse({async responseBody(){return response}},{kind:'http-response',method:'GET',status:200,requestId:'ui',documentId:'doc',url:'http://synthetic.invalid/file'},'http://synthetic.invalid'))
+ }
+})
 const base='http://synthetic.invalid'
 const scenario={namespace:'company.amis.a',flowId:'editor-app',pageId:'home',apiId:'run',namespaceFile:'/pages/home.json',otherNamespaceFile:'/pages/other.json'}
 const options=id=>({id,base,deployment:{mode:id[0]},scenario})
@@ -25,10 +57,17 @@ test('refresh cancellation requires old tree request and successful new document
 })
 test('opened schema permits only page body wrapping and default form editor metadata',()=>{
  const original={type:'page',title:'page',body:{type:'form',api:'post:run',body:[]}}
- const normalized={...original,id:'generated',body:[{...original.body,id:'form-generated',feat:'Insert'}]}
+ const normalized={...original,id:'u:generated',asideResizor:false,pullRefresh:{disabled:true},body:[{...original.body,id:'u:form-generated',feat:'Insert'}]}
  assert.deepEqual(canonicalP3OpenedSchema(original),canonicalP3OpenedSchema(normalized))
  for(const change of [v=>v.body[0].api='post:other',v=>v.body[0].feat='other',v=>v.title='other',v=>v.body.push({type:'tpl',tpl:'other'})]){
   const value=structuredClone(normalized);change(value);assert.notDeepEqual(canonicalP3OpenedSchema(original),canonicalP3OpenedSchema(value))
+ }
+})
+test('opened schema comparison preserves explicit component and business data identifiers',()=>{
+ const original={type:'page',id:'user-page',data:{id:'u:business',type:'form',feat:'Insert'},body:[{type:'input-text',id:'user-field'}]}
+ for(const change of [value=>value.id='other',value=>value.data.id='other',value=>delete value.data.feat,value=>value.body[0].id='other']){
+  const changed=structuredClone(original);change(changed)
+  assert.notDeepEqual(canonicalP3OpenedSchema(changed),canonicalP3OpenedSchema(original))
  }
 })
 test('all 21 fixed cases accepted and unknown/mode/target/credential substitution rejected',()=>{
@@ -102,8 +141,9 @@ test('peer operation failure carries partial DOM and collector for main normaliz
 })
 test('visual save captures the actual JSON draft and returns to Visual without editing content',async()=>{
  const draft='{"type":"page","title":"visual change","body":{"api":"post:run"}}',calls=[]
- const adapter={async evaluate(fn,args){return args?'control-'+args.text:{draft}},async click(selector){calls.push(selector)},async waitForFunction(){},async fill(){throw Error('Draft capture must not edit content')}}
- assert.equal(await visualSubmissionDraft(adapter),draft);assert.deepEqual(calls,['control-JSON','control-Visual'])
+ let clipboard='previous'
+ const adapter={async evaluate(fn,args){if(String(fn).includes('writeText')){clipboard=args;return}if(String(fn).includes('Unique visible native outline tab'))return 'html > body:nth-of-type(1) > a:nth-of-type(2)';return fn.name==='p3EditorObservation'?{draft:null}:false},async click(selector){calls.push(selector)},async waitForFunction(){},async focus(){},async setClipboardPermission(){},async readClipboard(){return clipboard},async press(_selector,key){if(key==='ControlOrMeta+C')clipboard=draft;else assert.equal(key,'ControlOrMeta+A')},async fill(){throw Error('Draft capture must not edit content')}}
+ assert.equal(await visualSubmissionDraft(adapter),draft);assert.equal(calls.at(-1),'html > body:nth-of-type(1) > a:nth-of-type(2)');assert.equal(clipboard,'previous')
 })
 test('peer raw collector is copied into main owned evidence and published relatively',()=>{
  const area=realpathSync(mkdtempSync(resolve('.work/p3-driver-test-')))
@@ -130,6 +170,18 @@ test('explicit UI response source cannot be rebound to another matching request'
  assert.throws(()=>bindP3Requests([{method:'PUT',path:'/file',status:200,requestId:'missing',documentId:'doc'}],events,base),/source changed/)
  const bound=bindP3Requests([{method:'PUT',path:'/file',status:200},{method:'PUT',path:'/file',status:200,requestId:'first',documentId:'doc'}],events,base)
  assert.deepEqual(bound.map(row=>row.requestId),['second','first'])
+})
+
+test('related UI read binding rejects another sourcePath namespace or original document',()=>{
+ const path='/company.amis.a/editor-app/editor-api/related-file?sourcePath=%2Fpages%2Fhome.json&namespace=company.amis&path=%2Fpages%2Fhome.json'
+ const original={kind:'request',requestId:'related-click',documentId:'editor-doc',method:'GET',url:base+path}
+ const response={...original,kind:'http-response',status:200}
+ const value={method:'GET',path,status:200,requestId:'related-click',documentId:'editor-doc'}
+ assert.equal(bindP3Requests([value],[original,response],base)[0].requestId,'related-click')
+ for(const delta of [{path:path.replace('sourcePath=%2Fpages%2Fhome.json','sourcePath=%2Fpages%2Fother.json')},{path:path.replace('namespace=company.amis&','namespace=company&')},{documentId:'old-doc'},{requestId:'helper-read'}]) {
+  assert.throws(()=>bindP3Requests([{...value,...delta}],[original,response],base),/source changed/)
+ }
+ assert.throws(()=>bindP3Requests([value],[{...original,documentId:'old-doc'},response],base),/original request missing/)
 })
 test('post-response abort requires exact saved outcome and completed named check',()=>{
  const url=base+'/file',original={id:'request',kind:'request',requestId:'one',documentId:'doc',method:'PUT',url,observedAt:new Date(10).toISOString()}
@@ -160,7 +212,7 @@ test('peer parsed file abort requires exact UI read, schema, etag and later save
  const response={...original,id:'response',kind:'http-response',status:200,observedAt:new Date(20).toISOString()}
  const failed={...original,id:'aborted',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED',observedAt:new Date(45).toISOString()}
  const requests=[{requestId:'read-one',documentId:'peer-doc',method:'GET',path,status:200,body:{text:'{"type":"page","title":"original"}',canWrite:true,etag:'original-etag'}}]
- const opened={requestId:'read-one',documentId:'peer-doc',path,etag:'original-etag',draft:'{"type":"page","title":"original","id":"generated"}',completedAt:30}
+ const opened={requestId:'read-one',documentId:'peer-doc',path,etag:'original-etag',draft:'{"type":"page","title":"original","id":"u:generated"}',completedAt:30}
  const browser={checks:[{id:'two-browser-save',status:'passed',startedAt:5,completedAt:60,observation:{opened,saveStartedAt:40}}]}
  const classify=value=>classifyP3Diagnostics({integrity:[],events:[original,response,failed]},{base,...value}).errors
  assert.equal(classify({requests,browser}).length,0)

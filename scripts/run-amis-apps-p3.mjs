@@ -15,6 +15,12 @@ import {createP3Controls} from './amis-apps-p3-controls.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+export function p3IntegrationScenario(published) {
+  const scenario = structuredClone(published)
+  scenario.schema.definitions = {...scenario.schema.definitions,
+    editorParent: {$ref: 'nsfile://' + scenario.namespaceFile}}
+  return scenario
+}
 export async function runAmisP3(options) {
   const area = resolve(options.directory)
   assert(area.startsWith(join(root, '.work') + '/') && realpathSync(resolve(area, '..')) === resolve(area, '..'))
@@ -43,7 +49,6 @@ export async function runAmisP3(options) {
     validateAmisPublishedRelease(selected.amisReleaseDirectory, {...selected, expectedTests: selected.expectedJavaTests})
     const examples = loadAmisP3Examples(selected.amisReleaseDirectory, {'company.p3.team': 'company.amis.a'})
     assert.equal(examples.scenarios.length, 1)
-    const scenario = examples.scenarios[0]
     environment = createAmisProductionEnvironment({directory: join(area, 'environment'), rootDirectory: root, selected,
       port: options.port ?? 18129, probeJar: options.probeJar, actorPlan: planAmisP3Actors()})
     await environment.startPostgres()
@@ -62,8 +67,9 @@ export async function runAmisP3(options) {
         }
         let controls, peer
         try {
+          const scenario = p3IntegrationScenario(examples.scenarios[0])
           const admin = await environment.login(environment.current.admin)
-          evidence.seed = await seedAmisP3Examples(admin, examples)
+          evidence.seed = await seedAmisP3Examples(admin, {...examples, scenarios: [scenario]})
           const parentNamespace = scenario.namespace.slice(0, scenario.namespace.lastIndexOf('.'))
           const parentBody = new FormData()
           parentBody.append('fileContent', new Blob([JSON.stringify({...scenario.schema, title: 'P3 parent sentinel'})], {type: 'application/json'}), 'schema.json')

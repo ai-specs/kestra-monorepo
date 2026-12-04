@@ -35,6 +35,13 @@ function fixture(change = () => {}) {
       evidence.state.schema = JSON.stringify({title: 'Concurrent update'})
       evidence.observation.draft = JSON.stringify({title: 'P3 changed field'})
     }
+    if(id==='P3-T08-invalid-json')Object.assign(evidence.observation,{draft:'{\n  "type":',status:'Unexpected end of JSON input'})
+    if(id==='P3-T12-parent-readonly'){
+      const source={relatedReads:[],inventory:[],schema:'saved',version:1,files:[]}
+      const parent={readonly:true,canWrite:false,text:'parent'}
+      evidence.observation={draft:'parent',readonly:{before:'parent',after:'parent',saveDisabled:true,parentBefore:parent,parentAfter:parent,
+        discovery:{beforeClick:source,rejected:structuredClone(source),forgedStatus:403,siblingStatus:403}}}
+    }
     const refs = []
     const attach = (name, value, contentType) => {
       const path = `evidence/${id}/${name}.json`
@@ -44,8 +51,13 @@ function fixture(change = () => {}) {
     attach('request-inventory', evidence, 'application/json')
     if (id === 'P3-T15-theme-locale-width-focus') {
       const matrix = ['en', 'zh_CN'].flatMap(locale => ['light', 'dark', 'dark-2', 'syncWithSystem'].flatMap(theme => [1440, 390].map(width => ({locale, theme, width,
-        errors: [], refreshedPreferences: {locale, theme}, focus: {overflow: false, outline: 'solid', outlineWidth: '3px'},
-        visual: {effectiveBackground: theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(7, 13, 20)', color: theme === 'light' ? 'rgb(21, 27, 38)' : 'rgb(247, 248, 250)'}}))))
+        errors: [], refreshedPreferences: {locale, theme}, editingTheme:'light',themeControlDisabled:true,codeBackground:'rgb(255, 255, 255)',
+        focus: {overflow: false, outline: 'solid', outlineWidth: '3px',background:'rgb(245, 245, 250)'},
+        visual: {effectiveBackground:'rgb(255, 255, 255)',color:'rgb(21, 27, 38)'},
+        preview:{resolvedTheme:theme==='light'?'light':'dark',rendererTheme:theme==='light'?'cxd':'dark',returnedEditingLight:true,
+          pageClass:theme==='light'?'cxd-Page':'dark-Page',pageBackground:theme==='light'?'rgb(255, 255, 255)':'rgb(7, 13, 20)',
+          titleColor:theme==='light'?'rgb(21, 27, 38)':'rgb(247, 248, 250)',titleBackground:theme==='light'?'rgb(255, 255, 255)':'rgb(7, 13, 20)',titleContrast:theme==='light'?17.26055016781519:18.354345605780253,
+          inputBackground:theme==='light'?'rgb(255, 255, 255)':'rgb(7, 13, 20)',inputColor:theme==='light'?'rgb(21, 27, 38)':'rgb(247, 248, 250)'}}))))
       attach('preference-matrix', matrix, 'application/json')
     }
     report.cases.push({id, status: 'passed', errors: [], attachments: refs})
@@ -85,6 +97,17 @@ test('rejects forged successful save with unchanged title despite valid hashes',
 test('rejects lost conflict draft despite valid hashes', () => check(changeEvidence('P3-T10-conflict-preserves-draft', e => { e.observation.draft = '{"title":"Concurrent update"}' })))
 test('rejects external network request despite valid hashes', () => check(changeEvidence('P3-T13-no-external-network', e => { e.requests.push({url: 'https://external.invalid/'}) })))
 test('rejects unknown browser errors despite valid hashes', () => check(changeEvidence('P3-T01-file-tree', e => { e.errors.push({kind: 'console', message: 'Unexpected failure'}) })))
+test('rejects invalid-code write despite a claimed passed case',()=>check(changeEvidence('P3-T08-invalid-json',e=>e.state.inventory.push({method:'PUT',status:200}))))
+test('rejects prefetching associated resources before the user click',()=>check(changeEvidence('P3-T12-parent-readonly',e=>e.observation.readonly.discovery.beforeClick.inventory.push({url:'/editor-api/related-file'}))))
+test('rejects parent reads authorized by an unsaved reference',()=>check(changeEvidence('P3-T12-parent-readonly',e=>e.observation.readonly.discovery.forgedStatus=200)))
+test('rejects editing dark chrome or missing preview theme proof',()=>{
+ for(const modify of [row=>row.editingTheme='dark',row=>row.preview=undefined,row=>row.preview.returnedEditingLight=false,
+  row=>row.preview.pageBackground='rgb(128, 128, 128)',row=>row.preview.titleContrast=100,
+  row=>row.codeBackground='rgb(30, 30, 30)'])check((report,root,put)=>{
+  const ref=report.cases.find(row=>row.id==='P3-T15-theme-locale-width-focus').attachments.find(item=>item.name==='preference-matrix')
+  const matrix=JSON.parse(readFileSync(join(root,ref.path)));modify(matrix[1]);ref.sha256=hash(put(ref.path,matrix))
+ })
+})
 
 function productionFixture(change = () => {}) {
   const root = mkdtempSync(join(tmpdir(), 'p3-production-report-'))
@@ -113,8 +136,9 @@ with tarfile.open(sys.argv[1],'w',format=tarfile.PAX_FORMAT,pax_headers={'commen
     }
     if ([8, 9].includes(index)) {
       const text = '{"type":"page","title":"winner"}'
-      Object.assign(value, {responses: [{status: 200, ifMatch: 'same', requestBody: text, body: {sha256: hash(text)}}, {status: 412, ifMatch: 'same'}],
-        savedBytes: {text}, identities: [identity, identity], jvmContainerIds: ['first', 'second']})
+      const loser='{"type":"page","title":"loser"}'
+      Object.assign(value, {responses: [{status: 200, ifMatch: 'same', requestBody: text,beforeClickCode:text, body: {sha256: hash(text)}}, {status: 412, ifMatch: 'same',requestBody:loser,beforeClickCode:loser}],
+        savedBytes: {text},loserDraft:loser, identities: [identity, identity], jvmContainerIds: ['first', 'second']})
     }
     if (index === 11) Object.assign(value, {beforeRevoke: {status: 200}, afterRevoke: {status: 403},
       refresh: {method: 'POST', path: '/oidc/token', status: 200, afterStatus: 403, afterTransport: 'independent-fetch-bearer-no-cookie',
@@ -123,6 +147,13 @@ with tarfile.open(sys.argv[1],'w',format=tarfile.PAX_FORMAT,pax_headers={'commen
     if ([3, 5, 6, 7, 10, 12].includes(index)) {
       const snapshot = {database: Object.fromEntries(['flows', 'executions', 'queued', 'files', 'kv', 'outputs', 'queues'].map(key => [key, {digest: 'f'.repeat(64)}])), storageSha256: 'a'.repeat(64)}
       value.sideEffects = {before: snapshot, after: snapshot, windowMs: 5000, observations: [{sources: snapshot}, {sources: snapshot}]}
+      if(index===5){
+        const sourceText='{"type":"page","definitions":{"editorParent":{"$ref":"nsfile:///layout.json"}}}',parentText='{"type":"page","title":"Parent"}'
+        Object.assign(value,{parentBoundary:{directRead:403,parentTree:403,unreferenced:403,relatedRead:200,sourcePath:'/page.json',targetNamespace:'company',targetPath:'/layout.json',
+          sourceDocument:{text:sourceText,sha256:hash(sourceText)},readonlyCodeBefore:parentText,readonlyCodeAfter:parentText,readonlyCodeUnchanged:true},
+          openedParent:{namespace:'company',readonly:true,canWrite:false,text:parentText},relatedWriteStatus:404,
+          relatedWriteDenied:{responses:[{method:'PUT',status:404}],sideEffects:value.sideEffects}})
+      }
     }
     contents.set(id, value)
   }
@@ -155,5 +186,11 @@ test('production rejects transient denied-write effects', () => productionCheck(
 test('production rejects fake two-JVM evidence', () => productionCheck((_r, rows) => { rows.get(p3ProductionIds[9]).jvmContainerIds = ['same', 'same'] }))
 test('production rejects refresh verified with old cookie', () => productionCheck((_r, rows) => { rows.get(p3ProductionIds[11]).refresh.afterTransport = 'old-cookie' }))
 test('production rejects snapshot differing from actual submitted winner', () => productionCheck((_r, rows) => { rows.get(p3ProductionIds[8]).savedBytes.text = 'wrong' }))
+test('production rejects same-title Code and request schema business differences',()=>{
+ for(const index of [8,9])for(const field of ['api','actions','data','body'])productionCheck((_report,rows)=>{
+  const response=rows.get(p3ProductionIds[index]).responses[0]
+  response.beforeClickCode=JSON.stringify({...JSON.parse(response.requestBody),[field]:field==='api'?'post:run':{business:'must survive'}})
+ })
+})
 test('production rejects surviving resources', () => productionCheck(r => { r.cleanup.remaining.containers = 1 }))
 test('production rejects attachment inherited from another run', () => productionCheck((_r, rows) => { rows.get(p3ProductionIds[0]).runId = 'amis-p3-1111111111' }))

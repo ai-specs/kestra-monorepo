@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {amisP3Cases} from '../amis-apps-p3-cases.mjs'
-import {p3ActorKey} from '../run-amis-apps-p3.mjs'
+import {p3ActorKey,p3IntegrationScenario} from '../run-amis-apps-p3.mjs'
 import {planAmisP3Actors} from '../amis-apps-p3-actors.mjs'
 
 test('fixed P3 integration matrix has exactly 21 unique cases and explicit actors', () => {
@@ -18,4 +18,14 @@ test('readonly and runtime-only checks never use the administrator identity', ()
   assert.equal(p3ActorKey('B-runtime-only-account-cannot-use-editor'), 'allow-a')
   assert.equal(p3ActorKey('B-exact-file-update-does-not-authorize-other-file'), 'editor-exact')
   assert.equal(p3ActorKey('B-revocation-refresh-logout-and-account-switch'), 'editor-revoke')
+})
+
+test('integration reference is confined to a fresh test schema and preserves published provenance', () => {
+  const published={namespaceFile:'/pages/home.json',schema:{type:'page',definitions:{existing:{type:'string'}}},otherSchema:{type:'page'},source:{schemaSha256:'published-hash'},flow:{id:'editor-app'}}
+  const original=structuredClone(published),scenario=p3IntegrationScenario(published)
+  assert.equal(scenario.schema.definitions.editorParent.$ref,'nsfile:///pages/home.json')
+  assert.deepEqual(scenario.schema.definitions.existing,published.schema.definitions.existing)
+  assert.deepEqual(scenario.source,published.source);assert.deepEqual(scenario.otherSchema,published.otherSchema)
+  scenario.flow.id='changed';assert.deepEqual(published,original)
+  assert.notEqual(p3IntegrationScenario(published).schema,scenario.schema)
 })

@@ -31,7 +31,7 @@ export function planAmisP3Actors() {
   plan.scopes.push(...definitions.map(item => ({...item, description: 'Explicit P3 acceptance policy; not a product default'})))
   plan.scopes.push({key: 'amis-editor-parent-read', name: 'AMIS editor parent file reading',
     description: 'Explicit parent reading only; no parent writes',
-    grants: [{...grant('NAMESPACE_FILE', ['READ', 'LIST']), namespace: 'company.amis'}]})
+    grants: [{...grant('NAMESPACE_FILE', ['READ']), namespace: 'company.amis'}]})
   plan.actors.push(...[
     ['editor-read', 'amis-editor-read'], ['editor-write', 'amis-editor-write'],
     ['editor-exact', 'amis-editor-exact'], ['editor-tree', 'amis-editor-tree'],
