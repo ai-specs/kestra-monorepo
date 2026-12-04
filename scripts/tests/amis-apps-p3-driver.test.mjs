@@ -85,6 +85,18 @@ test('only explicit expected status and exact collector source classify a refusa
   assert.equal(classifyP3Diagnostics({integrity:[],events:[request,error]},{base,requests:[{...observed,...delta}]}).errors.length,1)
  assert.throws(()=>classifyP3Diagnostics({integrity:['lost'],events:[]},{base}))
 })
+test('completed tree abort requires exact response and visible refreshed tree',()=>{
+ const url=base+'/company/app/editor-api/tree?namespace=company&path=%2F'
+ const original={id:'tree-request',kind:'request',method:'GET',url,requestId:'tree-one',documentId:'refresh-document',observedAt:new Date(10).toISOString()}
+ const response={...original,id:'tree-response',kind:'http-response',status:200,observedAt:new Date(20).toISOString()}
+ const aborted={...original,id:'tree-aborted',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED',observedAt:new Date(30).toISOString()}
+ const browser={checks:[{id:'refresh-canonical-editor',status:'passed',observation:{after:{tree:[{text:'/home.json'}],buttons:[{text:'Reload',disabled:false}]}}}]}
+ assert.equal(classifyP3Diagnostics({integrity:[],events:[original,response,aborted]},{base,browser}).errors.length,0)
+ for(const change of [value=>value.events.splice(1,1),value=>value.events[1].documentId='other',value=>value.browser.checks[0].status='failed',value=>value.browser.checks[0].observation.after.tree=[],value=>value.browser.checks[0].observation.after.buttons[0].disabled=true]){
+  const value=structuredClone({events:[original,response,aborted],browser});change(value)
+  assert.equal(classifyP3Diagnostics({integrity:[],events:value.events},{base,browser:value.browser}).errors.length,1)
+ }
+})
 test('console is classified only when tied to exact expected network refusal',()=>{
  const console={...error,id:'console',kind:'console-error',source:'network',message:'Failed to load resource: the server responded with a status of 412 (Precondition Failed)'}
  assert.deepEqual(classifyP3Diagnostics({integrity:[],events:[request,error,console]},{base,requests:[observed]}).errors,[])
