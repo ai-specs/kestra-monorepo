@@ -393,6 +393,7 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
     await step('allowed-home-save',async()=>{const opened=await openFile(adapter,scenario);const submitted=await jsonDraft({...opened.schema,title});const response=await actualPut(adapter,options,submitted);report.requests.push(response);assert.equal(response.status,200);return readback(scenario.namespaceFile,title)})
     await step('other-file-denied',async()=>{await adapter.goto(options.base+editorPath);await openFile(adapter,scenario,scenario.otherNamespaceFile);const other=await request({path:scenario.otherNamespaceFile},200);assert.equal(other.body.canWrite,false);return effects('other-file-save',()=>request({path:scenario.otherNamespaceFile,method:'PUT',etag:other.body.etag,body:JSON.stringify({...JSON.parse(other.body.text),title})},403))})
    }else if(name==='revocation-refresh-logout-and-account-switch'){
+    if(adapter.waitUntilIdle)await adapter.waitUntilIdle()
     await step('before-revocation',()=>request({},200));await step('real-revocation',()=>rpc('revoke'))
     await step('revoked-file',()=>effects('revoked-file',()=>request({},[401,403])))
     await step('revoked-relogin',async()=>{const current=await login(adapter,options,account,onIdentity);report.identities.push(current);return request({},403)})
@@ -426,7 +427,7 @@ export async function runAmisP3OnPage(page,options,kind,control){
    const end=Date.now()+45000
    while(Date.now()<end){
     const {events}=await adapter.diagnostics()
-    const pending=events.filter(event=>event.kind==='request'&&event.url.startsWith(options.base+'/')&&/\/(?:editor-api|apis)\//.test(new URL(event.url).pathname)
+   const pending=events.filter(event=>event.kind==='request'&&event.resourceType!=='Other'&&!new URL(event.url).pathname.includes('.worker-')&&event.url.startsWith(options.base+'/')&&/\/(?:editor-api|editor-assets|apis)\//.test(new URL(event.url).pathname)
      &&!events.some(response=>response.requestId===event.requestId&&response.documentId===event.documentId&&['http-response','http-error','request-failed'].includes(response.kind)))
     if(!pending.length)return
     await delay(100)
