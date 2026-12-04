@@ -95,6 +95,7 @@ function fakeAdapter(){
  const calls=[]
  return {calls,async goto(url){calls.push(['goto',url])},async fill(selector,value){calls.push(['fill',selector,value])},async click(selector){calls.push(['click',selector])},
   async reload(){calls.push(['reload'])},async waitForFunction(_fn,args){calls.push(['wait',args])},
+  async setClipboardPermission(){},async readClipboard(){return '{"type":"page"}'},async focus(){},async press(){},
   async evaluate(fn,args){if(fn.name==='p3FileRequest')return {status:403,method:args.method??'GET',path:'/file'};return {path:'/company.amis.a/editor-app/editor',title:'AMIS Editor',draft:'{"type":"page"}',buttons:[]}},
   async captureFailure(){calls.push(['capture'])},async dispose(){},async diagnosticEvidenceReference(){return {events:1}}}
 }
