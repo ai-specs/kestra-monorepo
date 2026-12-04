@@ -83,9 +83,11 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
   const url=new URL(event.url)
   if(url.origin!==base||!url.pathname.endsWith('/editor-api/tree')||url.searchParams.get('path')!=='/')continue
+  if(url.searchParams.getAll('namespace').length!==1||url.searchParams.get('namespace')!==url.pathname.split('/')[1]||url.searchParams.getAll('path').length!==1||[...url.searchParams.keys()].some(key=>!['namespace','path'].includes(key)))continue
+  const original=events.find(row=>row.kind==='request'&&same(row,event)&&row.method==='GET')
   const response=events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
   const refreshed=browser?.checks?.find(row=>row.id==='refresh-canonical-editor'&&row.status==='passed')?.observation
-  if(!response||!refreshed?.after?.tree?.length||refreshed.after.buttons?.some(button=>button.text==='Reload'&&button.disabled))continue
+  if(!original||!response||!refreshed?.after?.tree?.length||refreshed.after.buttons?.some(button=>button.text==='Reload'&&button.disabled))continue
   if(Date.parse(response.observedAt)>Date.parse(event.observedAt))continue
   classifications.push({id:event.id,kind:'completed-tree-response-with-rendered-refresh',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
  }
