@@ -108,7 +108,7 @@ export async function loginP3Editor(adapter, {base, namespace, flowId, account, 
 }
 
 export async function openP3FileThroughUi(adapter, {pageId, path}) {
-  await adapter.waitForFunction(value=>[...document.querySelectorAll('button')].some(node=>node.getClientRects().length&&(node.getAttribute('aria-label')??node.textContent.trim())===value&&!node.disabled),'Reload')
+  await adapter.waitForFunction(value=>Boolean(document.querySelector('input[name="title"]'))&&[...document.querySelectorAll('button')].some(node=>node.getClientRects().length&&(node.getAttribute('aria-label')??node.textContent.trim())===value&&!node.disabled),'Reload')
   await adapter.click(await adapter.evaluate(p3Control, {text: 'Reload'}))
   await adapter.waitForFunction(target=>Boolean(document.querySelector('main .toolbar strong')?.textContent.includes(target)
     &&document.querySelector('input[name="title"]')&&[...document.querySelectorAll('button')].some(node=>node.getAttribute('aria-label')==='Reload'&&!node.disabled)),path)
