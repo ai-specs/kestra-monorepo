@@ -412,6 +412,7 @@ export async function runAmisP3OnPage(page,options,kind,control){
   adapter.waitUntilIdle=()=>page.waitForLoadState('networkidle',{timeout:45000})
   report=await runP3AdapterCase(adapter,options,{account:privateValue.account,switchAccount:privateValue.switchAccount,
    onIdentity:subject=>signedIdentity(page,kind,options,subject),control,record:save})
+  await adapter.waitUntilIdle()
  }catch(error){failure=error;report=error.report??report;report.completed=false;report.failure??={phase:'driver',message:String(error.message)}}
  try{
   const raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
