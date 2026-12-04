@@ -147,7 +147,7 @@ export async function runAmisP2BrowserCase(adapter,options) {
     const completed=await step('server-executions-completed',()=>rpc('wait-confirmed-executions',{executionIds:sessions.map(row=>row.value.executionId),marker}))
     await step('owned-jvm-restart',()=>rpc('restart',{executionIds:sessions.map(row=>row.value.executionId),completion:completed}))
    }
-   await step('reload-without-post',async()=>{const before=report.trace.filter(r=>r.method==='POST').length;await adapter.reload();await loaded();const state=await snapshot();const recovered=verifyP2Recovery(state.sessions,{...scenario,pageId:'home',apiIds:apis});assert.deepEqual(recovered,sessions);await retain();assert.equal(report.trace.filter(r=>r.method==='POST').length,before);return state})
+   await step('reload-without-post',async()=>{const before=report.trace.filter(r=>r.method==='POST').length;const deadline=Date.now()+10000;do{await retain();if(report.trace.every(row=>row.responses.length))break;await wait(25);}while(Date.now()<deadline);assert(report.trace.every(row=>row.responses.length),'Original polling requests must close before reload');await adapter.reload();await loaded();const state=await snapshot();const recovered=verifyP2Recovery(state.sessions,{...scenario,pageId:'home',apiIds:apis});assert.deepEqual(recovered,sessions);await retain();assert.equal(report.trace.filter(r=>r.method==='POST').length,before);return state})
    await step('resume-only-get',()=>resume(apis))
   }else if(name==='flow-revision-change-rejects-stale-page-and-poll'){
    const sessions=await step('confirmed-before-update',()=>pending(apis));await step('stale-page-and-poll',async()=>{await rpc('mutation',{kind:'update'});await rpc('denial-begin');await http(api('alpha'),409,{method:'POST',body:{marker},revision});await http(prefix+'/schemas/home',409,{revision});for(const row of sessions)await http(row.value.apiUrl+'/executions/'+row.value.executionId,409);return rpc('denial-end')});await step('restore',()=>rpc('restore'))
@@ -157,6 +157,6 @@ export async function runAmisP2BrowserCase(adapter,options) {
    if(single)await step('cross-flow-namespace-polls',async()=>{await retain();const execution=report.executionIds[0];assert(execution);await rpc('denial-begin');await http('/'+scenario.namespace+'/other-app/apis/alpha/executions/'+execution,404);await http('/company.amis.b/multi-app/apis/alpha/executions/'+execution,id.startsWith('B-')?403:404);return rpc('denial-end')})
   }
  }
- await step('final-network-evidence',async()=>{await retain();for(const row of report.trace){assert(row.documentId&&row.requestId);assert(row.responses.length,'Unpaired source request')}return {posts:report.trace.filter(r=>r.method==='POST').length,executionIds:report.executionIds}})
+ await step('final-network-evidence',async()=>{const deadline=Date.now()+10000;do{await retain();if(report.trace.every(row=>row.responses.length))break;await wait(100);}while(Date.now()<deadline);for(const row of report.trace){assert(row.documentId&&row.requestId);assert(row.responses.length,'Unpaired source request')}return {posts:report.trace.filter(r=>r.method==='POST').length,executionIds:report.executionIds}})
  report.completed=true;await retain();return clean(report)
 }
