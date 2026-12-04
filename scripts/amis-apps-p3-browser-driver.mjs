@@ -435,7 +435,14 @@ export async function runAmisP3OnPage(page,options,kind,control){
    throw Error('Editor requests did not close before navigation or evidence capture')
   }
   const navigate=adapter.goto
-  adapter.goto=async url=>{await adapter.waitUntilIdle();return navigate(url)}
+  adapter.goto=async url=>{
+   await adapter.waitUntilIdle()
+   if(await adapter.evaluate(()=>Boolean(document.querySelector('#editor-bootstrap')))){
+    await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="title"]'))||[...document.querySelectorAll('main [role="status"]')].some(node=>/40[13]|Forbidden|Unauthorized/.test(node.textContent)))
+    await adapter.waitUntilIdle()
+   }
+   return navigate(url)
+  }
   report=await runP3AdapterCase(adapter,options,{account:privateValue.account,switchAccount:privateValue.switchAccount,
    onIdentity:subject=>signedIdentity(page,kind,options,subject),control,record:save})
   await adapter.waitUntilIdle()
