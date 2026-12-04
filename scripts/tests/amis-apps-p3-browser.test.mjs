@@ -45,7 +45,7 @@ test('shared browser workflow performs native fill and save and preserves schema
   const result = await saveP3JsonThroughUi(adapter, {editorPath: 'http://localhost:18129/company/app/editor', pageId: 'home', title: 'changed'})
   assert.equal(result.submitted.title, 'changed')
   assert.deepEqual(result.submitted.body, initial.body)
-  assert.deepEqual(calls.filter(row => row[0] === 'click').map(row => row[1]), ['actual-control-Reload', 'html > body:nth-child(2) > a:nth-child(1)', 'actual-control-Save'])
+  assert.deepEqual(calls.filter(row => row[0] === 'click').map(row => row[1]), ['html > body:nth-child(2) > a:nth-child(1)', 'actual-control-Save'])
   assert.equal(calls.filter(row => row[0] === 'press' && row[2] === 'ControlOrMeta+V').length, 1)
   assert.equal(await adapter.readClipboard(), 'original clipboard')
   assert(calls.some(row => row[0] === 'wait' && row[1]?.status === 'Saved and read back'))
