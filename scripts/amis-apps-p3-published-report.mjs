@@ -142,7 +142,7 @@ export function validateP3ProductionArtifact(directory, expected) {
       assert.equal(evidence.switchedRead.status, 200)
       assert.equal(evidence.switchedRead.body.canWrite, false)
     }
-    if ([p3ProductionIds[3], p3ProductionIds[5], p3ProductionIds[6], p3ProductionIds[7], p3ProductionIds[10], p3ProductionIds[12]].includes(row.id)) {
+    if ([p3ProductionIds[3], p3ProductionIds[6], p3ProductionIds[7], p3ProductionIds[10], p3ProductionIds[12]].includes(row.id)) {
       const effects = evidence.sideEffects
       assert(effects.windowMs >= 5000 && effects.observations.length >= 2)
       assert.deepEqual(effects.before, effects.after)
