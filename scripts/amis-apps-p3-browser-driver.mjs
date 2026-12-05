@@ -110,6 +110,17 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
   if(Date.parse(response.observedAt)>Date.parse(event.observedAt))continue
   classifications.push({id:event.id,kind:'completed-tree-response-with-rendered-refresh',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
  }
+ for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
+  const url=new URL(event.url)
+  if(url.origin!==base||!url.pathname.endsWith('/editor-api/tree')||url.searchParams.get('path')!=='/')continue
+  if(url.searchParams.getAll('namespace').length!==1||url.searchParams.get('namespace')!==url.pathname.split('/')[1]||url.searchParams.getAll('path').length!==1||[...url.searchParams.keys()].some(key=>!['namespace','path'].includes(key)))continue
+  const original=events.find(row=>row.kind==='request'&&same(row,event)&&row.method==='GET')
+  const response=events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
+  if(!original||!response||Date.parse(response.observedAt)>Date.parse(event.observedAt))continue
+  const file=events.find(row=>row.kind==='http-response'&&row.documentId===event.documentId&&row.method==='GET'&&row.status===200&&new URL(row.url).pathname.endsWith('/editor-api/file')&&Date.parse(row.observedAt)>=Date.parse(event.observedAt))
+  if(!file)continue
+  classifications.push({id:event.id,kind:'completed-tree-response-with-editor-file-rendered',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id,fileResponseEventId:file.id})
+ }
  for(const request of events.filter(event=>event.kind==='request'&&event.url.startsWith(base+'/')&&/\/(?:editor-api|apis)\//.test(new URL(event.url).pathname))){
   assert(request.requestId&&request.documentId)
   assert(events.some((event,index)=>index>events.indexOf(request)&&same(event,request)&&event.method===request.method&&['http-response','http-error','request-failed'].includes(event.kind)),'P3 business request lacks source-bound closure')

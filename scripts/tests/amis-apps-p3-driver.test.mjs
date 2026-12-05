@@ -97,6 +97,21 @@ test('completed tree abort requires exact response and visible refreshed tree',(
   assert.equal(classifyP3Diagnostics({integrity:[],events:value.events},{base,browser:value.browser}).errors.length,1)
  }
 })
+test('tree abort after a rendered file response is source-bound',()=>{
+ const treeUrl=base+'/company/app/editor-api/tree?namespace=company&path=%2F'
+ const fileUrl=base+'/company/app/editor-api/file?namespace=company&path=%2Fhome.json'
+ const treeRequest={id:'tree-request',kind:'request',method:'GET',url:treeUrl,requestId:'tree-one',documentId:'editor-doc',observedAt:new Date(10).toISOString()}
+ const treeResponse={...treeRequest,id:'tree-response',kind:'http-response',status:200,observedAt:new Date(20).toISOString()}
+ const aborted={...treeRequest,id:'tree-aborted',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED',observedAt:new Date(30).toISOString()}
+ const fileRequest={id:'file-request',kind:'request',method:'GET',url:fileUrl,requestId:'file-one',documentId:'editor-doc',observedAt:new Date(35).toISOString()}
+ const fileResponse={...fileRequest,id:'file-response',kind:'http-response',status:200,observedAt:new Date(40).toISOString()}
+ const events=[treeRequest,treeResponse,aborted,fileRequest,fileResponse]
+ assert.equal(classifyP3Diagnostics({integrity:[],events},{base}).errors.length,0)
+ for(const change of [value=>value[4].status=403,value=>value[4].observedAt=new Date(5).toISOString(),value=>value[1].status=403]){
+  const copy=structuredClone(events);change(copy)
+  assert.equal(classifyP3Diagnostics({integrity:[],events:copy},{base}).errors.length,1)
+ }
+})
 test('refreshed file abort requires actual response bytes and complete copied schema',()=>{
  const url=base+'/company/app/editor-api/file?namespace=company&path=%2Fhome.json'
  const original={id:'file-request',kind:'request',method:'GET',url,requestId:'file-one',documentId:'refresh-document',observedAt:new Date(10).toISOString()}
