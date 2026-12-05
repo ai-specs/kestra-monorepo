@@ -1,9 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {verifyP2SchemaBytes,verifyP2Recovery,runAmisP2BrowserCase} from '../amis-apps-p2-browser.mjs'
+import {verifyP2SchemaBytes,verifyP2Recovery,runAmisP2BrowserCase,p2RecoveredRequest} from '../amis-apps-p2-browser.mjs'
 const bytes=Buffer.from('{\n  "type": "page", "title": "中文"\n}\n')
 const value={status:200,revision:'4',contentType:'application/json;charset=UTF-8',bytesBase64:bytes.toString('base64'),schemaSha256:createHash('sha256').update(bytes).digest('hex')}
+test('an unpaired old-document request is accepted only when the same new-document request has a response',()=>{
+ const row={url:'http://synthetic.invalid/api',method:'GET',documentId:'old',documentUrl:'http://synthetic.invalid/page',responses:[]}
+ const recovered={...row,documentId:'new',responses:[{}]}
+ assert.equal(p2RecoveredRequest(row,[row,recovered]),true)
+ assert.equal(p2RecoveredRequest(row,[row]),false)
+ assert.equal(p2RecoveredRequest(row,[row,{...recovered,url:'http://synthetic.invalid/other'}]),false)
+ assert.equal(p2RecoveredRequest(row,[row,{...recovered,documentUrl:'http://synthetic.invalid/other-page'}]),false)
+})
+
 test('synthetic raw schema oracle preserves Chinese, whitespace and LF',()=>assert.equal(verifyP2SchemaBytes(value,bytes,4).byteLength,bytes.length))
 for(const [name,delta]of Object.entries({reencoded:{bytesBase64:Buffer.from(JSON.stringify(JSON.parse(bytes))).toString('base64')},wrongRevision:{revision:'5'},wrongDigest:{schemaSha256:'a'.repeat(64)},notJson:{contentType:'text/html'},notSuccess:{status:409}}))test('schema rejects '+name,()=>assert.throws(()=>verifyP2SchemaBytes({...value,...delta},bytes,4)))
 const options={namespace:'company.amis.a',flowId:'multi-app',pageId:'home',apiIds:['alpha','beta']}

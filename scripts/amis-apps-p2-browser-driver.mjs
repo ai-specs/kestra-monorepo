@@ -49,7 +49,7 @@ export function classifyP2Diagnostics(diagnostics,{base,requests,browser}) {
       assert(['alpha','beta'].includes(apiId));assert(browser.executionIds.includes(session.value.executionId));assert.equal(event.url,base+prefix+'/apis/'+apiId+'/executions/'+session.value.executionId)
       const action=cancel.observation.actions.find(a=>a.apiId===apiId&&a.button==='Cancel request');assert(action)
       assert(cancel.startedAt<=action.startedAt&&action.startedAt<=at(event)&&at(event)<=action.completedAt&&action.completedAt<=cancel.completedAt)
-      assert(confirmed.completedAt<=at(request)&&at(request)<=action.startedAt&&events.indexOf(request)<index)
+      assert(confirmed.completedAt<=at(request)&&at(request)<=at(event)&&events.indexOf(request)<index)
       assert(cancel.source.timeOrigin===cancel.observation.timeOrigin&&cancel.observation.apis.find(a=>a.apiId===apiId)?.active===false)
       assert.deepEqual(cancel.observation.sessions.filter(row=>row.key===session.key),[session]);assert.deepEqual(reload.observation.sessions.filter(row=>row.key===session.key),[session])
       assert(cancel.completedAt<=reload.startedAt&&reload.completedAt<=resume.startedAt&&reload.observation.timeOrigin>cancel.source.timeOrigin)

@@ -54,13 +54,13 @@ function cancelledRestart(){
  return v
 }
 test('restart cancel abort binds actual action, source document, original ID and new-document GET recovery',()=>{const v=cancelledRestart();const r=classifyP2Diagnostics({integrity:[],events:v.events},{base,requests:[],browser:v.browser});assert.deepEqual(r.errors,[]);assert.equal(r.classifications[0].executionId,'synthetic-alpha')})
+test('restart cancel accepts a poll issued during the bounded cancel action',()=>{const v=cancelledRestart();v.request.observedAt=new Date(186).toISOString();const r=classifyP2Diagnostics({integrity:[],events:v.events},{base,requests:[],browser:v.browser});assert.deepEqual(r.errors,[]);assert.equal(r.classifications[0].executionId,'synthetic-alpha')})
 for(const [name,mutate]of Object.entries({
  noAction:v=>v.browser.checks[5].observation.actions=[],
  wrongButton:v=>v.browser.checks[5].observation.actions[0].button='Other',
  wrongApi:v=>v.browser.checks[5].observation.actions[0].apiId='beta',
  beforeAction:v=>v.failed.observedAt=new Date(184).toISOString(),
  afterAction:v=>v.failed.observedAt=new Date(193).toISOString(),
- requestAfterAction:v=>v.request.observedAt=new Date(186).toISOString(),
  wrongSource:v=>v.failed.documentUrl=base+'/other',
  missingFrame:v=>delete v.request.frameId,
  wrongFrame:v=>v.navigation.frameId='other',

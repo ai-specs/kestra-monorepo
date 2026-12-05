@@ -10,6 +10,12 @@ export function p2Document() {
  const visible=n=>Boolean(n?.getClientRects().length)&&getComputedStyle(n).visibility!=='hidden'
  return {path:location.pathname,url:location.href,timeOrigin:performance.timeOrigin,bootstrap:config?JSON.parse(config.textContent):null,text:document.body?.innerText??'',login:visible(document.querySelector('input[name="password"]')),sessions:Object.keys(sessionStorage).filter(k=>k.startsWith('amis.execution.v2:')).map(key=>({key,value:JSON.parse(sessionStorage.getItem(key))})),formResults:[...document.querySelectorAll('.cxd-Panel,.dark-Panel')].map(scope=>{const submit=[...scope.querySelectorAll('button')].find(n=>/^Submit (alpha|beta)$/.test(n.textContent.trim()));const apiId=submit?.textContent.trim().split(' ')[1];if(!apiId)return null;return {apiId,text:scope.innerText,templates:[...scope.querySelectorAll('.cxd-TplField,.dark-TplField')].filter(visible).map(n=>n.textContent.trim())}}).filter(Boolean),apis:[...document.querySelectorAll('[data-api-id]')].map(n=>({apiId:n.dataset.apiId,text:n.innerText,result:n.querySelector('pre')?.textContent??null,active:[...n.querySelectorAll('button')].some(b=>visible(b)&&b.textContent.trim()==='Cancel request')}))}
 }
+export function p2RecoveredRequest(row,trace){
+ assert(row&&typeof row==='object');assert(Array.isArray(trace));
+ if(row.responses?.length)return true;
+ return trace.some(other=>other!==row&&other.url===row.url&&other.method===row.method&&other.documentId!==row.documentId&&other.documentUrl===row.documentUrl&&other.responses?.length)
+}
+
 export function p2Ready({path,login,authenticated,apiId,text,pending,results,settledError}) {
  const visible=n=>Boolean(n?.getClientRects().length)&&getComputedStyle(n).visibility!=='hidden'
  if(login!==undefined&&visible(document.querySelector('input[name="password"]'))!==login)return false
@@ -157,6 +163,6 @@ export async function runAmisP2BrowserCase(adapter,options) {
    if(single)await step('cross-flow-namespace-polls',async()=>{await retain();const execution=report.executionIds[0];assert(execution);await rpc('denial-begin');await http('/'+scenario.namespace+'/other-app/apis/alpha/executions/'+execution,404);await http('/company.amis.b/multi-app/apis/alpha/executions/'+execution,id.startsWith('B-')?403:404);return rpc('denial-end')})
   }
  }
- await step('final-network-evidence',async()=>{const deadline=Date.now()+10000;do{await retain();if(report.trace.every(row=>row.responses.length))break;await wait(100);}while(Date.now()<deadline);for(const row of report.trace){assert(row.documentId&&row.requestId);assert(row.responses.length,'Unpaired source request')}return {posts:report.trace.filter(r=>r.method==='POST').length,executionIds:report.executionIds}})
+ await step('final-network-evidence',async()=>{const deadline=Date.now()+10000;do{await retain();if(report.trace.every(row=>row.responses.length))break;await wait(100);}while(Date.now()<deadline);for(const row of report.trace){assert(row.documentId&&row.requestId);assert(p2RecoveredRequest(row,report.trace),'Unpaired source request')}return {posts:report.trace.filter(r=>r.method==='POST').length,executionIds:report.executionIds}})
  report.completed=true;await retain();return clean(report)
 }
