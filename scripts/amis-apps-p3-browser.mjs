@@ -41,14 +41,12 @@ export function p3Control({kind, text}) {
   return 'html > ' + parts.join(' > ')
 }
 
-export async function p3FileRequest({namespace, flowId, targetNamespace, path, method = 'GET', body, etag, csrf = true, kind = 'file', sourcePath}) {
+export async function p3FileRequest({namespace, flowId, targetNamespace, path, method = 'GET', body, etag, csrf = true, kind = 'file'}) {
   if (!['GET', 'PUT'].includes(method)) throw Error('Unsupported editor test operation')
-  if (!['file', 'tree', 'related-file'].includes(kind) || kind !== 'file' && method !== 'GET') throw Error('Unsupported editor endpoint operation')
-  if (kind === 'related-file' && !/^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.json$/.test(sourcePath ?? '')) throw Error('Canonical sourcePath required')
-  if (kind !== 'related-file' && sourcePath !== undefined) throw Error('sourcePath requires related-file')
+  if (!['file', 'tree'].includes(kind) || kind !== 'file' && method !== 'GET') throw Error('Unsupported editor endpoint operation')
   for (const value of [namespace, targetNamespace]) if (!/^[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*$/.test(value)) throw Error('Explicit namespace required')
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(flowId)) throw Error('Explicit Flow required')
-  const url = `/${namespace}/${flowId}/editor-api/${kind}?` + new URLSearchParams({...(kind === 'related-file' ? {sourcePath} : {}), namespace: targetNamespace, path})
+  const url = `/${namespace}/${flowId}/editor-api/${kind}?` + new URLSearchParams({namespace: targetNamespace, path})
   const headers = {}
   if (method === 'PUT') {
     headers['Content-Type'] = 'application/json'

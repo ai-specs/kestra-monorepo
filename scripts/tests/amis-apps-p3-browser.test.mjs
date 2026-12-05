@@ -94,24 +94,23 @@ test('browser request helper rejects unsupported methods and origin-shaped ident
   await assert.rejects(p3FileRequest({...input, method: 'DELETE'}), /Unsupported/)
   await assert.rejects(p3FileRequest({...input, namespace: 'https://external.invalid'}), /namespace/)
   await assert.rejects(p3FileRequest({...input, flowId: '../other'}), /Flow/)
-  for (const delta of [{kind:'related-file',method:'PUT',sourcePath:'/home.json'}, {kind:'related-file'}, {kind:'related-file',sourcePath:'/../home.json'}, {kind:'file',sourcePath:'/home.json'}, {kind:'tree',method:'PUT'}, {kind:'../file'}]) {
+  for (const delta of [{kind:'tree',method:'PUT'}, {kind:'../file'}]) {
     await assert.rejects(p3FileRequest({...input,...delta}))
   }
 })
 
-test('related GET uses exact sourcePath and production session without write headers', async context => {
+test('file GET uses exact namespace and path with the production session', async context => {
   let observed
   context.mock.method(globalThis,'fetch',async (url,options) => {
     observed={url,options}
-    return new Response(JSON.stringify({readonly:true,canWrite:false}),{status:200,headers:{'Content-Type':'application/json'}})
+    return new Response(JSON.stringify({canWrite:true}),{status:200,headers:{'Content-Type':'application/json'}})
   })
-  const result=await p3FileRequest({namespace:'company.team',flowId:'app',targetNamespace:'company',path:'/parent.json',kind:'related-file',sourcePath:'/pages/home.json'})
-  assert.equal(observed.url,'/company.team/app/editor-api/related-file?sourcePath=%2Fpages%2Fhome.json&namespace=company&path=%2Fparent.json')
+  const result=await p3FileRequest({namespace:'company.team',flowId:'app',targetNamespace:'company.team',path:'/page.json'})
+  assert.equal(observed.url,'/company.team/app/editor-api/file?namespace=company.team&path=%2Fpage.json')
   assert.equal(observed.options.credentials,'same-origin');assert.equal(observed.options.redirect,'error')
   assert.equal(observed.options.method,'GET');assert.deepEqual(observed.options.headers,{})
-  assert.equal(result.path,observed.url);assert.equal(result.body.canWrite,false)
+  assert.equal(result.path,observed.url);assert.equal(result.body.canWrite,true)
 })
-
 test('native code submission records actual formatted bytes while rejecting changed content', async () => {
   const adapter=nativeAdapter('{"type":"page"}',[],value=>JSON.stringify(JSON.parse(value)))
   assert.equal(await replaceP3CodeThroughUi(adapter,'{\n  "type": "page"\n}'),'{"type":"page"}')

@@ -22,7 +22,6 @@ const plans={
  'production-login-direct-editor-and-refresh':['refresh-canonical-editor'],
  'visual-save-native-readback-and-runtime-render':['visual-save','native-readback','saved-runtime'],
  'json-save-preserves-api-behavior-and-reloads':['json-save','native-readback','runtime-api-submit','editor-reload-readback'],
- 'parent-file-is-readable-and-write-denied':['parent-file'],
  'target-substitution-and-csrf-denied-without-effects':['refused-targets-and-csrf'],
  'two-sessions-conflict-preserves-losing-draft':['two-browser-save'],
  'external-native-change-rejects-stale-editor':['stale-editor'],
@@ -55,7 +54,7 @@ export function checkP3CaseSemantics(evidence,load){
  const saved=(text)=>{assert.equal(typeof text,'string');assert(storage.some(item=>item.text===text&&item.sha256===hash(text)),'Submitted bytes must equal independent native storage readback');return JSON.parse(text)}
  const puts=browser.requests.filter(request=>request.method==='PUT')
  const statuses=puts.map(request=>request.status)
- const deniedNames=new Set(['parent-file-is-readable-and-write-denied','target-substitution-and-csrf-denied-without-effects','external-native-change-rejects-stale-editor','invalid-schema-save-has-no-delayed-effects','readonly-account-opens-but-cannot-save','runtime-only-account-cannot-use-editor','exact-file-update-does-not-authorize-other-file','revocation-refresh-logout-and-account-switch'])
+ const deniedNames=new Set(['target-substitution-and-csrf-denied-without-effects','external-native-change-rejects-stale-editor','invalid-schema-save-has-no-delayed-effects','readonly-account-opens-but-cannot-save','runtime-only-account-cannot-use-editor','exact-file-update-does-not-authorize-other-file','revocation-refresh-logout-and-account-switch'])
  if(deniedNames.has(name)){
   const before=controls('effects-before'),after=controls('effects-after');assert.equal(before.length,1);assert.equal(after.length,1)
   assert.equal(before[0].observationId,after[0].observationId);assert(after[0].windowMs>=30000&&after[0].samples.length>=2)
@@ -79,66 +78,10 @@ export function checkP3CaseSemantics(evidence,load){
   if(name.startsWith('json-')){assert.equal(step('json-save').submitted,puts[0].submittedText);assert.deepEqual(schema.body,step('json-save').before.body)}
   else assert(step('saved-runtime').text.includes(schema.title))
  }
- if(name==='parent-file-is-readable-and-write-denied'){
-  assert.deepEqual(statuses,[403])
-  const value=step('parent-file'),opened=value.uiRead
-  assert(opened?.requestId&&opened.documentId,'Exact related tree UI request source required')
-  const bound=browser.requests.find(request=>request.requestId===opened.requestId&&request.documentId===opened.documentId&&request.path===opened.path&&request.status===200&&request.method==='GET');assert(bound)
-  assert.deepEqual(bound.body,opened.body)
-  assert.equal(typeof opened.responseText,'string');assert.equal(hash(opened.responseText),opened.responseSha256)
-  assert.deepEqual(JSON.parse(opened.responseText),opened.body)
-  assert.equal(bound.responseText,opened.responseText);assert.equal(bound.responseSha256,opened.responseSha256)
-  const url=new URL(opened.path,base),parts=url.pathname.split('/'),target=url.searchParams.get('namespace'),flowNamespace=parts[1],sourcePath=url.searchParams.get('sourcePath'),targetPath=url.searchParams.get('path')
-  assert.equal(url.pathname,`/${flowNamespace}/${parts[2]}/editor-api/related-file`)
-  assert.deepEqual([...url.searchParams.keys()].sort(),['namespace','path','sourcePath'])
-  assert(target&&flowNamespace.startsWith(target+'.'),'Related target must be a strict ancestor')
-  assert.equal(sourcePath,value.sourcePath);assert.equal(targetPath,sourcePath)
-  assert.equal(value.relatedControl,target+targetPath);assert.equal(value.namespaceDropdown,false)
-  assert.equal(value.filesNamespace,flowNamespace)
-  assert.equal(opened.body.readonly,true);assert.equal(opened.body.canWrite,false)
-  assert.equal(opened.body.namespace,target);assert.equal(opened.body.path,targetPath)
-  assert.equal(JSON.parse(value.sourceDraft).definitions?.editorParent?.$ref,'nsfile://'+targetPath)
-  const source=storage.find(item=>item.namespace===flowNamespace&&item.path===sourcePath)
-  assert(source&&source.sha256===hash(source.text),'Independently saved reference source required')
-  assert.equal(JSON.parse(source.text).definitions?.editorParent?.$ref,'nsfile://'+targetPath)
-  assertP3NativeCodeContent(value.sourceDraft,source.text)
-  assert(value.opened.buttons.some(button=>button.text==='Save'&&button.disabled===true))
-  assertP3NativeCodeContent(value.opened.draft,opened.body.text)
-  const prefix=`/${flowNamespace}/${parts[2]}/editor-api/`
-  const refusals=value.refusals;assert.equal(refusals.length,4)
-  const expected=[['GET','file',targetPath],['GET','tree','/'],['GET','related-file',null],['PUT','file',targetPath]]
-  for(const [index,request] of refusals.entries()){
-   const [method,kind,path]=expected[index],refused=new URL(request.path,base)
-   assert.equal(request.method,method);assert.equal(request.status,403)
-   assert.equal(refused.pathname,prefix+kind);assert.equal(refused.searchParams.get('namespace'),target)
-   assert.deepEqual([...refused.searchParams.keys()].sort(),kind==='related-file'?['namespace','path','sourcePath']:['namespace','path'])
-   if(path!==null)assert.equal(refused.searchParams.get('path'),path)
-   else{
-    assert.equal(refused.searchParams.get('sourcePath'),sourcePath);assert.notEqual(refused.searchParams.get('path'),targetPath);assert(refused.searchParams.get('path'))
-    const reference='nsfile://'+refused.searchParams.get('path')
-    const references=node=>node&&typeof node==='object'&&(node.$ref===reference||Object.values(node).some(references))
-    assert(!references(JSON.parse(source.text)),'Unreferenced target refusal must use a path absent from the saved references')
-   }
-   assert(browser.requests.some(actual=>actual.path===request.path&&actual.method===method&&actual.status===403),'Missing exact parent refusal')
-  }
-  assert(!browser.requests.some(request=>request.method==='GET'&&request.status===200&&['file','tree'].some(kind=>new URL(request.path,base).pathname===prefix+kind)&&new URL(request.path,base).searchParams.get('namespace')===target),'Direct parent file and tree reads must be denied')
- }
  if(name==='target-substitution-and-csrf-denied-without-effects')assert.deepEqual(statuses,[403,400,403])
  if(name==='invalid-schema-save-has-no-delayed-effects')assert.deepEqual(statuses,[400,400])
  if(name==='readonly-account-opens-but-cannot-save'){
   assert.deepEqual(statuses,[403]);assert.equal(browser.requests.find(request=>request.method==='GET'&&request.status===200)?.body.canWrite,false)
-  const denied=step('read-only-editor').parentDenied;assert.equal(denied?.status,403)
-  assert(denied.requestId&&denied.documentId,'Parent refusal original source required')
-  const bound=browser.requests.filter(request=>request.method==='GET'&&request.status===403&&request.path===denied.path)
-  assert.equal(bound.length,1,'Exact actual parent refusal required')
-  assert.deepEqual(bound[0],denied,'Parent refusal must equal the recorded request')
-  const current=browser.requests.find(request=>request.method==='GET'&&request.status===200)
-  const currentUrl=new URL(current.path,base)
-  const url=new URL(denied.path,base);assert(url.pathname.endsWith('/editor-api/related-file'));assert.equal(url.searchParams.get('sourcePath'),url.searchParams.get('path'))
-  assert.equal(url.pathname,currentUrl.pathname.replace(/\/file$/,'/related-file'))
-  assert.equal(url.searchParams.get('sourcePath'),currentUrl.searchParams.get('path'))
-  assert.deepEqual([...url.searchParams.keys()].sort(),['namespace','path','sourcePath'])
-  assert(url.pathname.split('/')[1].startsWith(url.searchParams.get('namespace')+'.'))
  }
  if(name==='runtime-only-account-cannot-use-editor'){assert(step('runtime-positive').text);assert.equal(step('management-denied').status,403)}
  if(name==='complete-list-filters-exact-file-read-scope'){
@@ -190,7 +133,7 @@ export function validateAmisP3Report(report, inputs, {directory}) {
   assert.equal(report.completed, true); assert.equal(report.synthetic, false)
   assert.equal(report.identityTransport, 'production-oidc'); assert.deepEqual(report.inputs, inputs)
   assert.deepEqual(report.cases.map(row => row.id), amisP3Cases)
-  assert.deepEqual(report.summary, {passed: 21, failed: 0, skipped: 0, notRun: 0})
+  assert.deepEqual(report.summary, {passed: 19, failed: 0, skipped: 0, notRun: 0})
   for (const row of report.cases) {
     assert.equal(row.status, 'passed'); assert.equal(row.evidence.length, 1)
     const evidence = read(root, row.evidence[0])

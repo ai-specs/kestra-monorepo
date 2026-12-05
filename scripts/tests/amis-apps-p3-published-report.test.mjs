@@ -36,12 +36,6 @@ function fixture(change = () => {}) {
       evidence.observation.draft = JSON.stringify({title: 'P3 changed field'})
     }
     if(id==='P3-T08-invalid-json')Object.assign(evidence.observation,{draft:'{\n  "type":',status:'Unexpected end of JSON input'})
-    if(id==='P3-T12-parent-readonly'){
-      const source={relatedReads:[],inventory:[],schema:'saved',version:1,files:[]}
-      const parent={readonly:true,canWrite:false,text:'parent'}
-      evidence.observation={draft:'parent',readonly:{before:'parent',after:'parent',saveDisabled:true,parentBefore:parent,parentAfter:parent,
-        discovery:{beforeClick:source,rejected:structuredClone(source),forgedStatus:403,siblingStatus:403}}}
-    }
     const refs = []
     const attach = (name, value, contentType) => {
       const path = `evidence/${id}/${name}.json`
@@ -98,8 +92,8 @@ test('rejects lost conflict draft despite valid hashes', () => check(changeEvide
 test('rejects external network request despite valid hashes', () => check(changeEvidence('P3-T13-no-external-network', e => { e.requests.push({url: 'https://external.invalid/'}) })))
 test('rejects unknown browser errors despite valid hashes', () => check(changeEvidence('P3-T01-file-tree', e => { e.errors.push({kind: 'console', message: 'Unexpected failure'}) })))
 test('rejects invalid-code write despite a claimed passed case',()=>check(changeEvidence('P3-T08-invalid-json',e=>e.state.inventory.push({method:'PUT',status:200}))))
-test('rejects prefetching associated resources before the user click',()=>check(changeEvidence('P3-T12-parent-readonly',e=>e.observation.readonly.discovery.beforeClick.inventory.push({url:'/editor-api/related-file'}))))
-test('rejects parent reads authorized by an unsaved reference',()=>check(changeEvidence('P3-T12-parent-readonly',e=>e.observation.readonly.discovery.forgedStatus=200)))
+test('rejects any associated resource request',()=>check(changeEvidence('P3-T12-related-resources-removed',e=>e.requests.push({url:'http://127.0.0.1:4190/company.team/app/editor-api/related-file'}))))
+test('rejects a write while associated resources are removed',()=>check(changeEvidence('P3-T12-related-resources-removed',e=>e.state.inventory.push({method:'PUT',status:403}))))
 test('rejects editing dark chrome or missing preview theme proof',()=>{
  for(const modify of [row=>row.editingTheme='dark',row=>row.preview=undefined,row=>row.preview.returnedEditingLight=false,
   row=>row.preview.pageBackground='rgb(128, 128, 128)',row=>row.preview.titleContrast=100,
@@ -147,13 +141,7 @@ with tarfile.open(sys.argv[1],'w',format=tarfile.PAX_FORMAT,pax_headers={'commen
     if ([3, 5, 6, 7, 10, 12].includes(index)) {
       const snapshot = {database: Object.fromEntries(['flows', 'executions', 'queued', 'files', 'kv', 'outputs', 'queues'].map(key => [key, {digest: 'f'.repeat(64)}])), storageSha256: 'a'.repeat(64)}
       value.sideEffects = {before: snapshot, after: snapshot, windowMs: 5000, observations: [{sources: snapshot}, {sources: snapshot}]}
-      if(index===5){
-        const sourceText='{"type":"page","definitions":{"editorParent":{"$ref":"nsfile:///layout.json"}}}',parentText='{"type":"page","title":"Parent"}'
-        Object.assign(value,{parentBoundary:{directRead:403,parentTree:403,unreferenced:403,relatedRead:200,sourcePath:'/page.json',targetNamespace:'company',targetPath:'/layout.json',
-          sourceDocument:{text:sourceText,sha256:hash(sourceText)},readonlyCodeBefore:parentText,readonlyCodeAfter:parentText,readonlyCodeUnchanged:true},
-          openedParent:{namespace:'company',readonly:true,canWrite:false,text:parentText},relatedWriteStatus:404,
-          relatedWriteDenied:{responses:[{method:'PUT',status:404}],sideEffects:value.sideEffects}})
-      }
+      if(index===5)Object.assign(value,{parentBoundary:{directRead:403,parentTree:403,relatedResourcesVisible:false}})
     }
     contents.set(id, value)
   }

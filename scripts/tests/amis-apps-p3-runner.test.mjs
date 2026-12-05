@@ -4,9 +4,9 @@ import {amisP3Cases} from '../amis-apps-p3-cases.mjs'
 import {p3ActorKey,p3IntegrationScenario} from '../run-amis-apps-p3.mjs'
 import {planAmisP3Actors} from '../amis-apps-p3-actors.mjs'
 
-test('fixed P3 integration matrix has exactly 21 unique cases and explicit actors', () => {
+test('fixed P3 integration matrix has exactly 19 unique cases and explicit actors', () => {
   const plan = planAmisP3Actors()
-  assert.equal(amisP3Cases.length, 21); assert.equal(new Set(amisP3Cases).size, 21)
+  assert.equal(amisP3Cases.length, 19); assert.equal(new Set(amisP3Cases).size, 19)
   for (const id of amisP3Cases) {
     const key = p3ActorKey(id)
     if (id.startsWith('A-')) assert.equal(key, 'admin')
@@ -23,7 +23,6 @@ test('readonly and runtime-only checks never use the administrator identity', ()
 test('integration reference is confined to a fresh test schema and preserves published provenance', () => {
   const published={namespaceFile:'/pages/home.json',schema:{type:'page',definitions:{existing:{type:'string'}}},otherSchema:{type:'page'},source:{schemaSha256:'published-hash'},flow:{id:'editor-app'}}
   const original=structuredClone(published),scenario=p3IntegrationScenario(published)
-  assert.equal(scenario.schema.definitions.editorParent.$ref,'nsfile:///pages/home.json')
   assert.deepEqual(scenario.schema.definitions.existing,published.schema.definitions.existing)
   assert.deepEqual(scenario.source,published.source);assert.deepEqual(scenario.otherSchema,published.otherSchema)
   scenario.flow.id='changed';assert.deepEqual(published,original)

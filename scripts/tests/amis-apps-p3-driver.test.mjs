@@ -70,8 +70,8 @@ test('opened schema comparison preserves explicit component and business data id
   assert.notDeepEqual(canonicalP3OpenedSchema(changed),canonicalP3OpenedSchema(original))
  }
 })
-test('all 21 fixed cases accepted and unknown/mode/target/credential substitution rejected',()=>{
- assert.equal(amisP3Cases.length,21)
+test('all 19 fixed cases accepted and unknown/mode/target/credential substitution rejected',()=>{
+ assert.equal(amisP3Cases.length,19)
  for(const id of amisP3Cases)assert.equal(checkedP3Options(options(id)).id,id)
  for(const delta of [{id:'A-unknown'},{base:base+'/path'},{deployment:{mode:'B'}},{token:'forged'},
   {scenario:{...scenario,namespaceFile:'../outside.json'}}])assert.throws(()=>checkedP3Options({...options(amisP3Cases[0]),...delta}))
@@ -211,17 +211,6 @@ test('explicit UI response source cannot be rebound to another matching request'
  assert.deepEqual(bound.map(row=>row.requestId),['second','first'])
 })
 
-test('related UI read binding rejects another sourcePath namespace or original document',()=>{
- const path='/company.amis.a/editor-app/editor-api/related-file?sourcePath=%2Fpages%2Fhome.json&namespace=company.amis&path=%2Fpages%2Fhome.json'
- const original={kind:'request',requestId:'related-click',documentId:'editor-doc',method:'GET',url:base+path}
- const response={...original,kind:'http-response',status:200}
- const value={method:'GET',path,status:200,requestId:'related-click',documentId:'editor-doc'}
- assert.equal(bindP3Requests([value],[original,response],base)[0].requestId,'related-click')
- for(const delta of [{path:path.replace('sourcePath=%2Fpages%2Fhome.json','sourcePath=%2Fpages%2Fother.json')},{path:path.replace('namespace=company.amis&','namespace=company&')},{documentId:'old-doc'},{requestId:'helper-read'}]) {
-  assert.throws(()=>bindP3Requests([{...value,...delta}],[original,response],base),/source changed/)
- }
- assert.throws(()=>bindP3Requests([value],[{...original,documentId:'old-doc'},response],base),/original request missing/)
-})
 test('post-response abort requires exact saved outcome and completed named check',()=>{
  const url=base+'/file',original={id:'request',kind:'request',requestId:'one',documentId:'doc',method:'PUT',url,observedAt:new Date(10).toISOString()}
  const response={...original,id:'response',kind:'http-response',status:200,observedAt:new Date(20).toISOString()}

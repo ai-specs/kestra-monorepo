@@ -29,15 +29,12 @@ export function planAmisP3Actors() {
     {key: 'amis-editor-revoke', name: 'AMIS revocable editor writing', grants: [flowRead, fileRead, fileList, grant('NAMESPACE_FILE', ['UPDATE'])]},
   ]
   plan.scopes.push(...definitions.map(item => ({...item, description: 'Explicit P3 acceptance policy; not a product default'})))
-  plan.scopes.push({key: 'amis-editor-parent-read', name: 'AMIS editor parent file reading',
-    description: 'Explicit parent reading only; no parent writes',
-    grants: [{...grant('NAMESPACE_FILE', ['READ']), namespace: 'company.amis'}]})
   plan.actors.push(...[
     ['editor-read', 'amis-editor-read'], ['editor-write', 'amis-editor-write'],
     ['editor-exact', 'amis-editor-exact'], ['editor-tree', 'amis-editor-tree'],
     ['editor-revoke', 'amis-editor-revoke'],
   ].map(([key, scope]) => ({key, username: 'amis-' + key, scopeKeys: ['amis-entry-a', scope]})))
   plan.actors.push({key: 'editor-runtime', username: 'amis-editor-runtime',
-    scopeKeys: ['amis-entry-a', 'amis-flow-a', 'amis-editor-write', 'amis-editor-parent-read']})
+    scopeKeys: ['amis-entry-a', 'amis-flow-a', 'amis-editor-write']})
   return plan
 }

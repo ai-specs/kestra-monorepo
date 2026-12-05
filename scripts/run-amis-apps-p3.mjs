@@ -16,10 +16,7 @@ import {createP3Controls} from './amis-apps-p3-controls.mjs'
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 export function p3IntegrationScenario(published) {
-  const scenario = structuredClone(published)
-  scenario.schema.definitions = {...scenario.schema.definitions,
-    editorParent: {$ref: 'nsfile://' + scenario.namespaceFile}}
-  return scenario
+  return structuredClone(published)
 }
 export async function runAmisP3(options) {
   const area = resolve(options.directory)
@@ -70,11 +67,6 @@ export async function runAmisP3(options) {
           const scenario = p3IntegrationScenario(examples.scenarios[0])
           const admin = await environment.login(environment.current.admin)
           evidence.seed = await seedAmisP3Examples(admin, {...examples, scenarios: [scenario]})
-          const parentNamespace = scenario.namespace.slice(0, scenario.namespace.lastIndexOf('.'))
-          const parentBody = new FormData()
-          parentBody.append('fileContent', new Blob([JSON.stringify({...scenario.schema, title: 'P3 parent sentinel'})], {type: 'application/json'}), 'schema.json')
-          const parent = await admin.request('/api/v1/main/namespaces/' + parentNamespace + '/files?' + new URLSearchParams({path: scenario.namespaceFile}), {method: 'POST', body: parentBody})
-          assert.equal(parent.status, 200); await parent.body?.cancel()
           const key = p3ActorKey(row.id)
           const actor = key === 'admin' ? environment.current.admin : environment.current.actors.find(actor => actor.key === key)
           assert(actor, 'Explicit P3 production actor missing')
@@ -86,7 +78,7 @@ export async function runAmisP3(options) {
           const inspected = await environment.manager.inspect()
           const actual = JSON.parse(execFileSync('docker', ['inspect', inspected.kestraContainer], {encoding: 'utf8'}))[0]
           evidence.deployment = amisP1Deployment(mode, environment, inspected, actual, selected)
-          const browserOptions = {...options.browser, id: row.id, base: environment.base, scenario, parentNamespace, privateFile,
+          const browserOptions = {...options.browser, id: row.id, base: environment.base, scenario, privateFile,
             outputDirectory: join(area, 'browser-' + index), deployment: evidence.deployment,
             changedTitle: 'P3-root-' + mode + '-' + index, runtimeInputName: 'name', runtimeInputValue: 'RootP3', runtimeResultText: 'Saved: RootP3'}
           if (row.id.endsWith('two-sessions-conflict-preserves-losing-draft')) {

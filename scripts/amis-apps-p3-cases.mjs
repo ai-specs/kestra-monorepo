@@ -3,7 +3,6 @@ export const amisP3PerModeCases = Object.freeze([
   'production-login-direct-editor-and-refresh',
   'visual-save-native-readback-and-runtime-render',
   'json-save-preserves-api-behavior-and-reloads',
-  'parent-file-is-readable-and-write-denied',
   'target-substitution-and-csrf-denied-without-effects',
   'two-sessions-conflict-preserves-losing-draft',
   'external-native-change-rejects-stale-editor',

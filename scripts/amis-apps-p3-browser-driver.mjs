@@ -361,43 +361,6 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
     await step('json-save',async()=>{const opened=await openFile(adapter,scenario);const schema={...opened.schema,title};const submitted=await jsonDraft(schema);const response=await actualPut(adapter,options,submitted);report.requests.push(response);assert.equal(response.status,200);await adapter.waitForFunction(p3EditorReady,{status:'Saved and read back'});const after=await readP3EditorThroughUi(adapter);assert.equal(JSON.parse(after.draft).title,title);return {submitted,before:opened.schema,after}})
     const stored=await step('native-readback',()=>readback(scenario.namespaceFile,title));assert.deepEqual(JSON.parse(stored.text).body,JSON.parse(report.checks.find(row=>row.id==='json-save').observation.submitted).body)
     await step('runtime-api-submit',()=>runtime(title,true));await step('editor-reload-readback',async()=>{await adapter.goto(options.base+editorPath);await openFile(adapter,scenario);await click(adapter,'Files');const diagnostics=await adapter.diagnostics();const event=diagnostics.events.filter(row=>row.kind==='http-response'&&row.method==='GET'&&row.status===200&&new URL(row.url).pathname===prefix+'/editor-api/tree').at(-1);const treeRead=await readP3UiResponse(adapter,event,options.base);return {...await adapter.evaluate(p3EditorObservation),treeRead}})
-   }else if(name==='parent-file-is-readable-and-write-denied'){
-    await step('parent-file',async()=>{
-     const parent=options.parentNamespace,sourcePath=scenario.namespaceFile
-     assert(parent&&scenario.namespace.startsWith(parent+'.'))
-     const source=await openFile(adapter,scenario)
-     assert.equal(source.schema.definitions?.editorParent?.$ref,'nsfile://'+sourcePath)
-     const toggle=await adapter.evaluate(()=>{const node=[...document.querySelectorAll('.toolbar button')].find(node=>['Files','文件'].includes(node.getAttribute('aria-label')??node.textContent.trim())&&node.getAttribute('aria-expanded')==='false');return node?(node.getAttribute('aria-label')??node.textContent.trim()):null})
-     if(toggle)await click(adapter,toggle)
-     const relatedControl=parent+sourcePath
-     await adapter.waitForFunction(label=>[...document.querySelectorAll('.related-section button[role="treeitem"]')].some(node=>node.getAttribute('aria-label')===label&&!node.disabled),relatedControl)
-     assert.equal(await adapter.evaluate(()=>Boolean(document.querySelector('aside select'))),false,'Namespace dropdown must be absent')
-     const filesNamespace=await adapter.evaluate(()=>document.querySelector('.files-section .file-root')?.getAttribute('aria-label'))
-     assert.equal(filesNamespace,scenario.namespace,'Ordinary file tree must use the URL namespace')
-     const before=await adapter.diagnostics(),seen=new Set(before.events.map(event=>event.id))
-     await click(adapter,relatedControl,'tree')
-     await adapter.waitForFunction(target=>document.querySelector('.toolbar strong')?.textContent.trim()===target,relatedControl)
-     await adapter.waitForFunction(p3EditorReady,{saveEnabled:false})
-     await adapter.waitForFunction(()=>Boolean(document.querySelector('.ae-CodePanel.readonly-code textarea.inputarea')?.getClientRects().length))
-     await openP3CodeThroughUi(adapter)
-     const state=await readP3EditorThroughUi(adapter)
-     const relatedPath=prefix+'/editor-api/related-file?'+new URLSearchParams({sourcePath,namespace:parent,path:sourcePath})
-     const diagnostics=await adapter.diagnostics()
-     const reads=diagnostics.events.filter(event=>!seen.has(event.id)&&event.kind==='http-response'&&event.method==='GET'&&event.url===options.base+relatedPath&&event.status===200)
-     assert.equal(reads.length,1,'One exact related-file UI read required')
-     const uiRead=await readP3UiResponse(adapter,reads[0],options.base)
-     const opened=uiRead
-     assert.equal(opened.body.readonly,true);assert.equal(opened.body.canWrite,false)
-     assert.equal(opened.body.namespace,parent);assert.equal(opened.body.path,sourcePath)
-     assertP3NativeCodeContent(state.draft,opened.body.text)
-     report.requests.push(uiRead)
-     const refusals=await effects('parent-save',async()=>[
-      await request({targetNamespace:parent},403),
-      await request({kind:'tree',targetNamespace:parent,path:'/'},403),
-      await request({kind:'related-file',sourcePath,targetNamespace:parent,path:scenario.otherNamespaceFile},403),
-      await request({targetNamespace:parent,method:'PUT',etag:opened.body.etag,body:JSON.stringify({...scenario.schema,title})},403)])
-     return {sourcePath,sourceDraft:source.observation.draft,relatedControl,uiRead,opened:state,refusals,namespaceDropdown:false,filesNamespace}
-    })
    }else if(name==='target-substitution-and-csrf-denied-without-effects'){
     await step('refused-targets-and-csrf',()=>effects('targets-csrf',async()=>{const opened=await request({},200);const body=JSON.stringify({...opened.body,text:undefined,type:'page',title});return [await request({targetNamespace:options.outsideNamespace??'outside.p3',method:'PUT',etag:opened.body.etag,body},403),await request({path:'/../escape.json',method:'PUT',etag:opened.body.etag,body},400),await request({method:'PUT',etag:opened.body.etag,body,csrf:false},403)]}))
    }else if(name==='two-sessions-conflict-preserves-losing-draft'){
@@ -409,7 +372,7 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
    }else if(name==='complete-list-filters-exact-file-read-scope'){
     await step('file-tree-filter',async()=>{const directory=scenario.namespaceFile.slice(0,scenario.namespaceFile.lastIndexOf('/'));const parts=directory.split('/').filter(Boolean);let target='';for(const part of parts){target+='/'+part;await adapter.waitForFunction(path=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>(node.getAttribute('aria-label')??node.textContent.trim())==='▸ '+path),target);await click(adapter,'▸ '+target,'tree')}await adapter.waitForFunction(path=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>(node.getAttribute('aria-label')??node.textContent.trim())===path),scenario.namespaceFile);const state=await adapter.evaluate(p3EditorObservation);assert(state.tree.some(row=>row.text===scenario.namespaceFile));assert(!state.tree.some(row=>row.text===scenario.otherNamespaceFile));return state})
    }else if(name==='readonly-account-opens-but-cannot-save'){
-    await step('read-only-editor',async()=>{const opened=await openFile(adapter,scenario),file=await request({},200);assert.equal(file.body.canWrite,false);assert(opened.observation.buttons.find(row=>row.text==='Save')?.disabled);return effects('readonly-save',async()=>{const denied=await request({method:'PUT',etag:file.body.etag,body:JSON.stringify({...opened.schema,title})},403);const parentDenied=await request({kind:'related-file',sourcePath:scenario.namespaceFile,targetNamespace:options.parentNamespace},403);return {denied,parentDenied}})})
+    await step('read-only-editor',async()=>{const opened=await openFile(adapter,scenario),file=await request({},200);assert.equal(file.body.canWrite,false);assert(opened.observation.buttons.find(row=>row.text==='Save')?.disabled);return effects('readonly-save',async()=>({denied:await request({method:'PUT',etag:file.body.etag,body:JSON.stringify({...opened.schema,title})},403)}))})
    }else if(name==='exact-file-update-does-not-authorize-other-file'){
     await step('allowed-home-save',async()=>{const opened=await openFile(adapter,scenario);const submitted=await jsonDraft({...opened.schema,title});const response=await actualPut(adapter,options,submitted);report.requests.push(response);assert.equal(response.status,200);return readback(scenario.namespaceFile,title)})
     await step('other-file-denied',async()=>{await adapter.goto(options.base+editorPath);await openFile(adapter,scenario,scenario.otherNamespaceFile);const other=await request({path:scenario.otherNamespaceFile},200);assert.equal(other.body.canWrite,false);return effects('other-file-save',()=>request({path:scenario.otherNamespaceFile,method:'PUT',etag:other.body.etag,body:JSON.stringify({...JSON.parse(other.body.text),title})},403))})
@@ -479,12 +442,6 @@ export async function runAmisP3OnPage(page,options,kind,control){
   assert.equal(diagnostics.events.length,raw.events)
   for(const put of [...report.requests])if(put.method==='PUT'&&put.opened&&!report.requests.some(row=>row.requestId===put.opened.requestId&&row.documentId===put.opened.documentId))report.requests.push({...put.opened})
   report.requests=bindP3Requests(report.requests,diagnostics.events,options.base)
-  const parentDenied=report.checks.find(row=>row.id==='read-only-editor')?.observation?.parentDenied
-  if(parentDenied){
-   const matches=report.requests.filter(request=>request.path===parentDenied.path&&request.method==='GET'&&request.status===403)
-   assert.equal(matches.length,1,'Unique actual parent refusal required')
-   report.checks.find(row=>row.id==='read-only-editor').observation.parentDenied=matches[0]
-  }
   report.requests.push(...registerP3AutomaticRefusals(diagnostics.events,options).filter(row=>!report.requests.some(existing=>existing.requestId===row.requestId&&existing.documentId===row.documentId)))
   report.productionLogin=verifyP1CredentialSubmission(diagnostics.events,options.base,privateValue.account.username)
   report.diagnostics={integrity:diagnostics.integrity,...classifyP3Diagnostics(diagnostics,{base:options.base,requests:report.requests,browser:report}),finalEvidence:raw}

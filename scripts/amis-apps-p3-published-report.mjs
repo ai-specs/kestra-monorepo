@@ -35,14 +35,14 @@ export const p3TransportIds = Object.freeze([
   'P3-T04-visual-edit', 'P3-T05-offline-preview', 'P3-T06-save-readback',
   'P3-T07-dirty-navigation', 'P3-T08-invalid-json', 'P3-T09-invalid-root',
   'P3-T10-conflict-preserves-draft', 'P3-T11-save-failure',
-  'P3-T12-parent-readonly', 'P3-T13-no-external-network',
+  'P3-T12-related-resources-removed', 'P3-T13-no-external-network',
   'P3-T14-runtime-assets-separated', 'P3-T15-theme-locale-width-focus',
 ])
 
 export const p3ProductionIds = Object.freeze([
   'P3-P01-login-direct-refresh', 'P3-P02-tree-management-scope',
   'P3-P03-save-render-readback', 'P3-P04-readonly-denial',
-  'P3-P05-runtime-only-denial', 'P3-P06-parent-write-denial',
+  'P3-P05-runtime-only-denial', 'P3-P06-parent-access-denial',
   'P3-P07-target-substitution-denial', 'P3-P08-csrf-denial',
   'P3-P09-same-version-two-sessions', 'P3-P10-same-version-two-jvms',
   'P3-P11-external-change-before-save', 'P3-P12-revoke-refresh-logout',
@@ -121,18 +121,7 @@ export function validateP3ProductionArtifact(directory, expected) {
       }
     }
     if(row.id===p3ProductionIds[5]){
-      const boundary=evidence.parentBoundary;assert(boundary)
-      for(const key of ['directRead','parentTree','unreferenced'])assert.equal(boundary[key],403)
-      assert.equal(boundary.relatedRead,200);assert.equal(boundary.readonlyCodeUnchanged,true)
-      assert.equal(hash(boundary.sourceDocument.text),boundary.sourceDocument.sha256)
-      assert.equal(JSON.parse(boundary.sourceDocument.text).definitions.editorParent.$ref,'nsfile://'+boundary.targetPath)
-      assert.equal(boundary.readonlyCodeBefore,boundary.readonlyCodeAfter)
-      assert.deepEqual(JSON.parse(boundary.readonlyCodeBefore),JSON.parse(evidence.openedParent.text))
-      assert.equal(evidence.openedParent.namespace,boundary.targetNamespace);assert.equal(evidence.openedParent.readonly,true);assert.equal(evidence.openedParent.canWrite,false)
-      assert([403,404,405].includes(evidence.relatedWriteStatus))
-      const refusal=evidence.relatedWriteDenied;assert.deepEqual(refusal.responses.map(value=>[value.method,value.status]),[['PUT',evidence.relatedWriteStatus]])
-      const effects=refusal.sideEffects;assert(effects.windowMs>=5000&&effects.observations.length>=2);assert.deepEqual(effects.before,effects.after)
-      for(const observation of effects.observations)assert.deepEqual(observation.sources,effects.before)
+      assert.deepEqual(evidence.parentBoundary,{directRead:403,parentTree:403,relatedResourcesVisible:false})
     }
     if (row.id === p3ProductionIds[13]) {
       assert.equal(evidence.locked.status, 423)
@@ -248,18 +237,9 @@ print('editor snapshot matches published jar')`
     if(row.id==='P3-T08-invalid-json'){
       assert.equal(writes.length,0);assert.equal(evidence.observation.draft,'{\n  "type":');assert.match(evidence.observation.status,/Unexpected end of JSON input/)
     }
-    if(row.id==='P3-T12-parent-readonly'){
-      const value=evidence.observation.readonly,discovery=value?.discovery
-      assert(value&&discovery);assert.equal(writes.length,0)
-      assert.deepEqual(discovery.beforeClick.relatedReads,[])
-      assert.equal(discovery.beforeClick.inventory.filter(request=>request.url.includes('/related-file')).length,0)
-      assert.equal(discovery.forgedStatus,403);assert.equal(discovery.siblingStatus,403)
-      assert.deepEqual(discovery.rejected.relatedReads,[])
-      assert.equal(discovery.rejected.schema,discovery.beforeClick.schema);assert.equal(discovery.rejected.version,discovery.beforeClick.version)
-      assert.deepEqual(discovery.rejected.files,discovery.beforeClick.files)
-      assert.equal(value.after,value.before);assert.equal(evidence.observation.draft,value.before);assert.equal(value.saveDisabled,true)
-      assert.equal(value.parentBefore.readonly,true);assert.equal(value.parentBefore.canWrite,false)
-      assert.deepEqual(value.parentAfter,value.parentBefore)
+    if(row.id==='P3-T12-related-resources-removed'){
+      assert.equal(evidence.requests.filter(request=>request.url.includes('/related-file')).length,0)
+      assert.equal(writes.length,0)
     }
     if (row.id === 'P3-T04-visual-edit') {
       assert.equal(writes.length, 1); assert.equal(writes[0].status, 200)
