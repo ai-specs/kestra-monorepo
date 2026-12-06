@@ -1,35 +1,35 @@
 {
   "stage": "P3",
   "hostCommit": "4c5ba4d59ab231c00e84722aac4865c8074e0d01",
-  "amisCommit": "1db4ef5471146e0de635e8c1b6e99c72be3bd959",
+  "amisCommit": "2957d716057ae655b3a1f22e7a3e8e07361a185c",
   "rbacCommit": "f47fac84db66eb46231a2acf1db25bc1f4c39893",
   "hostImage": "ghcr.io/ai-specs/kestra-overlay@sha256:4a5096f0c22506c0ad58be3a87ab47f86af67ffc18424f5d02fbb00ee16e391c",
   "hostExecutableSha256": "a1308561fcb9e216d86070ddf741017557817b13ce3762a495817d897cedc369",
   "amisRelease": {
-    "id": 470804914,
-    "tagName": "commit-1db4ef5471146e0de635e8c1b6e99c72be3bd959",
-    "sourceRunId": 47592355062,
-    "publisherRunId": 47593848384,
+    "id": 471052723,
+    "tagName": "commit-2957d716057ae655b3a1f22e7a3e8e07361a185c",
+    "sourceRunId": 47631520164,
+    "publisherRunId": 47632966291,
     "assets": {
       "jar": {
-        "id": 839014247,
+        "id": 840281678,
         "name": "kestra-amis-apps.jar",
-        "digest": "sha256:e642eae8879542c13b31d1b060f7a7501ae287abd2fc6b78e27e38e021a9780f"
+        "digest": "sha256:5e5d62e6a22eac6f0844fea8d111ff1a14060bc0335c95e81510ff0360d64944"
       },
       "bundle": {
-        "id": 839014343,
+        "id": 840281801,
         "name": "plugin-bundle.zip",
-        "digest": "sha256:89bfd45aae9b1dca2c7d352687cd6637d64ffd6e543a525beb501d22514a8ff0"
+        "digest": "sha256:e4cb030675226bbffffa47d4d48bdcbbc528cda6e65ac07bf9a4ba35d068306f"
       },
       "manifest": {
-        "id": 839014501,
+        "id": 840281977,
         "name": "plugin-release.json",
-        "digest": "sha256:375321bfa329dc1ea65e2a9af5820313d83f25b711c8e8178edd0be98590acef"
+        "digest": "sha256:c6cd0b57d9398d84f27cb274607e0f84a8dfd4b8b4d21d9c8bc4c509d9b8023f"
       },
       "checksums": {
-        "id": 839014571,
+        "id": 840282049,
         "name": "SHA256SUMS",
-        "digest": "sha256:cbe4e544b547e3b5a5fee4826e24d048074d05721b19159dd4c249aa22279848"
+        "digest": "sha256:9207edda1c5dc71e5638c1acb98e5f38f7b239c744966bfcbe29d4086e913efd"
       }
     }
   },
@@ -61,7 +61,7 @@
       }
     }
   },
-  "amisJarSha256": "e642eae8879542c13b31d1b060f7a7501ae287abd2fc6b78e27e38e021a9780f",
+  "amisJarSha256": "5e5d62e6a22eac6f0844fea8d111ff1a14060bc0335c95e81510ff0360d64944",
   "rbacJarSha256": "dc4fd08151603b38675dc3d45c3797c2227c39d0b482edbaac3e33957da5f101",
   "expectedJavaTests": 399,
   "uiUnitTests": 252
