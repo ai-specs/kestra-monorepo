@@ -118,9 +118,13 @@ test('refreshed file abort requires actual response bytes and complete copied sc
  const response={...original,id:'file-response',kind:'http-response',status:200,observedAt:new Date(20).toISOString()}
  const aborted={...original,id:'file-aborted',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED',observedAt:new Date(30).toISOString()}
  const body={text:'{"type":"page","body":{"type":"form","api":"post:run"}}'},responseText=JSON.stringify(body)
- const browser={checks:[{id:'refresh-canonical-editor',status:'passed',observation:{fileRead:{requestId:'file-one',documentId:'refresh-document',path:new URL(url).pathname+new URL(url).search,body,responseText,responseSha256:createHash('sha256').update(responseText).digest('hex')},after:{draft:body.text}}}]}
+ const browser={checks:[{id:'refresh-canonical-editor',status:'passed',startedAt:5,completedAt:40,observation:{fileRead:{requestId:'file-one',documentId:'refresh-document',path:new URL(url).pathname+new URL(url).search,body,responseText,responseSha256:createHash('sha256').update(responseText).digest('hex')},after:{draft:body.text}}}]}
  assert.equal(classifyP3Diagnostics({integrity:[],events:[original,response,aborted]},{base,browser}).errors.length,0)
- for(const change of [value=>value.events.splice(1,1),value=>value.browser.checks[0].observation.fileRead.documentId='other',value=>value.browser.checks[0].observation.fileRead.responseSha256='0'.repeat(64),value=>value.browser.checks[0].observation.after.draft='{"type":"page"}']){
+ const duplicate={...aborted,id:'duplicate-aborted',requestId:'file-two',documentId:'duplicate-document',observedAt:new Date(25).toISOString()}
+ const duplicateRequest={...original,id:'duplicate-request',requestId:'file-two',documentId:'duplicate-document',observedAt:new Date(15).toISOString()}
+ const duplicateResponse={...response,id:'duplicate-response',requestId:'file-two',documentId:'duplicate-document',observedAt:new Date(20).toISOString()}
+ assert.equal(classifyP3Diagnostics({integrity:[],events:[duplicateRequest,duplicateResponse,duplicate]},{base,browser}).errors.length,0)
+ for(const change of [value=>value.events.splice(1,1),value=>value.browser.checks[0].observation.fileRead.responseSha256='0'.repeat(64),value=>value.browser.checks[0].observation.after.draft='{"type":"page"}',value=>{value.browser.checks[0].startedAt=30},value=>{value.browser.checks[0].completedAt=20}]){
   const value=structuredClone({events:[original,response,aborted],browser});change(value)
   assert.equal(classifyP3Diagnostics({integrity:[],events:value.events},{base,browser:value.browser}).errors.length,1)
  }

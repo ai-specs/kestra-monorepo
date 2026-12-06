@@ -89,10 +89,10 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
   try{assert.equal(hash(proof.responseText),proof.responseSha256);assert.deepEqual(JSON.parse(proof.responseText),proof.body);assert(Array.isArray(proof.body)&&proof.body.length);for(const entry of proof.body)assert(reopened.tree.some(node=>node.text===entry.path||node.text==='▸ '+entry.path))}catch{continue}
   classifications.push({id:event.id,kind:'completed-tree-response-with-reopened-nodes',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
  }
- const refreshProof=browser?.checks?.find(row=>row.id==='refresh-canonical-editor'&&row.status==='passed')?.observation
+ const refreshCheck=browser?.checks?.find(row=>row.id==='refresh-canonical-editor'&&row.status==='passed'),refreshProof=refreshCheck?.observation
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
   const proof=refreshProof?.fileRead
-  if(!proof||proof.requestId!==event.requestId||proof.documentId!==event.documentId||base+proof.path!==event.url)continue
+  if(!proof||base+proof.path!==event.url||!Number.isFinite(refreshCheck.startedAt)||!Number.isFinite(refreshCheck.completedAt)||Date.parse(event.observedAt)<=refreshCheck.startedAt||Date.parse(event.observedAt)>=refreshCheck.completedAt)continue
   const response=events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
   const original=events.find(row=>row.kind==='request'&&same(row,event)&&row.method==='GET')
   if(!response||!original||Date.parse(response.observedAt)>Date.parse(event.observedAt))continue
