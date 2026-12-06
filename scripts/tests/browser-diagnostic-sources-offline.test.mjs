@@ -209,7 +209,8 @@ test('concurrent dashboard body abort logs require a complete same-unload cohort
  for(let i=0;i<2;i++)events.push(event('console'+i,'console-error',{requestId:undefined,documentUrl,message:'TypeError: 200 Failed to fetch',stack:[{url:base+'/ui/assets/mf-shared-frozen.js',functionName:'logError',line:0}]}))
  events.push(navigation)
  assert.equal(run(events).errors.length,0)
- for(const mutate of [x=>x.pop(),x=>{x[4].status=403},x=>{x[5].documentId='other'},x=>{x[7].observedAt=time(101)},x=>{x[7].stack[0].url=base+'/ui/assets/business.js'},x=>x.splice(7,1),x=>{x[3].frameId='other'}]) {
+ const scheduled=structuredClone(events);scheduled[6].observedAt=time(101);scheduled[7].observedAt=time(101);assert.equal(run(scheduled).errors.length,0)
+ for(const mutate of [x=>x.pop(),x=>{x[4].status=403},x=>{x[5].documentId='other'},x=>{x[7].observedAt=time(120)},x=>{x[7].stack[0].url=base+'/ui/assets/business.js'},x=>x.splice(7,1),x=>{x[3].frameId='other'}]) {
   const changed=structuredClone(events);mutate(changed);assert(run(changed).errors.length>0)
  }
 })
