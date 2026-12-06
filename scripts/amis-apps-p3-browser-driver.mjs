@@ -125,6 +125,12 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
   assert(request.requestId&&request.documentId)
   assert(events.some((event,index)=>index>events.indexOf(request)&&same(event,request)&&event.method===request.method&&['http-response','http-error','request-failed'].includes(event.kind)),'P3 business request lacks source-bound closure')
  }
+ for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
+  const request=requests.find(row=>same({...row,url:base+row.path},event)&&row.method==='GET'&&row.expectedStatuses?.includes(row.status)&&row.automaticRefusal)
+  const response=request&&events.find(row=>row.kind==='http-error'&&same(row,event)&&row.status===request.status)
+  if(!request||!response||!Number.isFinite(Date.parse(event.observedAt))||!Number.isFinite(Date.parse(response.observedAt))||Date.parse(response.observedAt)>Date.parse(event.observedAt))continue
+  classifications.push({id:event.id,kind:'expected-refusal-followed-by-browser-abort',requestId:event.requestId,documentId:event.documentId,status:request.status,responseEventId:response.id})
+ }
  for(const event of events){
   if(event.kind!=='http-error')continue
   const observed=requests.filter(row=>row.expectedStatuses?.includes(event.status)&&row.status===event.status&&row.method===event.method&&base+row.path===event.url&&row.requestId===event.requestId&&row.documentId===event.documentId)

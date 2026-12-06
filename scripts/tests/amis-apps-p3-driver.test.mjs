@@ -180,11 +180,16 @@ test('peer refuses save before prepare and wrong case without browser mutation',
 test('automatic tree refusal requires named case exact target and original document source',()=>{
  const value=options('B-runtime-only-account-cannot-use-editor')
  const url=base+'/company.amis.a/editor-app/editor-api/tree?namespace=company.amis.a&path=%2F'
- const original={...request,id:'tree-request',method:'GET',url,documentUrl:base+'/company.amis.a/editor-app/editor'}
- const refusal={...original,id:'tree-denial',kind:'http-error',status:403}
+ const original={...request,id:'tree-request',method:'GET',url,documentUrl:base+'/company.amis.a/editor-app/editor',observedAt:new Date(10).toISOString()}
+ const refusal={...original,id:'tree-denial',kind:'http-error',status:403,observedAt:new Date(20).toISOString()}
  const registered=registerP3AutomaticRefusals([original,refusal],value)
  assert.equal(registered.length,1)
- assert.deepEqual(classifyP3Diagnostics({integrity:[],events:[original,refusal]},{base,requests:registered}).errors,[])
+ const aborted={...original,id:'tree-aborted',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED',observedAt:new Date(30).toISOString()}
+ assert.deepEqual(classifyP3Diagnostics({integrity:[],events:[original,refusal,aborted]},{base,requests:registered}).errors,[])
+ for(const change of [value=>value.events[2].requestId='other',value=>value.events.splice(1,1),value=>value.events[2].observedAt=new Date(0).toISOString(),value=>value.requests[0].automaticRefusal=undefined]){
+  const value=structuredClone({events:[original,refusal,aborted],requests:registered});change(value)
+  assert.equal(classifyP3Diagnostics({integrity:[],events:value.events},{base,requests:value.requests}).errors.length,1)
+ }
  assert.deepEqual(registerP3AutomaticRefusals([original,refusal],options('B-readonly-account-opens-but-cannot-save')),[])
  for(const delta of [{url:url+'&extra=1'},{url:url.replace('%2F','%2Fother')},{documentUrl:base+'/unrelated'},{documentId:'other'}]){
   const altered={...original,...delta};assert.equal(registerP3AutomaticRefusals([altered,refusal],value).length,0)
