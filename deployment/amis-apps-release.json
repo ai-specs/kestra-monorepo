@@ -61,7 +61,7 @@
       }
     }
   },
-  "amisJarSha256": "5e5d62e6a22eac6f0844fea8d111ff1a14060bc0335c95e81510ff0360d64944",
+  "amisJarSha256": "0f50a0cfaa4ea731ed1693b7ae0290820464e804472ab7231647f10626e69a73",
   "rbacJarSha256": "dc4fd08151603b38675dc3d45c3797c2227c39d0b482edbaac3e33957da5f101",
   "expectedJavaTests": 399,
   "uiUnitTests": 252
