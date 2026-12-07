@@ -61,7 +61,7 @@
       },
       {
         "path": "/ui-extensions/app/x",
-        "status": 404,
+        "status": 403,
         "contentType": "application/problem+json"
       },
       {
@@ -423,7 +423,7 @@
         },
         {
           "path": "/ui-extensions/app/x",
-          "status": 404,
+          "status": 403,
           "contentType": "application/problem+json"
         },
         {
@@ -471,7 +471,7 @@
         },
         {
           "path": "/ui-extensions/app/x",
-          "status": 404,
+          "status": 403,
           "contentType": "application/problem+json"
         },
         {
@@ -519,7 +519,7 @@
         },
         {
           "path": "/ui-extensions/app/x",
-          "status": 404,
+          "status": 403,
           "contentType": "application/problem+json"
         },
         {
@@ -567,7 +567,7 @@
         },
         {
           "path": "/ui-extensions/app/x",
-          "status": 404,
+          "status": 403,
           "contentType": "application/problem+json"
         },
         {
@@ -615,7 +615,7 @@
         },
         {
           "path": "/ui-extensions/app/x",
-          "status": 404,
+          "status": 403,
           "contentType": "application/problem+json"
         },
         {
@@ -663,7 +663,7 @@
         },
         {
           "path": "/ui-extensions/app/x",
-          "status": 404,
+          "status": 403,
           "contentType": "application/problem+json"
         },
         {
@@ -711,7 +711,7 @@
         },
         {
           "path": "/ui-extensions/app/x",
-          "status": 404,
+          "status": 403,
           "contentType": "application/problem+json"
         },
         {
@@ -815,7 +815,7 @@
         },
         {
           "path": "/ui-extensions/app/x",
-          "status": 404,
+          "status": 403,
           "contentType": "application/problem+json"
         },
         {
