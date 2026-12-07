@@ -16,6 +16,11 @@ public final class OwnedFaultSelfTest {
     public static void main(String[] args) throws Exception {
         var overlap = new OwnedFaultRouteProvider("overlap", "owned-fault");
         if (overlap.match(HttpMethod.GET, "/company.amis/app/pages/home").isEmpty()) throw new AssertionError("AMIS metadata not matched");
+        if (overlap.match(HttpMethod.GET, "/company.amis/app/home").isEmpty()) throw new AssertionError("forwarded AMIS page not matched");
+        if (overlap.match(HttpMethod.GET, "/company.amis/app/").isEmpty()) throw new AssertionError("index alias not matched");
+        if (overlap.match(HttpMethod.GET, "/company.amis/app/bootstrap").isEmpty()) throw new AssertionError("bootstrap route not matched");
+        if (!overlap.match(HttpMethod.GET, "/company.amis/app/home").orElseThrow().documentReturn()) throw new AssertionError("forwarded page is not a document");
+        if (overlap.match(HttpMethod.GET, "/company.amis/app/a/b").isPresent()) throw new AssertionError("deep non-segment path matched");
         for (HttpMethod method : HttpMethod.values())
             if (overlap.match(method, "/company.amis.child/app/apis/run").isEmpty()) throw new AssertionError("method metadata not matched");
         if (overlap.match(null, "/company.amis/app/pages/home").isPresent() || overlap.match(HttpMethod.GET, null).isPresent()) throw new AssertionError("null metadata matched");

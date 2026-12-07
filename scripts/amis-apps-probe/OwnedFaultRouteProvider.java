@@ -32,7 +32,10 @@ public final class OwnedFaultRouteProvider implements HttpExtensionRouteProvider
     }
 
     static boolean metadataPath(String path) {
-        if (path == null || !path.matches("/company[.]amis(?:[.][A-Za-z0-9_-]+)*/[A-Za-z0-9][A-Za-z0-9._-]*/(?:pages|schemas|assets|apis|editor|editor-assets|editor-api)(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*"))
+        // Published AMIS surface: forwarded pages at /{namespace}/{flowId}/{pageId} (plus the
+        // trailing-slash index alias and the reserved bootstrap/editor ids) and the segmented
+        // schemas/assets/apis/editor routes. Deeper non-segment paths are not AMIS surface.
+        if (path == null || !path.matches("/company[.]amis(?:[.][A-Za-z0-9_-]+)*/[A-Za-z0-9][A-Za-z0-9._-]*(?:/(?:pages|schemas|assets|apis|editor|editor-assets|editor-api)(?:/[A-Za-z0-9][A-Za-z0-9._-]*)+|/[A-Za-z0-9_][A-Za-z0-9._-]*|/?)"))
             return false;
         for (String segment : path.split("/"))
             if (segment.equals(".") || segment.equals("..")) return false;
@@ -44,7 +47,10 @@ public final class OwnedFaultRouteProvider implements HttpExtensionRouteProvider
         if (mode.equals("throw-match")) throw new IllegalStateException("owned-match-fault");
         if (!mode.equals("overlap") && !mode.equals("duplicate-id")) return Optional.empty();
         String namespace = path.substring(1, path.indexOf('/', 1));
-        return Optional.of(new Target(namespace, method == HttpMethod.GET && path.contains("/pages/")));
+        // Bare Flow pages and /pages/ documents are navigation documents; segmented resources are not.
+        boolean document = method == HttpMethod.GET
+            && (path.contains("/pages/") || java.util.regex.Pattern.matches("/company[.]amis(?:[.][A-Za-z0-9_-]+)*/[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)?/?", path));
+        return Optional.of(new Target(namespace, document));
     }
 
     @Override public Publisher<MutableHttpResponse<?>> handle(HttpRequest<?> request, Target target) {
