@@ -51,7 +51,7 @@ export async function runAmisPermissionCases({base, actors, clientFactory = () =
   const pathFor = (namespace, kind, id) => `/${namespace}/${target.flowId}/${kind}/${id}`
   // Flow pages are forwarded at /{namespace}/{flowId}/{pageId}; `index` also answers the Flow root.
   const page = namespace => `/${namespace}/${target.flowId}/${target.pageId}`
-  const schema = namespace => pathFor(namespace, 'schemas', target.pageId)
+  const schema = namespace => `/${namespace}/${target.flowId}/schemas/amis/home.json`
   const api = namespace => pathFor(namespace, 'apis', target.apiId)
   assert(typeof target.missingPath === 'string' && target.missingPath.startsWith(`/${target.namespaceA}/`) && !/[\\%?#:]|\/\./.test(target.missingPath), 'Explicit known nonexistent in-scope missingPath required')
   assert(![page(target.namespaceA), schema(target.namespaceA), api(target.namespaceA)].includes(target.missingPath), 'missingPath must differ from known target')

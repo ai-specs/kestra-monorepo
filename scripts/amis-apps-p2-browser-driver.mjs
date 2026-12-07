@@ -40,7 +40,7 @@ export function classifyP2Diagnostics(diagnostics,{base,requests,browser}) {
   }
   if(event.kind==='request-failed'&&original(event)&&event.method==='GET'&&event.resourceType==='Fetch'&&event.cancelled===true&&event.message==='net::ERR_ABORTED'&&prefix){
    const request=original(event),index=events.indexOf(event),sourcePath=new URL(request.documentUrl??base).pathname
-   const exact=event.url===base+prefix+'/schemas/home'||['alpha','beta'].some(api=>event.url.startsWith(base+prefix+'/apis/'+api+'/executions/')&&browser.executionIds.includes(event.url.split('/').at(-1)))
+   const exact=event.url===base+prefix+'/schemas/p2/home.json'||['alpha','beta'].some(api=>event.url.startsWith(base+prefix+'/apis/'+api+'/executions/')&&browser.executionIds.includes(event.url.split('/').at(-1)))
    if(exact&&sourcePath===prefix+'/home'){
     if(name==='restart-reloads-declarations-and-confirmed-executions'){
      let proof

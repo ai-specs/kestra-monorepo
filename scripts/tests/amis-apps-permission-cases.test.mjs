@@ -38,12 +38,12 @@ function fixture(settings={}) {
         const poll=executions.get(path)
         if(poll){assert.equal(method,'GET');return response(200,{version:1,status:0,msg:'result',data:{message:poll.marker},executionId:poll.id,executionUrl:path,executionState:'SUCCESS',resultReady:true})}
         // Flow pages are forwarded at /{namespace}/{flowId}/{pageId}; schemas and APIs keep their segment.
-        const routed=/^\/([a-z0-9_.]+)\/([A-Za-z0-9._-]+)\/(schemas|apis)\/([A-Za-z0-9_-]+)$/.exec(path)
+        const routed=/^\/([a-z0-9_.]+)\/([A-Za-z0-9._-]+)\/(schemas|apis)\/([A-Za-z0-9_./-]+)$/.exec(path)
         const match=routed??/^\/([a-z0-9_.]+)\/([A-Za-z0-9._-]+)\/([A-Za-z0-9_-]+)$/.exec(path)
         assert(match,'exact production AMIS path')
         const [,namespace,flowId,kind,id]=routed?routed:[match[0],match[1],match[2],'pages',match[3]]
         assert.equal(method,kind==='apis'?'POST':'GET')
-        assert.equal(id,kind==='apis'?target.apiId:kind==='pages'&&flowId==='known-missing'?'home':target.pageId)
+        assert.equal(id,kind==='apis'?target.apiId:kind==='schemas'?'amis/home.json':kind==='pages'&&flowId==='known-missing'?'home':target.pageId)
         assert.equal(flowId,flowId==='known-missing'?'known-missing':target.flowId)
         const grants=plan.scopes.filter(scope=>subject.scopeKeys.includes(scope.key)).flatMap(scope=>scope.grants)
         const matches=pattern=>{
@@ -114,7 +114,7 @@ test('SYNTHETIC TRANSPORT complete seven REST case IDs, signed scopes, actual AP
   for(const row of report.cases.slice(0,2)) {
     const denial=row.observations.find(value=>value.kind==='deny')
     assert.equal(denial.before.generation,report.schemaPositiveControl.after.generation)
-    assert.equal(denial.positiveControls.schemaPath,'/company.amis.a/Greeting.v1/schemas/_home')
+    assert.equal(denial.positiveControls.schemaPath,'/company.amis.a/Greeting.v1/schemas/amis/home.json')
     assert.equal(denial.positiveControls.schemaIdentity.actor,'split')
   }
   for(const row of report.cases)for(const observation of row.observations.filter(value=>value.kind==='deny')){

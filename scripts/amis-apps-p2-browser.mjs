@@ -106,27 +106,27 @@ export async function runAmisP2BrowserCase(adapter,options) {
   await step('positive-control',async()=>{await submit('alpha');return results(['alpha'])})
   await step('csrf-denial',async()=>{await rpc('denial-begin');await http(api('alpha'),403,{method:'POST',body:{marker},csrf:false,revision});return rpc('denial-end')})
   if(id.startsWith('A-'))await step('anonymous-denial',async()=>{await adapter.goto(base+'/oidc/logout');await rpc('denial-begin');await http(api('alpha'),401,{method:'POST',body:{marker},csrf:false});return rpc('denial-end')})
-  if(id.startsWith('B-'))for(const key of ['entry-only','zero-grant'])await step('denial-'+key,async()=>{const actor=await control('account',{key});secrets.push(actor.password);adapter.redactSecrets?.([actor.password]);await login(actor);await rpc('denial-begin');await http(prefix+'/schemas/home',403);await http(api('alpha'),403,{method:'POST',body:{marker}});const effects=await rpc('denial-end');await adapter.click(await adapter.evaluate(()=>{const button=document.querySelector('button[data-testid="return-to-login"]');if(button?.getClientRects().length)return 'button[data-testid="return-to-login"]';const link=document.querySelector('a[href="/oidc/logout"]');if(!link?.getClientRects().length)throw Error('Visible denied-page logout absent');return 'a[href="/oidc/logout"]'}));await adapter.waitForFunction(p2Ready,{login:true});return effects})
+  if(id.startsWith('B-'))for(const key of ['entry-only','zero-grant'])await step('denial-'+key,async()=>{const actor=await control('account',{key});secrets.push(actor.password);adapter.redactSecrets?.([actor.password]);await login(actor);await rpc('denial-begin');await http(prefix+'/schemas/p2/home.json',403);await http(api('alpha'),403,{method:'POST',body:{marker}});const effects=await rpc('denial-end');await adapter.click(await adapter.evaluate(()=>{const button=document.querySelector('button[data-testid="return-to-login"]');if(button?.getClientRects().length)return 'button[data-testid="return-to-login"]';const link=document.querySelector('a[href="/oidc/logout"]');if(!link?.getClientRects().length)throw Error('Visible denied-page logout absent');return 'a[href="/oidc/logout"]'}));await adapter.waitForFunction(p2Ready,{login:true});return effects})
   if(id.startsWith('B-')){
    await step('revocation-refresh',async()=>{
     await login();await loaded();await rpc('prepare-refresh');await rpc('revoke');await rpc('denial-begin',{tokens:true})
     const refreshed=await rpc('refresh');assert.equal(refreshed.success,false);assert.equal(refreshed.status,400);assert.equal(refreshed.error,'invalid_grant');assert.equal(refreshed.credentialsUnchanged,true);assert.deepEqual(refreshed.after,refreshed.before)
-    await rpc('old-access-denial',{marker});const cookieDenials=[await http(prefix+'/schemas/home',401),await http(api('alpha'),401,{method:'POST',body:{marker}})]
+    await rpc('old-access-denial',{marker});const cookieDenials=[await http(prefix+'/schemas/p2/home.json',401),await http(api('alpha'),401,{method:'POST',body:{marker}})]
     return {cookieDenials,...await rpc('denial-end')}
    })
-   await step('revoked-subject-fresh-login-zero-scope',async()=>{const identity=await login();assert.deepEqual(identity.applicationGroupScopes,[]);await rpc('denial-begin');await http(prefix+'/schemas/home',403);await http(api('alpha'),403,{method:'POST',body:{marker}});return {identity,...await rpc('denial-end')}})
+   await step('revoked-subject-fresh-login-zero-scope',async()=>{const identity=await login();assert.deepEqual(identity.applicationGroupScopes,[]);await rpc('denial-begin');await http(prefix+'/schemas/p2/home.json',403);await http(api('alpha'),403,{method:'POST',body:{marker}});return {identity,...await rpc('denial-end')}})
   }
  }else if(name==='missing-and-invalid-output-fail-closed'){
   await step('missing-output-no-start',async()=>{await rpc('variant',{id:'missing-output'});await adapter.reload();await loaded();await rpc('denial-begin');await http(api('alpha'),409,{method:'POST',body:{marker,action:'save'},revision});return rpc('denial-end')})
   await step('invalid-output',async()=>{await rpc('variant',{id:'invalid-output'});await adapter.reload();await loaded();await submit('alpha');await adapter.waitForFunction(p2Ready,{settledError:{apiId:'alpha',text:'409'}});return snapshot()});await step('restore',()=>rpc('restore'))
  }else if(name==='schema-only-update-is-independently-observed'){
-  await step('raw-schema-original',async()=>{const source=await rpc('schema-bytes');const value=await http(prefix+'/schemas/home',200,{revision});return verifyP2SchemaBytes(value,Buffer.from(source.bytesBase64,'base64'),revision)})
-  await step('raw-schema-updated-without-flow-change',async()=>{const source=await rpc('schema-update');const value=await http(prefix+'/schemas/home',200,{revision});const result=verifyP2SchemaBytes(value,Buffer.from(source.bytesBase64,'base64'),revision);await submit('alpha');await results(['alpha']);return result});await step('restore-schema',()=>rpc('schema-restore'))
+  await step('raw-schema-original',async()=>{const source=await rpc('schema-bytes');const value=await http(prefix+'/schemas/p2/home.json',200,{revision});return verifyP2SchemaBytes(value,Buffer.from(source.bytesBase64,'base64'),revision)})
+  await step('raw-schema-updated-without-flow-change',async()=>{const source=await rpc('schema-update');const value=await http(prefix+'/schemas/p2/home.json',200,{revision});const result=verifyP2SchemaBytes(value,Buffer.from(source.bytesBase64,'base64'),revision);await submit('alpha');await results(['alpha']);return result});await step('restore-schema',()=>rpc('schema-restore'))
  }else if(name==='declaration-update-disable-delete-and-recovery'){
   for(const mutation of ['update','disable-trigger','disable-flow','delete'])await step(mutation,async()=>{
-   const before=await http(prefix+'/schemas/home',mutation==='delete'?409:200)
+   const before=await http(prefix+'/schemas/p2/home.json',mutation==='delete'?409:200)
    const changed=await rpc('mutation',{kind:mutation}),observations=[]
-   const target=mutation==='disable-trigger'?api('alpha'):prefix+'/schemas/home'
+   const target=mutation==='disable-trigger'?api('alpha'):prefix+'/schemas/p2/home.json'
    const method=mutation==='disable-trigger'?'POST':'GET',expectedStatus=mutation==='update'?200:mutation==='disable-trigger'?404:mutation==='delete'&&changed.repository.status===404?404:409
    let value,lastOld={at:changed.startedAt,status:before.status,revision:before.revision,phase:'before-management-write'},firstNew=null
    do{value=await adapter.evaluate(p2Http,{path:target,method,...(method==='POST'?{body:{marker}}:{})});report.requests.push(value);const observation={at:Date.now(),status:value.status,revision:value.revision};observations.push(observation)
@@ -142,7 +142,7 @@ export async function runAmisP2BrowserCase(adapter,options) {
   })
   await step('restore-and-execute',async()=>{await rpc('restore');await adapter.goto(base+prefix+'/home');await loaded();await submit('alpha');return results(['alpha'])})
  }else {
-  if(name==='flow-revision-change-rejects-stale-page-and-poll')await step('revision-header-syntax',async()=>{await rpc('denial-begin');for(const revision of ['0','01','+1','2147483648','1,2'])await http(prefix+'/schemas/home',400,{revision});return rpc('denial-end')})
+  if(name==='flow-revision-change-rejects-stale-page-and-poll')await step('revision-header-syntax',async()=>{await rpc('denial-begin');for(const revision of ['0','01','+1','2147483648','1,2'])await http(prefix+'/schemas/p2/home.json',400,{revision});return rpc('denial-end')})
   const single=name==='cross-flow-and-namespace-execution-rejected',apis=single?['alpha']:['alpha','beta']
   await step('explicit-submissions',async()=>{for(const a of apis)await submit(a,/parallel|cancel|restart|revision/.test(name)?'slow':'save');return snapshot()})
   if(/parallel|cancel|restart/.test(name)){
@@ -156,7 +156,7 @@ export async function runAmisP2BrowserCase(adapter,options) {
    await step('reload-without-post',async()=>{const before=report.trace.filter(r=>r.method==='POST').length;const deadline=Date.now()+10000;do{await retain();if(report.trace.every(row=>row.responses.length))break;await wait(25);}while(Date.now()<deadline);assert(report.trace.every(row=>row.responses.length),'Original polling requests must close before reload');await adapter.reload();await loaded();const state=await snapshot();const recovered=verifyP2Recovery(state.sessions,{...scenario,pageId:'home',apiIds:apis});assert.deepEqual(recovered,sessions);await retain();assert.equal(report.trace.filter(r=>r.method==='POST').length,before);return state})
    await step('resume-only-get',()=>resume(apis))
   }else if(name==='flow-revision-change-rejects-stale-page-and-poll'){
-   const sessions=await step('confirmed-before-update',()=>pending(apis));await step('stale-page-and-poll',async()=>{await rpc('mutation',{kind:'update'});await rpc('denial-begin');await http(api('alpha'),409,{method:'POST',body:{marker},revision});await http(prefix+'/schemas/home',409,{revision});for(const row of sessions)await http(row.value.apiUrl+'/executions/'+row.value.executionId,409);return rpc('denial-end')});await step('restore',()=>rpc('restore'))
+   const sessions=await step('confirmed-before-update',()=>pending(apis));await step('stale-page-and-poll',async()=>{await rpc('mutation',{kind:'update'});await rpc('denial-begin');await http(api('alpha'),409,{method:'POST',body:{marker},revision});await http(prefix+'/schemas/p2/home.json',409,{revision});for(const row of sessions)await http(row.value.apiUrl+'/executions/'+row.value.executionId,409);return rpc('denial-end')});await step('restore',()=>rpc('restore'))
   }else {
    await step('typed-isolated-results',()=>results(apis))
    if(name==='forged-api-and-cross-api-execution-rejected')await step('forged-and-cross-api',async()=>{await retain();const alpha=report.trace.find(r=>r.method==='GET'&&r.url.startsWith(base+api('alpha')+'/executions/'));assert(alpha);await rpc('denial-begin');await http(api('alpha'),400,{method:'POST',body:{apiId:'beta',marker},revision});await http(prefix+'/apis/forged',404,{method:'POST',body:{marker},revision});await http(api('beta')+'/executions/'+alpha.url.split('/').at(-1),404);return rpc('denial-end')})
