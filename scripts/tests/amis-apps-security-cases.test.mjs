@@ -7,7 +7,7 @@ import {amisFixtureFlow} from '../amis-apps-fixture.mjs'
 const base='https://security-unit.invalid:18129'
 // Explicit synthetic native problem fixture, not a response learned from a test server.
 const nativeValidationProblem = () => ({type:'https://kestra.io/docs/api-reference/problems/validation-failed',
-  title:'Validation failed',detail:'triggers[0].schema: Invalid schema reference'})
+  title:'Validation failed',detail:'triggers[0].html: Invalid schema reference'})
 const apiPath='/company.amis.a/Greeting.v1/apis/greet'
 const password='SYNTHETIC-PRIVATE-ACCOUNT-PASSWORD'
 const sources={database:'b'.repeat(64),queue:'c'.repeat(64),storage:'d'.repeat(64)}

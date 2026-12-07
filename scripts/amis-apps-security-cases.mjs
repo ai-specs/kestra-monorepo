@@ -146,8 +146,8 @@ export async function runAmisSecurityCases({mode,base,account,clientFactory=()=>
           const problem=await response.json()
           assert.equal(problem.type,'https://kestra.io/docs/api-reference/problems/validation-failed')
           assert.equal(problem.title,'Validation failed')
-          assert(typeof problem.detail==='string' && problem.detail.includes('triggers[0].schema:'), 'Schema declaration must be the rejected field')
-          observation.validation={type:problem.type,field:'triggers[0].schema'}
+          assert(typeof problem.detail==='string' && problem.detail.includes('triggers[0].html:'), 'HTML declaration must be the rejected field')
+          observation.validation={type:problem.type,field:'triggers[0].html'}
         } else
         if(forbiddenMarker) {
           const text=await response.text();assert(text.length<=1048576,'Denial response too large')
