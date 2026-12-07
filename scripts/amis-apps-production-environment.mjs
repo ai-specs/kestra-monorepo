@@ -8,7 +8,7 @@ import {createManagedAmisCompose} from './amis-apps-managed-compose.mjs'
 import {ProductionOAuthClient} from './production-oauth-client.mjs'
 import {AmisSideEffects} from './amis-apps-effects.mjs'
 import {planAmisActors, provisionAmisActors} from './amis-apps-actors.mjs'
-import {amisFixtureFlow, amisFixtureSchema} from './amis-apps-fixture.mjs'
+import {amisFixtureFlow, amisFixtureHtml, amisFixtureSchema} from './amis-apps-fixture.mjs'
 import {redactOwnedServiceLog} from './owned-service-log.mjs'
 
 const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex')
@@ -177,9 +177,9 @@ export function createAmisProductionEnvironment({directory, rootDirectory, selec
   async function seed() {
     assert(active)
     const session = await login(active.admin)
-    async function saveSchema(namespace, path, schema) {
+    async function saveSchema(namespace, path, schema, type = 'application/json') {
       const body = new FormData()
-      body.append('fileContent', new Blob([typeof schema === 'string' ? schema : JSON.stringify(schema)], {type: 'application/json'}), 'schema.json')
+      body.append('fileContent', new Blob([typeof schema === 'string' ? schema : JSON.stringify(schema)], {type}), type === 'text/html' ? 'page.html' : 'schema.json')
       const response = await session.request('/api/v1/main/namespaces/' + namespace + '/files?' + new URLSearchParams({path}), {method: 'POST', body})
       assert.equal(response.status, 200)
       await response.body?.cancel()
@@ -191,6 +191,9 @@ export function createAmisProductionEnvironment({directory, rootDirectory, selec
     await saveSchema('company.amis', '/amis/home.json', {...amisFixtureSchema(), title: 'Published AMIS parent schema'})
     await saveSchema('company.amis.a', '/amis/invalid.json', '{invalid-json')
     await saveSchema('company.amis.b', '/amis/sibling.json', {...amisFixtureSchema(), title: 'Sibling schema sentinel'})
+    for (const namespace of ['company.amis', 'company.amis.a', 'company.amis.b', 'company.amis.a.child', 'company.amis.b.child']) {
+      await saveSchema(namespace, '/amis/home.html', amisFixtureHtml(), 'text/html')
+    }
     const sources = [
       ...['company.amis.a', 'company.amis.b', 'company.amis.a.child', 'company.amis.b.child']
         .map(namespace => amisFixtureFlow({namespace, flowId: 'greeting'})),
@@ -199,8 +202,8 @@ export function createAmisProductionEnvironment({directory, rootDirectory, selec
         .replace('tasks:\n', 'tasks:\n  - id: wait\n    type: io.kestra.plugin.core.flow.Pause\n    pauseDuration: PT3S\n'),
       amisFixtureFlow({namespace: 'company.amis.a', flowId: 'sync-capacity', mode: 'SYNC', syncTimeout: 'PT5S'})
         .replace('tasks:\n', 'tasks:\n  - id: wait\n    type: io.kestra.plugin.core.flow.Pause\n    pauseDuration: PT3S\n'),
-      amisFixtureFlow({namespace: 'company.amis.a', flowId: 'invalid-schema'}).replace('nsfile:///amis/home.json', 'nsfile:///amis/invalid.json'),
-      amisFixtureFlow({namespace: 'company.amis.a', flowId: 'missing-schema'}).replace('nsfile:///amis/home.json', 'nsfile:///amis/sibling.json'),
+      amisFixtureFlow({namespace: 'company.amis.a', flowId: 'invalid-schema'}).replace('nsfile:///amis/home.html', 'nsfile:///amis/invalid.html'),
+      amisFixtureFlow({namespace: 'company.amis.a', flowId: 'missing-schema'}).replace('nsfile:///amis/home.html', 'nsfile:///amis/sibling.html'),
     ]
     for (const source of sources) {
       const response = await session.request('/api/v1/main/flows', {method: 'POST', headers: {'Content-Type': 'application/x-yaml'}, body: source})

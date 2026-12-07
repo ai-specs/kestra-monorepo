@@ -64,8 +64,8 @@
 ### AMIS 页面与 API
 
 按[部署指南](amis-apps-deployment.md)和锁定版本的公开示例，保存 `company.p1/p1-async`
-Flow 及 `/p1/controls.json` namespace file，再打开
-`http://localhost:8080/company.p1/p1-async/pages/home`。
+Flow 及 `/p1/home.html`、`/p1/home.json` namespace file，再打开
+`http://localhost:8080/company.p1/p1-async/home`。
 选择 Scenario 为 `save`，填写 Name、Category 并提交，预期出现 `Saved: <Name>`，
 并能在原生执行页面确认对应执行。更复杂的等待、失败、多页面/API场景按插件示例逐项尝试。
 不要把预期失败场景的错误提示当作应用整体故障，也不要只凭提示成功就认定执行与数据正确。

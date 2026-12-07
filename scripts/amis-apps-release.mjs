@@ -121,7 +121,9 @@ with zipfile.ZipFile(jar) as z:
  bean='META-INF/micronaut/io.micronaut.inject.BeanDefinitionReference/'
  intro='META-INF/micronaut/io.micronaut.core.beans.BeanIntrospectionReference/'
  beans=[n for n in names if n.startswith(bean) and not n.endswith('/')]; intros=[n for n in names if n.startswith(intro) and not n.endswith('/')]
- assert len(beans)==1 and beans[0].endswith('$AmisHttpRouteProvider$Definition'), 'bean index set differs'
+ assert sorted(beans)==sorted([bean+'io.kestra.plugin.amis.apps.runtime.$AmisHttpRouteProvider$Definition',
+  bean+'io.kestra.plugin.amis.apps.ui.$AmisPageCatalogController$Definition',
+  bean+'io.kestra.plugin.amis.apps.ui.$AmisUiExtensionProvider$Definition']), 'bean index set differs'
  assert sorted(intros)==sorted([intro+'io.kestra.plugin.amis.apps.$ApiTrigger$Introspection',intro+'io.kestra.plugin.amis.apps.$PageTrigger$Introspection']), 'introspection index set differs'
  services=z.read('META-INF/services/io.kestra.core.models.Plugin').decode().splitlines(); assert sorted([x for x in services if x])==['io.kestra.plugin.amis.apps.ApiTrigger','io.kestra.plugin.amis.apps.PageTrigger'], 'Plugin services differ'
  for path,digest in assets.items():

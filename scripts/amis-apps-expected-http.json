@@ -6,43 +6,43 @@
   "nativeCases": {
     "A": [
       {
-        "path": "/ui/main/page/x",
+        "path": "/ui/main/x",
         "status": 200,
         "contentType": "text/html",
         "marker": "id=\"app\""
       },
       {
-        "path": "/ui-extensions/app/pages/x",
-        "status": 400,
-        "contentType": "application/problem+json"
-      },
-      {
-        "path": "/api/v1/api/x",
+        "path": "/ui-extensions/app/x",
         "status": 404,
         "contentType": "application/problem+json"
       },
       {
-        "path": "/oidc/app/pages/x",
+        "path": "/api/v1/x",
         "status": 404,
         "contentType": "application/problem+json"
       },
       {
-        "path": "/oauth/app/pages/x",
+        "path": "/oidc/app/x",
         "status": 404,
         "contentType": "application/problem+json"
       },
       {
-        "path": "/.well-known/app/pages/x",
+        "path": "/oauth/app/x",
         "status": 404,
         "contentType": "application/problem+json"
       },
       {
-        "path": "/static/app/pages/x",
+        "path": "/.well-known/app/x",
         "status": 404,
         "contentType": "application/problem+json"
       },
       {
-        "path": "/swagger/app/pages/x",
+        "path": "/static/app/x",
+        "status": 404,
+        "contentType": "application/problem+json"
+      },
+      {
+        "path": "/swagger/app/x",
         "status": 404,
         "contentType": "application/problem+json"
       },
@@ -54,43 +54,43 @@
     ],
     "B": [
       {
-        "path": "/ui/main/page/x",
+        "path": "/ui/main/x",
         "status": 200,
         "contentType": "text/html",
         "marker": "id=\"app\""
       },
       {
-        "path": "/ui-extensions/app/pages/x",
-        "status": 400,
+        "path": "/ui-extensions/app/x",
+        "status": 404,
         "contentType": "application/problem+json"
       },
       {
-        "path": "/api/v1/api/x",
+        "path": "/api/v1/x",
         "status": 403,
         "contentType": "application/problem+json"
       },
       {
-        "path": "/oidc/app/pages/x",
+        "path": "/oidc/app/x",
         "status": 403,
         "contentType": "application/problem+json"
       },
       {
-        "path": "/oauth/app/pages/x",
+        "path": "/oauth/app/x",
         "status": 403,
         "contentType": "application/problem+json"
       },
       {
-        "path": "/.well-known/app/pages/x",
+        "path": "/.well-known/app/x",
         "status": 403,
         "contentType": "application/problem+json"
       },
       {
-        "path": "/static/app/pages/x",
+        "path": "/static/app/x",
         "status": 403,
         "contentType": "application/problem+json"
       },
       {
-        "path": "/swagger/app/pages/x",
+        "path": "/swagger/app/x",
         "status": 403,
         "contentType": "application/problem+json"
       },
@@ -126,43 +126,43 @@
     "A": {
       "missing-extension": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
-          "contentType": "application/problem+json"
-        },
-        {
-          "path": "/api/v1/api/x",
+          "path": "/ui-extensions/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/api/v1/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/static/app/x",
+          "status": 404,
+          "contentType": "application/problem+json"
+        },
+        {
+          "path": "/swagger/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
@@ -174,43 +174,43 @@
       ],
       "disabled-extension": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
-          "contentType": "application/problem+json"
-        },
-        {
-          "path": "/api/v1/api/x",
+          "path": "/ui-extensions/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/api/v1/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/static/app/x",
+          "status": 404,
+          "contentType": "application/problem+json"
+        },
+        {
+          "path": "/swagger/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
@@ -222,43 +222,43 @@
       ],
       "missing-route-provider": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
-          "contentType": "application/problem+json"
-        },
-        {
-          "path": "/api/v1/api/x",
+          "path": "/ui-extensions/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/api/v1/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/static/app/x",
+          "status": 404,
+          "contentType": "application/problem+json"
+        },
+        {
+          "path": "/swagger/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
@@ -270,43 +270,43 @@
       ],
       "overlap": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
-          "contentType": "application/problem+json"
-        },
-        {
-          "path": "/api/v1/api/x",
+          "path": "/ui-extensions/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/api/v1/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/static/app/x",
+          "status": 404,
+          "contentType": "application/problem+json"
+        },
+        {
+          "path": "/swagger/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
@@ -318,43 +318,43 @@
       ],
       "duplicate-id": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
-          "contentType": "application/problem+json"
-        },
-        {
-          "path": "/api/v1/api/x",
+          "path": "/ui-extensions/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/api/v1/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/static/app/x",
+          "status": 404,
+          "contentType": "application/problem+json"
+        },
+        {
+          "path": "/swagger/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
@@ -366,43 +366,43 @@
       ],
       "throw-match": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
-          "contentType": "application/problem+json"
-        },
-        {
-          "path": "/api/v1/api/x",
+          "path": "/ui-extensions/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/api/v1/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/static/app/x",
+          "status": 404,
+          "contentType": "application/problem+json"
+        },
+        {
+          "path": "/swagger/app/x",
           "status": 404,
           "contentType": "application/problem+json"
         },
@@ -416,43 +416,43 @@
     "B": {
       "missing-extension": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
+          "path": "/ui-extensions/app/x",
+          "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/api/v1/api/x",
+          "path": "/api/v1/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/static/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/swagger/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
@@ -464,43 +464,43 @@
       ],
       "disabled-extension": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
+          "path": "/ui-extensions/app/x",
+          "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/api/v1/api/x",
+          "path": "/api/v1/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/static/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/swagger/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
@@ -512,43 +512,43 @@
       ],
       "missing-route-provider": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
+          "path": "/ui-extensions/app/x",
+          "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/api/v1/api/x",
+          "path": "/api/v1/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/static/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/swagger/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
@@ -560,43 +560,43 @@
       ],
       "overlap": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
+          "path": "/ui-extensions/app/x",
+          "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/api/v1/api/x",
+          "path": "/api/v1/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/static/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/swagger/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
@@ -608,43 +608,43 @@
       ],
       "duplicate-id": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
+          "path": "/ui-extensions/app/x",
+          "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/api/v1/api/x",
+          "path": "/api/v1/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/static/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/swagger/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
@@ -656,43 +656,43 @@
       ],
       "throw-match": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
+          "path": "/ui-extensions/app/x",
+          "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/api/v1/api/x",
+          "path": "/api/v1/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/static/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/swagger/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
@@ -704,43 +704,43 @@
       ],
       "unavailable-authorization": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
+          "path": "/ui-extensions/app/x",
+          "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/api/v1/api/x",
+          "path": "/api/v1/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/static/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/swagger/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
@@ -752,49 +752,49 @@
       ],
       "missing-authorization": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 307,
           "contentType": null,
           "location": "/oidc/logout"
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
+          "path": "/ui-extensions/app/x",
+          "status": 404,
           "contentType": "application/problem+json",
           "location": null
         },
         {
-          "path": "/api/v1/api/x",
+          "path": "/api/v1/x",
           "status": 401,
           "contentType": "application/problem+json",
           "location": null
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 401,
           "contentType": "application/problem+json",
           "location": null
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 403,
           "contentType": "application/problem+json",
           "location": null
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 403,
           "contentType": "application/problem+json",
           "location": null
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/static/app/x",
           "status": 401,
           "contentType": "application/problem+json",
           "location": null
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/swagger/app/x",
           "status": 401,
           "contentType": "application/problem+json",
           "location": null
@@ -808,43 +808,43 @@
       ],
       "duplicate-authorization": [
         {
-          "path": "/ui/main/page/x",
+          "path": "/ui/main/x",
           "status": 200,
           "contentType": "text/html",
           "marker": "id=\"app\""
         },
         {
-          "path": "/ui-extensions/app/pages/x",
-          "status": 400,
+          "path": "/ui-extensions/app/x",
+          "status": 404,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/api/v1/api/x",
+          "path": "/api/v1/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oidc/app/pages/x",
+          "path": "/oidc/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/oauth/app/pages/x",
+          "path": "/oauth/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/.well-known/app/pages/x",
+          "path": "/.well-known/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/static/app/pages/x",
+          "path": "/static/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
         {
-          "path": "/swagger/app/pages/x",
+          "path": "/swagger/app/x",
           "status": 403,
           "contentType": "application/problem+json"
         },
@@ -857,7 +857,7 @@
     }
   },
   "evidenceBasis": {
-    "healthyA": "p0-native-baseline/native-A-observations.json (main-reported actual observation)",
+    "healthyA": "p0-native-baseline/native-A-observations.json (main-reported actual observation) for the former 4-segment shapes; 2026-12-07 re-observed for the current 3-segment shapes on an exclusive local stack with formal host digest sha256:4a5096f0c22506c0ad58be3a87ab47f86af67ffc18424f5d02fbb00ee16e391c and the HTML-forwarding AMIS jar 0f50a0cfaa4ea731ed1693b7ae0290820464e804472ab7231647f10626e69a73: /ui/main/x 200 text/html id=\"app\", /ui-extensions/app/x 404 (native handler result; the former /pages/x shape answered 400), the other reserved prefixes 404, /ping 200",
     "healthyB": "p0-mode-b-final/native-B-observations.json (main-reported actual allow-a observation)",
     "hostCommit": "8f7b7b85e6ab35cc6a3862ae92d64332af145d58",
     "zeroGrantDenialText": {
@@ -882,7 +882,8 @@
         "missing-route-provider reuses disabled-extension variant",
         "duplicate-id and throw-match use published dispatcher failure semantics"
       ]
-    }
+    },
+    "shapeNote": "Reserved-prefix probes use the exact shape of the AMIS page route /{namespace}/{flowId}/{pageId}. Mode B and fault matrices keep the previously adjudicated per-class semantics (RBAC deny 403, missing authentication 401, SPA logout redirect 307); only the ui-extensions handler result changed with the shape and is expected as the observed 404. The root Compose acceptance re-observes every cell and fails closed on any difference."
   },
   "pendingAdjudication": []
 }

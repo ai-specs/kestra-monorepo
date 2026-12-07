@@ -21,7 +21,8 @@ P0 历史交付对应根仓 `6030704`、成功 CI `45865697765`，主控已下�
 
 在当前部署项目中增加独立扩展功能集 `kestra-plugin-amis-apps`。一个独立 Flow
 承载一个 AMIS 应用：页面声明、页面所需 API 和执行逻辑均归属于该 Flow。
-页面使用 AMIS JSON schema 描述。新增或修改应用不需要为该应用编译和发布前端包；
+页面由 Flow 命名空间中的 HTML 文档承载；HTML 加载扩展提供的固定 AMIS 运行时，并引用
+同命名空间的独立 JSON schema。新增或修改应用不需要为该应用编译和发布前端包；
 扩展自身的固定前端运行时仍按独立仓规则构建和发布。
 
 目标参照为 `~/dsh-monorepo/app-kestra`。它只用于理解用户目标，不是实现参照。
@@ -71,8 +72,12 @@ P0 历史交付对应根仓 `6030704`、成功 CI `45865697765`，主控已下�
   只保护页面而让 API 直接进入 Flow 解析或执行链，也不能通过直接请求 API 绕过页面入口门。
 - route 只是把 URL 解析到 Flow 及其声明的机制，不是另一个配置或业务事实来源。
   修改、禁用或删除 Flow 及其声明后，入口行为必须与当前 Flow 状态一致。
-- 页面 schema 只允许当前 namespace 或父级 namespace 的 `nsfile:///` 文件。
+- 页面 HTML 和 schema 只允许当前 namespace 或父级 namespace 的 `nsfile:///` 文件。
   不允许引用兄弟或无关 namespace，不允许通过路径穿越扩大解析范围。
+- `PageTrigger` 声明 `pageId` 和 `html`；HTML 文档通过 `<meta name="amis-schema">`
+  指向独立 JSON schema。`index` 页面同时响应 `/{namespace}/{flow_id}/` 和
+  `/{namespace}/{flow_id}/index`；页面不存在时优先使用同一 Flow 的 `404` 页面，
+  没有则返回普通 404。
 - API 必须认证，不支持匿名。执行模式默认 `ASYNC`，`SYNC` 必须显式声明。
   不以 SSE 作为 API 契约。
 - 页面访问、API 调用和执行结果必须关联到同一个承载 Flow，不能用一个 Flow
@@ -134,7 +139,7 @@ overlay 不承载 AMIS schema、页面/API 声明或应用业务。
 | 1 | 对 PageTrigger 页面 URL 和 ApiTrigger API URL 统一判断当前可信身份及 scope 是否具有进入 AMIS URL 解析的入口能力；此时不查询 namespace、Flow、schema 或 Flow 执行权限 | overlay 提供通用门；RBAC 提供统一权限评估；AMIS 提供能力及范围 |
 | 2 | 第一门允许后，按 namespace、Flow ID 解析并查找对应 Flow 和声明路由；不存在时正常返回 404 | AMIS Apps |
 | 3 | 找到目标后，验证该具体 Flow 的执行权限；拒绝时停止 | AMIS 通过公开机制调用 RBAC 的既有 Flow 授权 |
-| 4 | 两道门均允许后，读取声明 schema、提供页面或触发 API 执行 | AMIS Apps；实际执行使用现有宿主执行链 |
+| 4 | 两道门均允许后，读取声明 HTML 与 schema、提供页面或触发 API 执行 | AMIS Apps；实际执行使用现有宿主执行链 |
 | 5 | 后续访问继续接受当前权限、撤权和适用的执行输出检查，不能沿用过期入口许可 | overlay、RBAC、AMIS 按各自职责共同完成 |
 
 第一道门拒绝时不得查找目标，也不能通过不同响应透露 Flow 是否存在。
@@ -267,8 +272,11 @@ P4 是完整能力集合的最终验收，不延迟 P0–P3 的依赖发布和�
 - Flow 声明页面入口和 API 入口；PageTrigger/ApiTrigger 可以作为参考命名，但不固定
   Java 类型名称。
 - 第一层入口能力门同时覆盖页面 URL 和 API URL，并严格执行本需求第 5 节顺序。
-- 页面 URL 使用 `/{namespace}/{flow_id}/...`，原生 Kestra URL 优先。
-- 页面入口完成登录、schema 读取和 AMIS JSON 渲染。
+- 页面 URL 使用 `/{namespace}/{flow_id}/{pageId}`；`index` 同时响应
+  `/{namespace}/{flow_id}/` 和 `/{namespace}/{flow_id}/index`，原生 Kestra URL 优先。
+- 页面入口完成登录、HTML 转发、schema 读取和 AMIS JSON 渲染。
+- 转发的 HTML 不内嵌运行时契约；运行时从同 Flow 的 `bootstrap` 路由取得启用声明、版本和
+  服务器等待上限，页面作者只需提供 HTML 和 schema。
 - schema 使用当前或父级 namespace 的 `nsfile:///`；兄弟 namespace、路径穿越和非法
   schema 请求失败关闭。
 - API 使用认证请求创建承载 Flow 的 execution；默认 ASYNC，返回稳定的 execution 标识
@@ -318,7 +326,7 @@ P1 必须使用真实浏览器和真实 Flow execution。组件存在、mock API
 - 同一 Flow 的首页、第二页面和页面间导航。
 - 同一 Flow 声明多个 API，页面分别调用不同 API。
 - API 路由身份不能由请求体伪造；路由解析结果必须优先于 body 中的同名字段。
-- 页面 schema API 返回完整 AMIS schema 对象，并能被页面原生加载。
+- schema 路由返回完整 AMIS schema 对象，并能被页面原生加载；HTML 原样转发并保留生产 CSRF/CSP。
 - 多个 API 分支互不串数据，响应不泄漏其他分支的输出。
 - 公开契约定义 API、execution 与结果来源的绑定，不能仅证明 execution 属于同一
   Flow。用同 Flow 的 A/B API 不同结果验证交叉 execution ID、伪造 API ID、缺失/
@@ -341,8 +349,8 @@ P2 必须保留每个 API、页面和 Flow 的明确来源证据，并验证跨 
 
 - 独立编辑器入口，不与宿主原生 UI 文档混用。
 - namespace file 树和页面列表。
-- 打开 JSON schema、AMIS 可视化编辑、预览、保存和刷新读回。
-- 已声明页面的文件项可从文件树在新标签页直达该 PageTrigger 的正式页面 URL；该动作只是打开入口，不改变授权或事实来源。
+- 打开 HTML 同名的 JSON schema、AMIS 可视化编辑、预览、保存和刷新读回。
+- 已声明页面的文件项可从文件树在新标签页直达该 PageTrigger 的正式页面 URL（`/{namespace}/{flow_id}/{pageId}`）；该动作只是打开入口，不改变授权或事实来源。
 - 保存操作使用生产认证、CSRF 和现有 schema 写入边界。
 - 编辑器和渲染页面的前端构建产物分离；渲染页面不加载编辑器大包。
 - 明暗主题、中文/英文、窄屏、键盘焦点和错误状态。

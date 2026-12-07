@@ -71,7 +71,7 @@ export async function runAmisAppsBrowser(adapter, options) {
   }
   const secrets = [account.password, nextAccount?.password].filter(Boolean)
   adapter.redactSecrets(secrets)
-  const path = `/${namespace}/${flowId}/pages/${pageId}`
+  const path = `/${namespace}/${flowId}/${pageId}`
   const submitText = options.submitText ?? 'Submit'
   const submitSelector = 'button:text-is(' + JSON.stringify(submitText) + ')'
   const configuredTitle = options.schemaTitle ?? 'AMIS production acceptance'

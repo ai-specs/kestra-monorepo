@@ -336,10 +336,10 @@ export async function runAmisP0(options, dependencies={}) {
       outputCase={kind:'output-access',...target,executionId:execution.id,path:amisApiPath(target)+'/executions/'+execution.id,marker:marker+'-native',expectedStatus:404,seeded:true}
     }
     const schemaCases=[
-      {id:'sibling',kind:'sibling',path:`/${target.namespace}/missing-schema/schemas/home`,expectedStatus:404,seeded:true},
-      {id:'invalid-schema',kind:'invalid-schema',path:`/${target.namespace}/invalid-schema/schemas/home`,expectedStatus:400,seeded:true},
+      {id:'sibling',kind:'sibling',path:`/${target.namespace}/missing-schema/schemas/amis/sibling.json`,expectedStatus:404,seeded:true},
+      {id:'invalid-schema',kind:'invalid-schema',path:`/${target.namespace}/invalid-schema/schemas/amis/invalid.json`,expectedStatus:400,seeded:true},
       ...[['authority','nsfile://evil/home.json'],['traversal','nsfile:///../home.json']].map(([kind,uri])=>({id:kind,kind,phase:'declaration-validation',path:'/api/v1/main/flows',expectedStatus:422,seeded:true,
-        source:amisFixtureFlow({namespace:target.namespace,flowId:'invalid-'+kind}).replace('nsfile:///amis/home.json',uri)}))]
+        source:amisFixtureFlow({namespace:target.namespace,flowId:'invalid-'+kind}).replace('nsfile:///amis/home.html',uri)}))]
     const result={...target,conflictingApiId:'forged-api',markers:Object.fromEntries(['anonymous','missingCsrf','invalidCsrf','crossOrigin','routeIdentity'].map(key=>[key,`p0-${value.toLowerCase()}-${key}`])),
       foreignCases:[{kind:'foreign-execution',...foreign,executionId:other.executionId,path:amisApiPath(target)+'/executions/'+other.executionId,marker,expectedStatus:404,seeded:true},outputCase],schemaCases}
     securityTargets.set(value,{target:result,schemaAdminClient:admin})
@@ -384,7 +384,7 @@ export async function runAmisP0(options, dependencies={}) {
     }
     if(id==='B-page-and-api-both-gates-allowed'||id.endsWith('default-async-real-execution-and-bounded-poll')) {
       const session=await env.login(account()),signed=await identity(session,account()),marker=`p0-${value.toLowerCase()}-async-${++serial}`
-      const page=await session.request(`/${target.namespace}/${target.flowId}/pages/${target.pageId}`);assert.equal(page.status,200);await page.body?.cancel()
+      const page=await session.request(`/${target.namespace}/${target.flowId}/${target.pageId}`);assert.equal(page.status,200);await page.body?.cancel()
       const result=await invokeAmisApi(session,{...target,inputs:{name:marker},expectedData:{message:marker}})
       if(id.endsWith('default-async-real-execution-and-bounded-poll'))assert.equal(result.observations[0]?.status,202,'Default ASYNC must acknowledge pending before polling')
       const rows=await env.current.effects.executionDetails(marker);assert.equal(rows.length,1);assert.equal(rows[0].id,result.executionId)
@@ -412,11 +412,11 @@ export async function runAmisP0(options, dependencies={}) {
       capture('outside-entry-boundary',{namespace:'company2',flowId:target.flowId,
         targetExistenceRequired:false,reason:'Entry capability denies before Flow lookup; the permission fragment checks 403 and zero lookup counters. No outside-scope seed write is authorized or attempted.'})
       return moduleFns.permission({base:env.base,actors:env.current.actors,effects:env.current.effects,probe:env.probe,
-        target:{namespaceA:'company.amis.a',namespaceB:'company.amis.b',namespaceOutside:'company2',flowId:'greeting',pageId:'home',apiId:'greet',marker:'p0-permission',missingPath:'/company.amis.a/missing-flow/pages/home'},persist})
+        target:{namespaceA:'company.amis.a',namespaceB:'company.amis.b',namespaceOutside:'company2',flowId:'greeting',pageId:'home',apiId:'greet',marker:'p0-permission',missingPath:'/company.amis.a/missing-flow/home'},persist})
     })
     else if(id.includes('parent-schema-render')) {
       const result=await browser(value);if(result.error)throw result.error
-      const selected=account(),session=await env.login(selected),schema=await session.request(`/${target.namespace}/${target.flowId}/schemas/home`)
+      const selected=account(),session=await env.login(selected),schema=await session.request(`/${target.namespace}/${target.flowId}/schemas/amis/home.json`)
       assert.equal(schema.status,200);const document=await schema.json();assert.equal(document.title,'Published AMIS parent schema')
       return {row:{status:'passed',browser:result.report,schema:document,attachments:result.report.attachments},evidence:result.evidence}
     }else {

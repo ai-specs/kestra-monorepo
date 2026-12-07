@@ -22,8 +22,8 @@ function fixture(mode='B',fault={}) {
       {kind:'output-access',seeded:true,namespace:'company.amis.a',flowId:'Greeting.v1',apiId:'greet',executionId:'output-denied-exec',path:apiPath+'/executions/output-denied-exec',expectedStatus:403,marker:'PRIVATE-DENIED-OUTPUT-MARKER'}],
     schemaCases:[
       {kind:'sibling',id:'sibling-schema',seeded:true,path:'/company.amis.a/Greeting.v1/schemas/sibling',expectedStatus:403},
-      {kind:'authority',id:'authority-schema',seeded:true,phase:'declaration-validation',path:'/api/v1/main/flows',source:amisFixtureFlow({namespace:'company.amis.a',flowId:'invalid-authority'}).replace('nsfile:///amis/home.json','nsfile://company.amis.b/amis/home.json'),expectedStatus:422},
-      {kind:'traversal',id:'traversal-schema',seeded:true,phase:'declaration-validation',path:'/api/v1/main/flows',source:amisFixtureFlow({namespace:'company.amis.a',flowId:'invalid-traversal'}).replace('nsfile:///amis/home.json','nsfile:///amis/../private.json'),expectedStatus:422},
+      {kind:'authority',id:'authority-schema',seeded:true,phase:'declaration-validation',path:'/api/v1/main/flows',source:amisFixtureFlow({namespace:'company.amis.a',flowId:'invalid-authority'}).replace('nsfile:///amis/home.html','nsfile://company.amis.b/amis/home.html'),expectedStatus:422},
+      {kind:'traversal',id:'traversal-schema',seeded:true,phase:'declaration-validation',path:'/api/v1/main/flows',source:amisFixtureFlow({namespace:'company.amis.a',flowId:'invalid-traversal'}).replace('nsfile:///amis/home.html','nsfile:///amis/../private.html'),expectedStatus:422},
       {kind:'invalid-schema',id:'invalid-json-schema',seeded:true,path:'/company.amis.a/Greeting.v1/schemas/invalid',expectedStatus:400}]
   }
   const counter={generation:'SYNTHETIC-process-1',integrity:'ok',readiness:{flowRepositoryListener:true,flowMetaStoreListener:true,storageListener:true,namespaceFactoryListener:true,authorizationListener:true},flowLookup:0,flowMeta:0,schemaStorage:0,namespaceResolve:0,flowAuthorization:0}
@@ -232,7 +232,7 @@ test('SYNTHETIC declaration rejection cannot be replaced by an authorization err
 // borrows the caller's expectedStatus. No service or production parser is used.
 function schemaPhaseFixture(mode='B',{authorStatus=422,authorMutation=false,runtimeFailure,authorProblem}={}) {
   const f=fixture(mode), events=[], submitted=[], stored=new Map()
-  const authoritySource=amisFixtureFlow({namespace:'company.amis.a',flowId:'authority-rejected'}).replace('nsfile:///amis/home.json','nsfile://company.amis.b/amis/sibling.json')
+  const authoritySource=amisFixtureFlow({namespace:'company.amis.a',flowId:'authority-rejected'}).replace('nsfile:///amis/home.html','nsfile://company.amis.b/amis/sibling.html')
   const traversalSource=authoritySource.replace('authority-rejected','traversal-rejected').replace('nsfile://company.amis.b/amis/sibling.json','nsfile:///amis/../private.json')
   const declarations=[
     {id:'authority-declaration',kind:'authority',source:authoritySource},
@@ -267,7 +267,7 @@ function schemaPhaseFixture(mode='B',{authorStatus=422,authorMutation=false,runt
     assert.equal(options.headers['Content-Type'],'application/x-yaml')
     const declaration=declarations.find(row=>row.source===options.body)
     assert(declaration,'Exact malformed YAML declaration must reach the authoring boundary')
-    assert.match(options.body,/schema: nsfile:/)
+    assert.match(options.body,/html: nsfile:/)
     submitted.push(options.body);events.push({phase:'declaration-validation',id:declaration.id,path,method:'POST'})
     if(authorMutation||authorStatus===200)stored.set(declaration.id,options.body)
     return Response.json(authorProblem??nativeValidationProblem(),{status:authorStatus})

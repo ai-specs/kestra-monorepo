@@ -11,7 +11,7 @@ export function loadAmisP3Examples(directory, namespaceMap) {
   const root = realpathSync(directory)
   const provenance = JSON.parse(readFileSync(join(root, 'release-provenance.json')))
   function load(path) {
-    assert(/^examples\/p3\/[a-z0-9.-]+\.(?:json|yaml)$/.test(path), 'Exact P3 release path required')
+    assert(/^examples\/p3\/[a-z0-9.-]+\.(?:json|yaml|html)$/.test(path), 'Exact P3 release path required')
     let file = root
     for (const part of path.split('/')) {
       file = join(file, part)
@@ -21,6 +21,7 @@ export function loadAmisP3Examples(directory, namespaceMap) {
     const bytes = readFileSync(file)
     assert.match(provenance.files?.[path] ?? '', /^[a-f0-9]{64}$/)
     assert.equal(hash(bytes), provenance.files[path], 'Published P3 example hash differs')
+    if (path.endsWith('.html')) return bytes.toString('utf8')
     return path.endsWith('.yaml')?parsePublishedFlow(bytes):JSON.parse(bytes)
   }
   const manifest = load('examples/p3/scenarios.json')
@@ -35,14 +36,17 @@ export function loadAmisP3Examples(directory, namespaceMap) {
     const tuple = namespace + '/' + item.flowId
     assert(!seen.has(tuple), 'P3 relocated Flow collision'); seen.add(tuple)
     const path = value => {
-      assert.match(value, /^[a-z0-9.-]+\.(?:json|yaml)$/)
+      assert.match(value, /^[a-z0-9.-]+\.(?:json|yaml|html)$/)
       return 'examples/p3/' + value
     }
     const flow = load(path(item.flow))
     assert.equal(flow.namespace, item.namespace); assert.equal(flow.id, item.flowId)
-    const schema = load(path(item.schema)), otherSchema = load(path(item.otherSchema))
+    const schema = load(path(item.schema)), otherSchema = load(path(item.otherSchema)), html = load(path(item.html))
     assert.equal(schema.type, 'page'); assert.equal(otherSchema.type, 'page')
     assert.notEqual(item.namespaceFile, item.otherNamespaceFile)
+    assert.notEqual(item.htmlNamespaceFile, item.namespaceFile)
+    assert.match(item.htmlNamespaceFile, /^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.html$/)
+    assert(!item.htmlNamespaceFile.split('/').some(part => part === '.' || part === '..'))
     for (const value of [item.namespaceFile, item.otherNamespaceFile]) {
       assert.match(value, /^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.json$/)
       assert(!value.split('/').some(part => part === '.' || part === '..'))
@@ -50,11 +54,11 @@ export function loadAmisP3Examples(directory, namespaceMap) {
     const pages = flow.triggers.filter(t => t.type === 'io.kestra.plugin.amis.apps.PageTrigger' && t.pageId === item.pageId)
     const apis = flow.triggers.filter(t => t.type === 'io.kestra.plugin.amis.apps.ApiTrigger' && t.apiId === item.apiId)
     assert.equal(pages.length, 1); assert.equal(apis.length, 1)
-    assert.equal(pages[0].schema, 'nsfile://' + item.namespaceFile)
+    assert.equal(pages[0].html, 'nsfile://' + item.htmlNamespaceFile)
     assert(flow.outputs.some(o => o.id === (apis[0].resultOutput ?? 'response')))
-    return {...item, namespace, flow: {...flow, namespace}, schema, otherSchema,
+    return {...item, namespace, flow: {...flow, namespace}, schema, otherSchema, html,
       source: {flowSha256: provenance.files[path(item.flow)], schemaSha256: provenance.files[path(item.schema)],
-        otherSchemaSha256: provenance.files[path(item.otherSchema)]}}
+        otherSchemaSha256: provenance.files[path(item.otherSchema)], htmlSha256: provenance.files[path(item.html)]}}
   })
   return {schemaVersion: 1, scenarios, manifestSha256: provenance.files['examples/p3/scenarios.json']}
 }
@@ -62,11 +66,13 @@ export function loadAmisP3Examples(directory, namespaceMap) {
 export async function seedAmisP3Examples(client, examples) {
   const saved = []
   for (const scenario of examples.scenarios) {
-    for (const [path, schema] of [[scenario.namespaceFile, scenario.schema], [scenario.otherNamespaceFile, scenario.otherSchema]]) {
+    for (const [path, bytes, type, name] of [
+      [scenario.htmlNamespaceFile, scenario.html, 'text/html', 'page.html'],
+      [scenario.namespaceFile, JSON.stringify(scenario.schema), 'application/json', 'schema.json'],
+      [scenario.otherNamespaceFile, JSON.stringify(scenario.otherSchema), 'application/json', 'schema.json']]) {
       const url = '/api/v1/main/namespaces/' + scenario.namespace + '/files?' + new URLSearchParams({path})
-      const bytes = JSON.stringify(schema)
       const body = new FormData()
-      body.append('fileContent', new Blob([bytes], {type: 'application/json'}), 'schema.json')
+      body.append('fileContent', new Blob([bytes], {type}), name)
       const response = await client.request(url, {method: 'POST', body})
       assert.equal(response.status, 200); await response.body?.cancel()
       const readback = await client.request(url)

@@ -5,10 +5,12 @@ const listeners = ['flowRepositoryListener','flowMetaStoreListener','namespaceFa
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 const noStore = value => typeof value === 'string' && value.split(',').length > 0 && value.split(',').every(part => part.trim().toLowerCase() === 'no-store')
 const safePath = path => typeof path === 'string' && path.startsWith('/') && !/[?%#\\\s]/.test(path) && !path.includes('//') && !path.split('/').some(part => part === '.' || part === '..')
-const nativePaths = ['/ui/main/page/x','/ui-extensions/app/pages/x','/api/v1/api/x','/oidc/app/pages/x','/oauth/app/pages/x','/.well-known/app/pages/x','/static/app/pages/x','/swagger/app/pages/x','/ping']
+// Reserved host prefixes probed with the exact shape of the AMIS page route /{namespace}/{flowId}/{pageId}:
+// if the host did not keep native routes first, the extension would claim every one of these URLs.
+const nativePaths = ['/ui/main/x','/ui-extensions/app/x','/api/v1/x','/oidc/app/x','/oauth/app/x','/.well-known/app/x','/static/app/x','/swagger/app/x','/ping']
 export function classifyAmisNativePath(path) {
-  if (path === '/ui/main/page/x') return 'ui'
-  if (safePath(path) && /^\/ui-extensions\/[A-Za-z0-9_-]+\/pages\/x$/.test(path)) return 'ui-extensions'
+  if (path === '/ui/main/x') return 'ui'
+  if (safePath(path) && /^\/ui-extensions\/[A-Za-z0-9_-]+\/x$/.test(path)) return 'ui-extensions'
   const index = nativePaths.indexOf(path)
   return index >= 2 ? path.split('/')[1] : null
 }
@@ -56,7 +58,7 @@ export async function runAmisNativeCases(options) {
     check(classes.every(Boolean) && new Set(classes).size===9 && classes.length===9,'Exact native matrix required')
     for(const row of options.nativeCases) {
       check(Number.isInteger(row.status) && row.status>=200 && row.status<=599 && typeof row.contentType==='string' && row.contentType.length>0,'Explicit native status/MIME required')
-      if(row.path==='/ui/main/page/x') check(row.status===200 && /text\/html/.test(row.contentType) && row.marker,'Explicit native SPA marker required')
+      if(row.path==='/ui/main/x') check(row.status===200 && /text\/html/.test(row.contentType) && row.marker,'Explicit native SPA marker required')
       await step(row.path,async()=>{
         const response=await get(options.authClient,row.path),bytes=Buffer.from(await response.arrayBuffer())
         check(response.status===row.status && response.headers.get('content-type')===row.contentType,'Native response mismatch')
@@ -84,12 +86,14 @@ export async function runAmisAssetCases(options) {
     check(entries.length>0 && entries.length<=2048,'Empty asset manifest')
     for(const [key,value]of entries) check(key.startsWith('assets/') && safePath('/'+key) && /^assets\/[A-Za-z0-9_/-]+(?:[.][A-Za-z0-9_-]+)*$/.test(key) && /^[a-f0-9]{64}$/.test(value.sha256) && typeof value.contentType==='string' && !/html|json/i.test(value.contentType),'Invalid manifest entry')
     await step('page-html-tags',async()=>{
-      const response=await get(options.authClient,prefix+'pages/'+pageId),html=await response.text()
+      const response=await get(options.authClient,prefix+pageId),html=await response.text()
       check(response.status===200 && /^text\/html\b/.test(response.headers.get('content-type')??''),'Page is not HTML')
       // Only standard build tags are inspected; script bodies are never parsed as HTML or executed.
       const stripped=html.replace(/<!--[\s\S]*?-->/g,'').replace(/(<script\b[^>]*>)[\s\S]*?<\/script\s*>/gi,'$1</script>')
       const bases=[...stripped.matchAll(/<base\b[^>]*>/gi)].map(match=>attributes(match[0]))
-      check(bases.length===1 && bases[0].href===prefix,'Unexpected HTML base')
+      // The forwarded Flow document needs no <base>: relative ./assets/ references resolve against the
+      // page directory. A declared <base> must still be exactly this Flow's prefix.
+      check(bases.length<=1 && (bases.length===0 || bases[0].href===prefix),'Unexpected HTML base')
       const references=[]
       for(const match of stripped.matchAll(/<(script|link)\b[^>]*>/gi)) {
         const attrs=attributes(match[0]),script=match[1].toLowerCase()==='script'
@@ -104,7 +108,7 @@ export async function runAmisAssetCases(options) {
         const key=url.pathname.slice(prefix.length);check(Object.hasOwn(manifest.assets,key),'Undeclared HTML asset');references.push(key)
       }
       check(references.some(key=>/javascript/.test(manifest.assets[key].contentType)) && references.some(key=>/text\/css/.test(manifest.assets[key].contentType)),'Script/CSS tags missing')
-      return {path:prefix+'pages/'+pageId,status:response.status,references}
+      return {path:prefix+pageId,status:response.status,references}
     })
     for(const [key,descriptor]of entries) await step(key,async row=>{
       const path=prefix+key,response=await get(options.authClient,path),bytes=Buffer.from(await response.arrayBuffer())

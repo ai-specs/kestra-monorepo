@@ -96,7 +96,7 @@ export async function runAmisFaultCases({mode,base,env,originalVariant,account,t
   if(mode==='B')assert(Array.isArray(account.expectedScopeKeys),'Signed exact scopes required for B')
   const path=amisApiPath(target)
   assert(typeof target.marker==='string'&&target.marker,'Caller fault POST marker required')
-  const page=`/${target.namespace}/${target.flowId}/pages/${target.pageId}`
+  const page=`/${target.namespace}/${target.flowId}/${target.pageId}`
   assert(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/.test(target.pageId))
   const report={mode,scope:'HTTP fault fragments; not browser or complete acceptance44 evidence',cases:[],completed:false}
   const clean=value=>{

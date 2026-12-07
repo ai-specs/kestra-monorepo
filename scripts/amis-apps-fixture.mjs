@@ -28,11 +28,29 @@ triggers:
   - id: page-home
     type: io.kestra.plugin.amis.apps.PageTrigger
     pageId: home
-    schema: nsfile:///amis/home.json
+    html: nsfile:///amis/home.html
   - id: api-greet
     type: io.kestra.plugin.amis.apps.ApiTrigger
     apiId: greet
 ${mode === 'SYNC' ? `    mode: SYNC\n    syncTimeout: ${syncTimeout}\n` : ''}`
+}
+
+export function amisFixtureHtml() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="__AMIS_CSRF__">
+  <meta name="amis-schema" content="./schemas/amis/home.json">
+  <title>AMIS production acceptance</title>
+  <link rel="stylesheet" href="./assets/runtime.css">
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="./assets/runtime.js"></script>
+</body>
+</html>`
 }
 
 export function amisFixtureSchema() {

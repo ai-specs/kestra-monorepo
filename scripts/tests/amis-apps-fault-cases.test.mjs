@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {amisFaultVariants,runAmisFaultCases} from '../amis-apps-fault-cases.mjs'
 const names=['flowLookup','flowMeta','schemaStorage','storageCalls','namespaceResolve','flowAuthorization']
 const ready=['flowRepositoryListener','flowMetaStoreListener','storageListener','namespaceFactoryListener','authorizationListener']
-const paths=['/ui/main/page/x','/ui-extensions/app/pages/x','/api/v1/api/x','/oidc/app/pages/x','/oauth/app/pages/x','/.well-known/app/pages/x','/static/app/pages/x','/swagger/app/pages/x','/ping']
+const paths=['/ui/main/x','/ui-extensions/app/x','/api/v1/x','/oidc/app/x','/oauth/app/x','/.well-known/app/x','/static/app/x','/swagger/app/x','/ping']
 function setup(mode='B',problem) {
   let variant={},generation=0,sequence=0,faultSeen=false
   const events=[],reports=[]
@@ -33,13 +33,13 @@ function setup(mode='B',problem) {
       assert(session,'Authenticated request required')
       if(fault()){assert(issuedGeneration<generation,'Must use original graph session across JVM');events.push('fault-client-'+id)}
       if(paths.includes(path)) {
-        if(fault()?.name==='missing-authorization'&&path==='/ui/main/page/x') {
+        if(fault()?.name==='missing-authorization'&&path==='/ui/main/x') {
           const headers={...(problem==='redirect-missing'?{}:{location:problem==='redirect-foreign'?'https://foreign.invalid/oidc/logout':'/oidc/logout'}),...(problem==='redirect-mime'?{'content-type':'text/html'}:{})}
           return new Response(null,{status:problem==='redirect-status'?302:307,headers})
         }
         return new Response('Native sentinel',{status:problem==='native-status'&&fault()?503:fault()?.name==='missing-authorization'?503:200,headers:{'content-type':'text/html'}})
       }
-      assert(['/company.amis.a/greeting/pages/home','/company.amis.a/greeting/apis/greet'].includes(path),'Unexpected path')
+      assert(['/company.amis.a/greeting/home','/company.amis.a/greeting/apis/greet'].includes(path),'Unexpected path')
       const selected=fault()
       if(selected){assert(['GET','POST'].includes(options.method));return new Response(null,{status:problem==='status'?200:selected.status})}
       assert.equal(options.method,'POST');assert.equal(JSON.parse(options.body).name,`control-${sequence}`)
@@ -58,7 +58,7 @@ function setup(mode='B',problem) {
     clientFactory:createClient,control:async()=>{sequence++;return {inputs:{name:`control-${sequence}`},expectedData:{marker:`control-${sequence}`}}},
     persist:async report=>reports.push(structuredClone(report)),
   }
-  options.faultNativeCases=Object.fromEntries(amisFaultVariants(mode).map(fault=>[fault.name,options.nativeCases.map(row=>(fault.name==='missing-authorization'&&row.path==='/ui/main/page/x'?{path:row.path,status:307,contentType:null,location:'/oidc/logout'}:{...row,status:fault.name==='missing-authorization'?503:row.status}))]))
+  options.faultNativeCases=Object.fromEntries(amisFaultVariants(mode).map(fault=>[fault.name,options.nativeCases.map(row=>(fault.name==='missing-authorization'&&row.path==='/ui/main/x'?{path:row.path,status:307,contentType:null,location:'/oidc/logout'}:{...row,status:fault.name==='missing-authorization'?503:row.status}))]))
   return {options,events,reports,clients}
 }
 for(const mode of ['A','B'])test(`synthetic ${mode}: exact fault requests, observation and verified restoration`,async()=>{
@@ -190,8 +190,8 @@ test('synthetic missing-RBAC native statuses use explicit caller matrix, not all
   const {options}=setup('B'),result=await runAmisFaultCases(options)
   const missing=result.cases[2].faults.find(row=>row.name==='missing-authorization')
   assert.equal(missing.native.checks.find(row=>row.path==='/ping').status,503)
-  assert.equal(missing.native.checks.find(row=>row.path==='/ui/main/page/x').status,307)
-  const redirect=missing.native.checks.find(row=>row.path==='/ui/main/page/x')
+  assert.equal(missing.native.checks.find(row=>row.path==='/ui/main/x').status,307)
+  const redirect=missing.native.checks.find(row=>row.path==='/ui/main/x')
   assert.equal(redirect.contentType,null);assert.equal(redirect.location,'/oidc/logout')
   assert(missing.checks.every(row=>row.status===401))
   assert.equal(missing.crossJvm.sessionSource,'original-graph-production-login')

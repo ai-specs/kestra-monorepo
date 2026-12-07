@@ -169,7 +169,7 @@ export function validateAmisP1Report(report,expected,{directory}={}) {
         assert(diagnostics.events.some(e=>e.kind==='http-response'&&e.status===303&&e.url===credential.url&&e.requestId===credential.requestId&&e.documentId===credential.documentId))
         const requests=[]
         if(row.id==='B-authenticated-refusal-has-no-delayed-effects')for(const event of diagnostics.events) {
-          if(event.kind==='http-error'&&event.method==='GET'&&event.status===403&&event.url===base+'/company.amis.a/p1-async/pages/home')requests.push({requestId:event.requestId,source:{documentId:event.documentId},path:'/company.amis.a/p1-async/pages/home',method:'GET',status:403,expectedStatuses:[403]})
+          if(event.kind==='http-error'&&event.method==='GET'&&event.status===403&&event.url===base+'/company.amis.a/p1-async/home')requests.push({requestId:event.requestId,source:{documentId:event.documentId},path:'/company.amis.a/p1-async/home',method:'GET',status:403,expectedStatuses:[403]})
         }
         const classified=classifyAccessControlDiagnostics({events:diagnostics.events,base,requests})
         const polls=classifyP1PollDiagnostics({events:diagnostics.events,base,browser:evidence.browser})

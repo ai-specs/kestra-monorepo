@@ -158,7 +158,7 @@ test('environment wires whole DB observer from live journal through A/B/A and ap
   assert.equal(initialSnapshot.queueDiagnostics[0].minOffset,'1')
   assert.equal(initialSnapshot.queueDiagnostics[0].minCreated,'2026-11-26T00:00:00Z')
   const aDb=f.queries.at(-1).db,aId=a.deployment.kestraContainer
-  assert(f.files.size===3&&f.flows.size===9)
+  assert(f.files.size===8&&f.flows.size===9)
   const filesBefore=f.files.size
   await f.env.reconfigure({amisEnabled:false})
   assertQueueRetention(f.env.current.deployment)

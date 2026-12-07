@@ -6,8 +6,8 @@ import {classifyAmisNativePath} from '../amis-apps-native-cases.mjs'
 
 // Pure configuration regression, not HTTP execution or production acceptance.
 const expected = JSON.parse(readFileSync(new URL('../amis-apps-expected-http.json', import.meta.url), 'utf8'))
-const paths = ['/ui/main/page/x', '/ui-extensions/app/pages/x', '/api/v1/api/x', '/oidc/app/pages/x',
-  '/oauth/app/pages/x', '/.well-known/app/pages/x', '/static/app/pages/x', '/swagger/app/pages/x', '/ping']
+const paths = ['/ui/main/x', '/ui-extensions/app/x', '/api/v1/x', '/oidc/app/x',
+  '/oauth/app/x', '/.well-known/app/x', '/static/app/x', '/swagger/app/x', '/ping']
 const kinds = ['ui', 'ui-extensions', 'api', 'oidc', 'oauth', '.well-known', 'static', 'swagger', 'ping']
 const modes = ['A', 'B']
 const missing = new Set(['missing-extension', 'disabled-extension', 'missing-route-provider'])
@@ -30,8 +30,9 @@ function validate(value) {
       assert.equal(new URL(row.path, 'https://native.invalid').origin, 'https://native.invalid')
       assert(!row.path.startsWith('/company.amis'), 'Native probe must not target AMIS business')
       const invalidSession = mode === 'B' && fault === 'missing-authorization'
-      const status = invalidSession ? [307, 400, 401, 401, 403, 403, 401, 401, 401][index]
-        : index === 0 || index === 8 ? 200 : index === 1 ? 400 : mode === 'A' ? 404 : 403
+      // /ui-extensions/app/x is answered by the native handler with 404 (observed 2026-12-07 on the formal host digest).
+      const status = invalidSession ? [307, 404, 401, 401, 403, 403, 401, 401, 401][index]
+        : index === 0 || index === 8 ? 200 : mode === 'A' ? 404 : index === 1 ? 404 : 403
       assert(Number.isInteger(row.status), 'Unresolved native status')
       assert.equal(row.status, status)
       const redirect = invalidSession && index === 0
@@ -80,9 +81,9 @@ const mutations = [
   ['missing native path', value => { value.nativeCases.A.pop() }],
   ['duplicate native path', value => { value.nativeCases.B[1] = value.nativeCases.B[0] }],
   ['reordered native path', value => { value.nativeCases.A.reverse() }],
-  ['AMIS business instead of native', value => { value.nativeCases.B[0].path = '/company.amis.a/greeting/pages/home' }],
-  ['foreign native origin', value => { value.nativeCases.A[0].path = 'https://foreign.invalid/ui/main/page/x' }],
-  ['different reserved target', value => { value.nativeCases.A[1].path = '/ui-extensions/other/pages/x' }],
+  ['AMIS business instead of native', value => { value.nativeCases.B[0].path = '/company.amis.a/greeting/home' }],
+  ['foreign native origin', value => { value.nativeCases.A[0].path = 'https://foreign.invalid/ui/main/x' }],
+  ['different reserved target', value => { value.nativeCases.A[1].path = '/ui-extensions/other/x' }],
   ['null native status', value => { value.nativeCases.B[2].status = null }],
   ['null healthy MIME', value => { value.nativeCases.A[0].contentType = null }],
   ['missing SPA marker', value => { delete value.nativeCases.B[0].marker }],

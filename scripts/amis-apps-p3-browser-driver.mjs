@@ -71,6 +71,7 @@ export function checkedP3Options(options){
  assert(scenario&&/^[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*$/.test(scenario.namespace))
  assert(/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(scenario.flowId))
  for(const path of [scenario.namespaceFile,scenario.otherNamespaceFile])assert(/^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.json$/.test(path),'Canonical namespace JSON file required')
+ assert(/^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.html$/.test(scenario.htmlNamespaceFile),'Canonical namespace HTML file required')
  assert.notEqual(scenario.namespaceFile,scenario.otherNamespaceFile)
  assert(/^[A-Za-z0-9_-]+$/.test(scenario.pageId)&&/^[A-Za-z0-9_-]+$/.test(scenario.apiId))
  assert(!options.account&&!options.password&&!options.token,'Use privateFile for credentials')
@@ -349,7 +350,7 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
  }
  const jsonDraft=async(value)=>{const text=typeof value==='string'?value:JSON.stringify(value,null,2);return replaceP3CodeThroughUi(adapter,text)}
  const runtime=async(expectedTitle,submit=false)=>{
-  await adapter.goto(options.base+prefix+'/pages/'+scenario.pageId)
+  await adapter.goto(options.base+prefix+'/'+scenario.pageId)
   await adapter.waitForFunction(value=>[...document.querySelectorAll('h1,h2,h3')].some(node=>node.textContent.trim()===value),expectedTitle)
   if(submit){
    const input=options.runtimeInputName??'name',value=options.runtimeInputValue??'P3-ROOT-API'

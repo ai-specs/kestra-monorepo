@@ -28,6 +28,8 @@ p=sys.argv[1]
 with zipfile.ZipFile(p,'w') as z:
  z.writestr('io/kestra/plugin/amis/apps/Only.class',b'x')
  z.writestr('META-INF/micronaut/io.micronaut.inject.BeanDefinitionReference/io.kestra.plugin.amis.apps.runtime.$AmisHttpRouteProvider$Definition',b'')
+ z.writestr('META-INF/micronaut/io.micronaut.inject.BeanDefinitionReference/io.kestra.plugin.amis.apps.ui.$AmisPageCatalogController$Definition',b'')
+ z.writestr('META-INF/micronaut/io.micronaut.inject.BeanDefinitionReference/io.kestra.plugin.amis.apps.ui.$AmisUiExtensionProvider$Definition',b'')
  z.writestr('META-INF/micronaut/io.micronaut.core.beans.BeanIntrospectionReference/io.kestra.plugin.amis.apps.$ApiTrigger$Introspection',b'')
  z.writestr('META-INF/micronaut/io.micronaut.core.beans.BeanIntrospectionReference/io.kestra.plugin.amis.apps.$PageTrigger$Introspection',b'')
  z.writestr('META-INF/services/io.kestra.core.models.Plugin',chr(10).join(['io.kestra.plugin.amis.apps.ApiTrigger','io.kestra.plugin.amis.apps.PageTrigger','']))
@@ -134,9 +136,9 @@ function p1ReportFixture(t) {
   const save=()=>{for(const [kind,report]of Object.entries(reports)){const name=`ui-reports/p1-${kind}.json`,bytes=JSON.stringify(report);writeFileSync(join(root,name),bytes);provenance.files[name]=digest(bytes)}}
   save();return {root,reports,provenance,save,check:()=>validateP1Reports(root,{...expected,stage:'P1'},'c'.repeat(64),provenance)}
 }
-test('SYNTHETIC P1 protocol validates exact 20/16 matrices and publisher-bound attachments',t=>{
- const f=p1ReportFixture(t);assert.equal(f.check().transport.cases,20);assert.equal(f.check().production.cases,16)
- assert.equal(java375Baseline.reduce((sum,row)=>sum+row[3],0),375)
+test('SYNTHETIC P1 protocol validates exact 21/16 matrices and publisher-bound attachments',t=>{
+ const f=p1ReportFixture(t);assert.equal(f.check().transport.cases,21);assert.equal(f.check().production.cases,16)
+ assert.equal(java375Baseline.reduce((sum,row)=>sum+row[3],0),427)
 })
 for(const field of ['schemaVersion','scope','manifestSha256','sourceCommit','sourceSha256','hostImage','hostExecutableSha256','jarSha256','passed'])test(`P1 rejects missing or wrong ${field}`,t=>{
  const f=p1ReportFixture(t);delete f.reports.production[field];f.save();assert.throws(f.check)
@@ -160,7 +162,7 @@ for(const fault of ['missing-case','duplicate-case','reordered-case','failed','s
  assert.throws(f.check)
 })
 
-test('SYNTHETIC full P1 reader retains the exact formal 375 Java baseline plus old UI35+2',t=>{
+test('SYNTHETIC full P1 reader retains the exact formal 427 Java baseline plus old UI35+2',t=>{
  const f=p1ReportFixture(t)
  execFileSync('python3',['-c',`import json,sys,xml.etree.ElementTree as E
 rows=json.loads(sys.stdin.read());root=E.Element('testsuites');suites={}
@@ -178,14 +180,14 @@ E.ElementTree(root).write(sys.argv[1],encoding='utf-8')`,join(f.root,'java-resul
  f.save()
  for(const name of Object.keys(f.provenance.files))provenance.files[name]=digest(readFileSync(join(f.root,name)))
  writeFileSync(join(f.root,'release-provenance.json'),JSON.stringify(provenance))
- const result=validateAmisPublishedRelease(f.root,{...expected,stage:'P1',expectedTests:375})
- assert.equal(result.stage,'P1');assert.equal(result.java.tests,375);assert.equal(result.ui.runtime,35);assert.equal(result.ui.preferences,2)
- // Replace an original parameterized instance while keeping total=375 and all headers green.
+ const result=validateAmisPublishedRelease(f.root,{...expected,stage:'P1',expectedTests:427})
+ assert.equal(result.stage,'P1');assert.equal(result.java.tests,427);assert.equal(result.ui.runtime,35);assert.equal(result.ui.preferences,2)
+ // Replace an original parameterized instance while keeping total=427 and all headers green.
  const xml=join(f.root,'java-results/TEST-runtime.xml')
  execFileSync('python3',['-c',"import sys,xml.etree.ElementTree as E; p=sys.argv[1]; t=E.parse(p); s=next(s for s in t.getroot() if len(s)); s[0].set('name','replacement-not-original'); t.write(p,encoding='utf-8')",xml])
  provenance.files['java-results/TEST-runtime.xml']=digest(readFileSync(xml))
  writeFileSync(join(f.root,'release-provenance.json'),JSON.stringify(provenance))
- assert.throws(()=>validateAmisPublishedRelease(f.root,{...expected,stage:'P1',expectedTests:375}),/original Java baseline case missing/)
+ assert.throws(()=>validateAmisPublishedRelease(f.root,{...expected,stage:'P1',expectedTests:427}),/original Java baseline case missing/)
 
 })
 

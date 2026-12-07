@@ -27,19 +27,21 @@ export function classifyP2Diagnostics(diagnostics,{base,requests,browser}) {
  }
  const original=event=>events.find(e=>e.kind==='request'&&same(e,event)&&e.method===event.method)
  const add=(event,kind,proof={})=>{assert(typeof event.id==='string'&&event.id);return classifications.push({id:event.id,kind,requestId:event.requestId,documentId:event.documentId,...proof})}
- const name=browser?.id?.slice(2),prefix=browser?.checks.find(r=>r.id==='canonical-home')?.observation?.path?.replace(/\/pages\/home$/,'')
+ // Pages are forwarded at /{namespace}/{flowId}/{pageId}; `index` also answers the Flow root URL.
+  const home=browser?.checks.find(r=>r.id==='canonical-home')?.observation?.path,prefix=typeof home==='string'?home.replace(/\/(?:pages\/)?(?:home|index)?$/,''):undefined
+  const name=browser?.id?.slice(2)
  for(const event of events){
   if(event.kind==='http-error'){
    const expected=requests.filter(r=>r.status>=400&&r.method===event.method&&base+r.path===event.url&&r.requestId===event.requestId&&r.documentId===event.documentId)
    if(original(event)&&expected.length===1&&expected[0].status===event.status){add(event,'expected-exact-http',{status:event.status});continue}
    const bound=prefix&&['alpha','beta'].some(api=>event.url.startsWith(base+prefix+'/apis/'+api+'/executions/')&&browser.executionIds.includes(event.url.split('/').at(-1)))
    if(original(event)&&bound&&event.method==='GET'&&event.status===409&&['missing-and-invalid-output-fail-closed','flow-revision-change-rejects-stale-page-and-poll'].includes(name)){add(event,'expected-current-declaration-result-refusal',{status:409});continue}
-   if(original(event)&&browser?.id==='B-refusal-and-revocation-have-no-delayed-effects'&&event.method==='GET'&&event.status===403&&event.url===base+prefix+'/pages/home'&&browser.identities.some(i=>['amis-entry-only','amis-zero-grant'].includes(i.subject))){add(event,'ordinary-account-page-refusal',{status:403});continue}
+   if(original(event)&&browser?.id==='B-refusal-and-revocation-have-no-delayed-effects'&&event.method==='GET'&&event.status===403&&event.url===base+prefix+'/home'&&browser.identities.some(i=>['amis-entry-only','amis-zero-grant'].includes(i.subject))){add(event,'ordinary-account-page-refusal',{status:403});continue}
   }
   if(event.kind==='request-failed'&&original(event)&&event.method==='GET'&&event.resourceType==='Fetch'&&event.cancelled===true&&event.message==='net::ERR_ABORTED'&&prefix){
    const request=original(event),index=events.indexOf(event),sourcePath=new URL(request.documentUrl??base).pathname
    const exact=event.url===base+prefix+'/schemas/home'||['alpha','beta'].some(api=>event.url.startsWith(base+prefix+'/apis/'+api+'/executions/')&&browser.executionIds.includes(event.url.split('/').at(-1)))
-   if(exact&&sourcePath===prefix+'/pages/home'){
+   if(exact&&sourcePath===prefix+'/home'){
     if(name==='restart-reloads-declarations-and-confirmed-executions'){
      let proof
      try{

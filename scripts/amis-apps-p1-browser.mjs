@@ -179,7 +179,7 @@ export async function runAmisP1BrowserCase(adapter, options) {
   assert(typeof marker === 'string' && marker.length, 'Unique marker required')
   const scenarios = Array.isArray(scenario) ? scenario : scenario?.scenarios ?? [scenario]
   const byId = name => {const value = scenarios.find(s => s?.id === name); assert(value, 'Published scenario missing: ' + name); return value}
-  const pathFor = s => '/' + [s.namespace,s.flowId,'pages',s.pageId].map(encodeURIComponent).join('/')
+  const pathFor = s => '/' + [s.namespace,s.flowId,s.pageId].map(encodeURIComponent).join('/')
   const apiFor = s => base + '/' + [s.namespace,s.flowId,'apis',s.apiId].map(encodeURIComponent).join('/')
   const apiUrls = scenarios.filter(Boolean).map(apiFor)
   const secrets = [account?.password].filter(Boolean)

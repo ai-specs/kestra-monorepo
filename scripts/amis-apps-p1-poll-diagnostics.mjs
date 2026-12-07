@@ -5,7 +5,7 @@ const sameDocument=(a,b)=>a&&b&&a.url===b.url&&Number.isFinite(a.timeOrigin)&&a.
 const pendingValue=(value,api,id)=>[1,2].includes(value?.version)&&value.phase==='pending'&&typeof id==='string'&&/^[A-Za-z0-9_-]+$/.test(id)&&value.executionId===id&&value.apiUrl===api&&value.executionUrl===api+'/executions/'+id&&Object.keys(value).every(k=>['version','phase','apiUrl','executionId','executionUrl'].includes(k))
 const pending=(observation,url,id)=>{
  const execution=new URL(url),page=new URL(observation.url)
- const route=/^\/([^/]+)\/([^/]+)\/pages\/([^/]+)$/.exec(page.pathname)
+ const route=/^\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(page.pathname)
  const api=execution.pathname.split('/executions/')[0],apiId=api.split('/').at(-1)
  if(!route||page.origin!==execution.origin||page.search||page.hash||api!==`/${route[1]}/${route[2]}/apis/${apiId}`)return false
  return observation.recovery?.some(({key,value})=>pendingValue(value,api,id)&&key===`amis.execution.v${value.version}:${route[1]}/${route[2]}/${route[3]}`+(value.version===2?`/${apiId}`:''))
@@ -29,7 +29,7 @@ export function classifyP1PollDiagnostics({events,base,browser}) {
    const requestIndex=events.indexOf(request[0]),failureIndex=events.indexOf(event)
    if(requestIndex>=failureIndex)throw Error()
    const doc=event.documentUrl
-   if(new URL(doc).origin!==base||new URL(doc).pathname!==url.pathname.split('/apis/')[0]+'/pages/home')throw Error()
+   if(new URL(doc).origin!==base||new URL(doc).pathname!==url.pathname.split('/apis/')[0]+'/home')throw Error()
    const recovered=checks.find(c=>c.id==='visible-result'&&c.status==='passed'&&c.observation?.recoveredAfterActualTimeout===true&&c.sourceDocument?.url===doc&&sameDocument(c.sourceDocument,c.observation.before)&&sameDocument(c.observation.before,c.observation.after)&&c.observation.before.busy==='false'&&c.observation.before.alert?.some(x=>x.includes('Request timed out'))&&pending(c.observation.before,event.url,id)&&afterSuccess(c.observation.after,marker))
    const cancelIndex=checks.findIndex(c=>c.id==='cancel-distinct-pending-execution'&&c.status==='passed'&&c.sourceDocument?.url===doc&&sameDocument(c.sourceDocument,c.observation?.before)&&c.observation.before.busy==='true'&&sameDocument(c.observation.before,c.observation.after)&&c.observation.after.busy==='false'&&c.observation.after.alert?.some(x=>x.includes('Request cancelled'))&&pending(c.observation.before,event.url,id))
    const resumeIndex=cancelIndex>=0?checks.findIndex((c,i)=>i>cancelIndex&&c.id==='resume-original'&&c.status==='passed'&&c.observation?.nativeResume===true&&sameDocument(c.sourceDocument,checks[cancelIndex].sourceDocument)):-1
@@ -59,7 +59,7 @@ export function classifyP1SchemaUnloadDiagnostics({events,base,browser}) {
   try {
    const url=new URL(event.url),match=/^\/company\.amis\.a\/(p1-[a-z-]+)\/schemas\/([A-Za-z0-9_-]+)$/.exec(url.pathname)
    if(url.origin!==base||url.search||url.hash||!match||event.method!=='GET'||event.resourceType!=='Fetch'||event.cancelled!==true||event.message!=='net::ERR_ABORTED')throw Error()
-   const page=base+'/company.amis.a/'+match[1]+'/pages/'+match[2],api='/company.amis.a/'+match[1]+'/apis/run'
+   const page=base+'/company.amis.a/'+match[1]+'/'+match[2],api='/company.amis.a/'+match[1]+'/apis/run'
    const checks=browser.checks,leaveIndex=checks.findIndex(c=>c.id==='leave-and-reenter'&&c.status==='passed'&&c.observation?.beforeDocumentId===event.documentId)
    if(leaveIndex<0)throw Error()
    const leave=checks[leaveIndex].observation

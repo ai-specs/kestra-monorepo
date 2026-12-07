@@ -347,8 +347,8 @@ export function validateP2TransportCase(id,e){
  const api=(value,id)=>one(value.apis?.filter(a=>a.apiId===id)??[],'Actual API DOM absent')
  const record=(value,id)=>one(value.session?.filter(row=>row.key===`amis.execution.v2:company.p2/app/home/${id}`)??[],'Original API recovery record absent').record
  const text=(label,expected)=>assert(state(label).text?.includes(expected),'Required actual business text absent')
- if(index===0){assert(state('home').path.endsWith('/pages/home'));assert(state('detail').path.endsWith('/pages/detail'));assert.equal(state('history').path,state('home').path);assert.notEqual(state('detail').documentId,state('home').documentId);assert.equal(e.requests.length,0)}
- if(index===1){assert(state('navigation-escape').path.endsWith('/pages/home'));assert(state('navigation-escape').alerts.length>0);assert.equal(e.requests.length,0)}
+ if(index===0){assert(state('home').path.endsWith('/app/home'));assert(state('detail').path.endsWith('/app/detail'));assert.equal(state('history').path,state('home').path);assert.notEqual(state('detail').documentId,state('home').documentId);assert.equal(e.requests.length,0)}
+ if(index===1){assert(state('navigation-escape').path.endsWith('/app/home'));assert(state('navigation-escape').alerts.length>0);assert.equal(e.requests.length,0)}
  if(index===2){text('alpha-result','Result alpha: alpha-only');text('beta-result','Result beta: beta-only');assert(!state('beta-result').text.includes('Result alpha: beta-only'));assert.deepEqual(post.map(r=>r.apiId),['alpha','beta'])}
  if(index===3){text('parallel','alpha: alpha-only');text('parallel','beta: beta-only')}
  if(index===4){assert(api(state('same-api-merge'),'alpha').status.includes('paused'));assert.equal(record(state('same-api-merge'),'alpha').executionId,'exec-alpha')}
@@ -367,7 +367,7 @@ export function validateP2TransportCase(id,e){
   assert(e.requests.some(r=>r.method==='GET'&&r.apiId==='beta'&&r.path.endsWith('/executions/exec-beta')&&r.httpStatus===200&&r.body?.executionId==='exec-beta'&&r.body?.resultReady===true),'Original beta successful GET absent')
  }
  if(index===10){assert(api(state('session-loss'),'alpha').alerts.join('\n').includes('HTTP 401'));assert.equal(record(state('session-loss'),'alpha').executionId,'exec-alpha');assert.equal(post.length,1);assert(e.requests.some(r=>r.method==='GET'&&r.httpStatus===401));assert.equal(JSON.parse(api(state('resume-get'),'alpha').result).api,'alpha')}
- if(index===11){assert(state('recovery-isolation').path.endsWith('/pages/home'));assert.equal(record(state('recovery-isolation'),'alpha').executionId,'exec-alpha');assert(!state('recovery-isolation').session.some(r=>r.key.endsWith('/home/'+'beta')));assert.equal(post.length,1)}
+ if(index===11){assert(state('recovery-isolation').path.endsWith('/app/home'));assert.equal(record(state('recovery-isolation'),'alpha').executionId,'exec-alpha');assert(!state('recovery-isolation').session.some(r=>r.key.endsWith('/home/'+'beta')));assert.equal(post.length,1)}
  if(index===12){assert(api(state('cross-api-refusal'),'alpha').alerts.join('\n').includes('Unsafe execution URL'));assert.equal(e.requests.filter(r=>r.method==='GET').length,0)}
  if(index===13){assert.equal(post.length,1);assert.equal(post[0].revision,'3');assert(state('stale-schema-post-conflict').alerts.join('\n').includes('Refresh'))}
  if(index===14){assert(api(state('bounded-timeout'),'alpha').alerts.join('\n').includes('Request timed out'));assert.equal(post.length,1)}

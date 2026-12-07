@@ -10,7 +10,7 @@ test('explicit timeout step and later native resume bind the same original pendi
 })
 // Synthetic protocol observations; never production evidence.
 function fixture(cancel=false){
- const base='http://127.0.0.1:18129',url=base+'/company.amis.a/p1-async/apis/run/executions/original',page=base+'/company.amis.a/p1-async/pages/home',doc={url:page,timeOrigin:100},record={key:'amis.execution.v1:company.amis.a/p1-async/home',value:{version:1,phase:'pending',apiUrl:'/company.amis.a/p1-async/apis/run',executionId:'original',executionUrl:'/company.amis.a/p1-async/apis/run/executions/original'}}
+ const base='http://127.0.0.1:18129',url=base+'/company.amis.a/p1-async/apis/run/executions/original',page=base+'/company.amis.a/p1-async/home',doc={url:page,timeOrigin:100},record={key:'amis.execution.v1:company.amis.a/p1-async/home',value:{version:1,phase:'pending',apiUrl:'/company.amis.a/p1-async/apis/run',executionId:'original',executionUrl:'/company.amis.a/p1-async/apis/run/executions/original'}}
  const request={id:'request',kind:'request',url,documentId:'document',documentUrl:page,requestId:'poll',method:'GET',resourceType:'Fetch'},failure={...request,id:'failure',kind:'request-failed',message:'net::ERR_ABORTED',cancelled:true},resume={...request,id:'resume',requestId:'resume'},ok={...resume,id:'ok',kind:'http-response',status:200}
  const before={...doc,busy:'false',alert:['Request timed out'],recovery:[record]},after={...doc,busy:'false',alert:[],text:'Saved: marker'}
  const checks=[{id:'fill-slow',status:'passed',observation:{marker:'marker'}},...(cancel?[{id:'cancel-distinct-pending-execution',status:'passed',sourceDocument:doc,observation:{before:{...before,busy:'true'},after:{...before,alert:['Request cancelled']}}},{id:'resume-original',status:'passed',sourceDocument:doc,observation:{nativeResume:true}},{id:'visible-result',status:'passed',sourceDocument:doc,observation:after}]:[{id:'visible-result',status:'passed',sourceDocument:doc,observation:{recoveredAfterActualTimeout:true,before,after}}])]
@@ -24,7 +24,7 @@ for(const name of ['missing-after','no-cancel-alert','no-resume'])test('SYNTHETI
 
 import {classifyP1SchemaUnloadDiagnostics} from '../amis-apps-p1-poll-diagnostics.mjs'
 function schemaFixture(){
- const base='http://127.0.0.1:18129',page=base+'/company.amis.a/p1-async/pages/home',schema=base+'/company.amis.a/p1-async/schemas/home',execution='/company.amis.a/p1-async/apis/run/executions/original'
+ const base='http://127.0.0.1:18129',page=base+'/company.amis.a/p1-async/home',schema=base+'/company.amis.a/p1-async/schemas/home',execution='/company.amis.a/p1-async/apis/run/executions/original'
  const req=(id,url,documentId,resourceType='Fetch')=>({id,kind:'request',requestId:id,method:'GET',url,documentId,documentUrl:documentId==='away'?base+'/ping':page,resourceType})
  const response=(r,id)=>({...r,id,kind:'http-response',status:200})
  const old=req('old-request',schema,'old'),health=req('health',base+'/ping','away','Document'),healthOK=response(health,'health-ok'),failure={...old,id:'abort',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED'},away={id:'away-nav',kind:'document-navigation',documentId:'away',url:base+'/ping'},returned={id:'return-nav',kind:'document-navigation',documentId:'new',url:page},fresh=req('schema-new',schema,'new'),freshOK=response(fresh,'schema-ok'),get=req('result',base+execution,'new'),ok=response(get,'result-ok')

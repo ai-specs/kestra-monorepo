@@ -8,12 +8,12 @@ import {loadAmisP2Examples,seedAmisP2Examples} from '../amis-apps-p2-fixture.mjs
 // Explicitly synthetic artifacts exercise the consumer; they are never publication evidence.
 function artifact(mutate=()=>{}) {
  const root=mkdtempSync(join(tmpdir(),'amis-p2-consumer-test-'))
- const scenario={id:'multi-app',namespace:'company.p2',flowId:'multi-app',flow:'examples/p2/multi-app.yaml',pages:['home','detail'].map(pageId=>({pageId,namespaceFile:'/p2/'+pageId+'.json',schema:'examples/p2/'+pageId+'.json'})),apis:['alpha','beta'].map(apiId=>({apiId,triggerId:'invoke'+apiId,resultOutput:apiId+'Response'}))}
- const flow={namespace:scenario.namespace,id:scenario.flowId,triggers:[...scenario.pages.map(p=>({type:'io.kestra.plugin.amis.apps.PageTrigger',id:'page'+p.pageId,pageId:p.pageId,schema:'nsfile://'+p.namespaceFile})),...scenario.apis.map(a=>({type:'io.kestra.plugin.amis.apps.ApiTrigger',id:a.triggerId,apiId:a.apiId,resultOutput:a.resultOutput}))],outputs:scenario.apis.map(a=>({id:a.resultOutput,type:'JSON',value:'{{ outputs.responseValue.value }}'}))}
- const files={'examples/p2/scenarios.json':{schemaVersion:1,scenarios:[scenario]},'examples/p2/multi-app.yaml':flow,'examples/p2/home.json':{type:'page',title:'Home'},'examples/p2/detail.json':{type:'page',title:'Detail'}}
+ const scenario={id:'multi-app',namespace:'company.p2',flowId:'multi-app',flow:'examples/p2/multi-app.yaml',pages:['home','detail'].map(pageId=>({pageId,namespaceFile:'/p2/'+pageId+'.json',schema:'examples/p2/'+pageId+'.json',htmlNamespaceFile:'/p2/'+pageId+'.html',html:'examples/p2/'+pageId+'.html'})),apis:['alpha','beta'].map(apiId=>({apiId,triggerId:'invoke'+apiId,resultOutput:apiId+'Response'}))}
+ const flow={namespace:scenario.namespace,id:scenario.flowId,triggers:[...scenario.pages.map(p=>({type:'io.kestra.plugin.amis.apps.PageTrigger',id:'page'+p.pageId,pageId:p.pageId,html:'nsfile://'+p.htmlNamespaceFile})),...scenario.apis.map(a=>({type:'io.kestra.plugin.amis.apps.ApiTrigger',id:a.triggerId,apiId:a.apiId,resultOutput:a.resultOutput}))],outputs:scenario.apis.map(a=>({id:a.resultOutput,type:'JSON',value:'{{ outputs.responseValue.value }}'}))}
+ const files={'examples/p2/scenarios.json':{schemaVersion:1,scenarios:[scenario]},'examples/p2/multi-app.yaml':flow,'examples/p2/home.json':{type:'page',title:'Home'},'examples/p2/detail.json':{type:'page',title:'Detail'},'examples/p2/home.html':'<html><body>home</body></html>','examples/p2/detail.html':'<html><body>detail</body></html>'}
  mutate({files,scenario,flow})
  mkdirSync(join(root,'examples/p2'),{recursive:true});const provenance={files:{}}
- for(const[path,value]of Object.entries(files)){const bytes=JSON.stringify(value);writeFileSync(join(root,path),bytes);provenance.files[path]=createHash('sha256').update(bytes).digest('hex')}
+ for(const[path,value]of Object.entries(files)){const bytes=typeof value==='string'?value:JSON.stringify(value);writeFileSync(join(root,path),bytes);provenance.files[path]=createHash('sha256').update(bytes).digest('hex')}
  writeFileSync(join(root,'release-provenance.json'),JSON.stringify(provenance))
  return root
 }
@@ -27,13 +27,14 @@ test('published same-Flow pages and API outputs retain separate exact source bin
 }))
 for(const[name,mutate,pattern]of[
  ['undeclared-page',({scenario})=>scenario.pages[0].pageId='fake',/length|1/],
- ['wrong-schema-path',({flow})=>flow.triggers[0].schema='nsfile:///p2/other.json',/equal/],
+ ['wrong-schema-path',({flow})=>flow.triggers[0].html='nsfile:///p2/other.html',/equal/],
  ['wrong-trigger-binding',({scenario})=>scenario.apis[0].triggerId='invokeBeta',/equal/],
  ['wrong-output-binding',({scenario})=>scenario.apis[0].resultOutput='betaResponse',/equal/],
  ['missing-output',({flow})=>flow.outputs.pop(),/output declaration/],
  ['duplicate-page',({scenario})=>scenario.pages[1].pageId='home',/Duplicate/],
  ['duplicate-api',({scenario})=>scenario.apis[1].apiId='alpha',/Duplicate/],
  ['schema-destination-collision',({scenario})=>scenario.pages[1].namespaceFile=scenario.pages[0].namespaceFile,/Ambiguous/],
+ ['html-destination-collision',({scenario})=>scenario.pages[1].htmlNamespaceFile=scenario.pages[0].htmlNamespaceFile,/Ambiguous/],
  ['extra-trigger',({flow})=>flow.triggers.push({...flow.triggers[0],id:'extra'}),/equal/],
  ['manifest-escape',({scenario})=>scenario.flow='../sibling.yaml',/Exact published/],
  ['invalid-schema-root',({files})=>files['examples/p2/home.json'].type='service',/equal/],

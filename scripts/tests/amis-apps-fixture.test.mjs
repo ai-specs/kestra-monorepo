@@ -8,6 +8,7 @@ test('P0 test Flow defaults to ASYNC and binds one page and one API to real exec
   assert.equal((source.match(/type: io.kestra.plugin.amis.apps.PageTrigger/g) ?? []).length, 1)
   assert.equal((source.match(/type: io.kestra.plugin.amis.apps.ApiTrigger/g) ?? []).length, 1)
   assert(!source.includes('mode:'))
+  assert(source.includes('html: nsfile:///amis/home.html'))
   assert(source.includes('value:\n      message: "{{ outputs.echo.value }}"'))
   assert(amisFixtureFlow({mode: 'SYNC'}).includes('mode: SYNC\n    syncTimeout: PT5S'))
 })

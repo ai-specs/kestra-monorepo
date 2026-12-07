@@ -5,7 +5,7 @@ import test from 'node:test'
 import {runAmisAppsBrowser, amisLoginOrPageReady, amisCanonicalPageReady, amisDeniedPageReady, amisResultReady} from '../amis-apps-browser.mjs'
 
 const base = 'https://browser-unit.invalid'
-const path = '/company.demo/Greeting.v1/pages/_home'
+const path = '/company.demo/Greeting.v1/_home'
 const account = {username: 'allowed-test', password: 'secret-test-only-P@ss'}
 const nextPassword = 'other-test-only-secret'
 

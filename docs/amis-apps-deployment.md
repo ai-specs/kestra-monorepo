@@ -93,7 +93,7 @@ JS
 
 模式 A 不执行上述 RBAC 复制命令；从模式 B 切换时，先将原 RBAC jar 移出挂载目录保存，
 再更新配置。首装管理员不会自动获得 AMIS 入口能力，不能用管理员登录成功推断授权已配置。
-先创建容器并完成首装与登录，再配置权限、保存业务 Flow 和 schema。
+先创建容器并完成首装与登录，再配置权限、保存业务 Flow、页面 HTML 和 schema。
 
 ```bash
 docker compose pull kestra
@@ -102,8 +102,8 @@ docker compose up -d
 
 启动后打开 `http://localhost:8080/ui/`，完成首装与生产登录。模式 B 先按
 [AMIS 权限准备](first-use-journey.md#amis-页面与-api)授予入口及目标资源权限，
-再按插件 README 的首个应用示例保存 `company.p1` 的 `p1-async` Flow 和 `/p1/controls.json`。
-访问 `http://localhost:8080/company.p1/p1-async/pages/home`，选择 `Scenario=save`，
+再按插件 README 的首个应用示例保存 `company.p1` 的 `p1-async` Flow、`/p1/home.html` 和 `/p1/home.json`。
+访问 `http://localhost:8080/company.p1/p1-async/home`，选择 `Scenario=save`，
 填写 Name 与 Category，点击 `Save changed data`；应显示 `Saved: <Name>`，并能在 Kestra 查看对应执行。
 报错时先查实际响应及容器日志，不通过关闭授权或跳过 CSRF 处理。
 

@@ -102,7 +102,7 @@ export async function runAmisP1OnPage(page,options,kind) {
   if(options.id==='B-authenticated-refusal-has-no-delayed-effects')for(const event of diagnostics.events) {
    if(event.kind!=='http-error'||event.status!==403||event.method!=='GET')continue
    const url=new URL(event.url)
-   if(url.origin!==options.base||!/^\/company\.amis\.a\/p1-async\/pages\/home$/.test(url.pathname)||url.search||url.hash)continue
+   if(url.origin!==options.base||!/^\/company\.amis\.a\/p1-async\/home$/.test(url.pathname)||url.search||url.hash)continue
    expected.push({requestId:event.requestId,source:{documentId:event.documentId},path:url.pathname,method:'GET',status:403,expectedStatuses:[403]})
   }
   const classified=classifyAccessControlDiagnostics({events:diagnostics.events,base:options.base,requests:expected})

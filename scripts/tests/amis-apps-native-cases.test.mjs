@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {classifyAmisNativePath,runAmisNativeCases,runAmisAssetCases} from '../amis-apps-native-cases.mjs'
 const hash=value=>createHash('sha256').update(value).digest('hex')
-const paths=['/ui/main/page/x','/ui-extensions/app/pages/x','/api/v1/api/x','/oidc/app/pages/x','/oauth/app/pages/x','/.well-known/app/pages/x','/static/app/pages/x','/swagger/app/pages/x','/ping']
+const paths=['/ui/main/x','/ui-extensions/app/x','/api/v1/x','/oidc/app/x','/oauth/app/x','/.well-known/app/x','/static/app/x','/swagger/app/x','/ping']
 const response=(status,body='',type='text/plain',extra={})=>new Response(body,{status,headers:{'content-type':type,'cache-control':'no-store','content-length':String(Buffer.byteLength(body??'')),...extra}})
 function fixture(change={}) {
   const body={'assets/main.js':'console.log("synthetic")','assets/main.css':'body {color: red}','assets/chunk.js':'export const synthetic = 1','assets/font.woff2':'synthetic-font'}
@@ -17,7 +17,8 @@ function fixture(change={}) {
     calls.push({path,...request});assert.equal(request.redirect,'manual')
     assert.equal(request.headers?.['Accept-Encoding'],'identity')
     if(paths.includes(path))return response(path===paths[0]?200:404,path===paths[0]?'<div id="app"></div>':'not found',path===paths[0]?'text/html':'text/plain')
-    if(path.endsWith('/pages/home'))return response(200,`<base href="/company.amis/acceptance/"><script type="module" src="${change.assetReference??'assets/main.js'}"></script><link rel="stylesheet" href="assets/main.css">`,'text/html')
+    // Forwarded Flow document: no <base>, relative ./assets/ references (same as examples/p1/home.html).
+    if(path.endsWith('/home'))return response(200,`<meta name="csrf-token" content="synthetic"><meta name="amis-schema" content="./schemas/amis/home.json"><script type="module" src="${change.assetReference??'./assets/main.js'}"></script><link rel="stylesheet" href="./assets/main.css">`,'text/html')
     const key=path.slice('/company.amis/acceptance/'.length)
     if(!Object.hasOwn(body,key)){assert(['assets/','assets/index.html','assets/runtime-manifest.json'].includes(key));return response(key==='assets/'&&options.mode==='B'?403:404)}
     const value=change.loginHTML?'<html>login</html>':body[key]
@@ -29,7 +30,7 @@ function fixture(change={}) {
 }
 test('native exact classifier and all nine explicit HTTP classes pass with zero probe delta',async()=>{
   const f=fixture();assert.equal((await runAmisNativeCases(f.options)).status,'passed');assert.equal(f.calls.length,9)
-  for(const path of ['/company.amis/app/pages/x','/api/random','https://foreign/ui/main/page/x','/ui/main/page/x?x=1'])assert.equal(classifyAmisNativePath(path),null)
+  for(const path of ['/company.amis/app/pages/x','/company.amis/app/x','/api/random','https://foreign/ui/main/x','/ui/main/x?x=1'])assert.equal(classifyAmisNativePath(path),null)
 })
 test('all published assets including font and dynamic chunk GET/HEAD/anonymous are checked',async()=>{
   const f=fixture(),report=await runAmisAssetCases(f.options);assert.equal(report.status,'passed');assert(report.checks.some(row=>row.id==='assets/chunk.js'));assert(report.checks.some(row=>row.id==='assets/font.woff2'))
@@ -60,7 +61,7 @@ function pageMarkupFixture(markup,mode='B') {
   const f=fixture(),request=f.options.authClient.request
   f.options.mode=mode
   f.options.authClient.request=async(path,options)=>{
-    if(path==='/company.amis/acceptance/pages/home'){
+    if(path==='/company.amis/acceptance/home'){
       f.calls.push({path,...options});assert.equal(options.redirect,'manual')
       assert.equal(options.headers?.['Accept-Encoding'],'identity')
       return response(200,markup,'text/html')
@@ -70,8 +71,13 @@ function pageMarkupFixture(markup,mode='B') {
   return f
 }
 
-for(const mode of ['A','B'])test(`synthetic ${mode}: actual Vite leading ./assets JS/CSS/modulepreload resolves exact manifest and all asset checks`,async()=>{
-  const f=pageMarkupFixture('<base href="/company.amis/acceptance/"><script type="module" crossorigin src="./assets/main.js"></script><link rel="stylesheet" crossorigin href="./assets/main.css"><link rel="modulepreload" crossorigin href="./assets/chunk.js">',mode)
+const tags='<script type="module" crossorigin src="./assets/main.js"></script><link rel="stylesheet" crossorigin href="./assets/main.css"><link rel="modulepreload" crossorigin href="./assets/chunk.js">'
+const documents=[
+  ['forwarded Flow document without <base> (examples/p1/home.html shape)','<meta name="csrf-token" content="synthetic"><meta name="amis-schema" content="./schemas/amis/home.json">'+tags],
+  ['declared Flow <base>','<base href="/company.amis/acceptance/">'+tags],
+]
+for(const mode of ['A','B'])for(const [label,markup] of documents)test(`synthetic ${mode}: ${label} resolves leading ./assets JS/CSS/modulepreload to the exact manifest and all asset checks`,async()=>{
+  const f=pageMarkupFixture(markup,mode)
   const anonymous=[],transport=f.options.anonymousTransport
   f.options.anonymousTransport=async(url,options)=>{anonymous.push(url);return transport(url,options)}
   const report=await runAmisAssetCases(f.options)
@@ -87,6 +93,13 @@ for(const mode of ['A','B'])test(`synthetic ${mode}: actual Vite leading ./asset
   }
   assert(f.calls.every(row=>!row.path.includes('./')))
 })
+for(const mode of ['A','B'])test(`synthetic ${mode}: a foreign or duplicated <base> in a forwarded Flow document is rejected before any asset request`,async()=>{
+  for(const markup of ['<base href="/company.amis/other/">'+tags,'<base href="/company.amis/acceptance/"><base href="/company.amis/acceptance/">'+tags]){
+    const f=pageMarkupFixture(markup,mode),report=await runAmisAssetCases(f.options)
+    assert.equal(report.status,'failed');assert.equal(report.checks[0].id,'page-html-tags');assert.equal(report.checks[0].status,'failed')
+    assert.deepEqual(f.calls.map(row=>row.path),['/company.amis/acceptance/home'])
+  }
+})
 
 for(const reference of ['././assets/main.js','./assets/../main.js','./assets/./main.js','./assets/sub/../../main.js',
   './assets/%2e%2e/main.js','./assets/%6dain.js','./assets//main.js','./assets/missing.js',
@@ -97,7 +110,7 @@ for(const reference of ['././assets/main.js','./assets/../main.js','./assets/./m
     const f=fixture({assetReference:reference}),report=await runAmisAssetCases(f.options)
     assert.equal(report.status,'failed');assert.equal(report.checks[0].id,'page-html-tags')
     assert.equal(report.checks[0].status,'failed');assert.equal(f.reports.at(-1).status,'failed')
-    assert.deepEqual(f.calls.map(row=>row.path),['/company.amis/acceptance/pages/home'])
+    assert.deepEqual(f.calls.map(row=>row.path),['/company.amis/acceptance/home'])
   })
 }
 
@@ -173,7 +186,7 @@ test('synthetic every authenticated native/page/asset GET and HEAD explicitly re
     }
     if(assets){
       assert(f.calls.some(call=>call.method==='HEAD'))
-      assert(f.calls.some(call=>call.path.endsWith('/pages/home')))
+      assert(f.calls.some(call=>call.path.endsWith('/home')))
       assert(f.calls.some(call=>call.path.endsWith('/assets/main.js')))
     }
   }

@@ -5,7 +5,7 @@ import {runAmisPermissionCases,amisPermissionCaseIds} from '../amis-apps-permiss
 
 // Synthetic stateful transport and observations. Never production acceptance evidence.
 const base='https://permission-unit.invalid'
-const target={namespaceA:'company.amis.a',namespaceB:'company.amis.b',namespaceOutside:'company2.amis.a',flowId:'Greeting.v1',pageId:'_home',apiId:'greet',marker:'UNIT-MARKER',missingPath:'/company.amis.a/known-missing/pages/home',intervalMs:1,timeoutMs:1000}
+const target={namespaceA:'company.amis.a',namespaceB:'company.amis.b',namespaceOutside:'company2.amis.a',flowId:'Greeting.v1',pageId:'_home',apiId:'greet',marker:'UNIT-MARKER',missingPath:'/company.amis.a/known-missing/home',intervalMs:1,timeoutMs:1000}
 const hash='a'.repeat(64)
 const sources={database:'b'.repeat(64),queue:'c'.repeat(64),storage:'d'.repeat(64)}
 function fixture(settings={}) {
@@ -37,9 +37,11 @@ function fixture(settings={}) {
         actions.push({kind:'request',actor:subject.key,path,method})
         const poll=executions.get(path)
         if(poll){assert.equal(method,'GET');return response(200,{version:1,status:0,msg:'result',data:{message:poll.marker},executionId:poll.id,executionUrl:path,executionState:'SUCCESS',resultReady:true})}
-        const match=/^\/([a-z0-9_.]+)\/([A-Za-z0-9._-]+)\/(pages|schemas|apis)\/([A-Za-z0-9_-]+)$/.exec(path)
+        // Flow pages are forwarded at /{namespace}/{flowId}/{pageId}; schemas and APIs keep their segment.
+        const routed=/^\/([a-z0-9_.]+)\/([A-Za-z0-9._-]+)\/(schemas|apis)\/([A-Za-z0-9_-]+)$/.exec(path)
+        const match=routed??/^\/([a-z0-9_.]+)\/([A-Za-z0-9._-]+)\/([A-Za-z0-9_-]+)$/.exec(path)
         assert(match,'exact production AMIS path')
-        const [,namespace,flowId,kind,id]=match
+        const [,namespace,flowId,kind,id]=routed?routed:[match[0],match[1],match[2],'pages',match[3]]
         assert.equal(method,kind==='apis'?'POST':'GET')
         assert.equal(id,kind==='apis'?target.apiId:kind==='pages'&&flowId==='known-missing'?'home':target.pageId)
         assert.equal(flowId,flowId==='known-missing'?'known-missing':target.flowId)

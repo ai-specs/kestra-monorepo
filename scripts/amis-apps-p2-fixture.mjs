@@ -13,7 +13,7 @@ export function loadAmisP2Examples(releaseDirectory,namespaceMap) {
   const root=realpathSync(releaseDirectory)
   const provenance=JSON.parse(readFileSync(resolve(root,'release-provenance.json')))
   const load=path=>{
-    assert(typeof path==='string'&&/^examples\/p2\/[a-z0-9.-]+\.(?:json|yaml)$/.test(path),'Exact published P2 example required')
+    assert(typeof path==='string'&&/^examples\/p2\/[a-z0-9.-]+\.(?:json|yaml|html)$/.test(path),'Exact published P2 example required')
     let ancestor=root
     for(const part of path.split('/')) {
       ancestor=resolve(ancestor,part)
@@ -24,6 +24,7 @@ export function loadAmisP2Examples(releaseDirectory,namespaceMap) {
     const bytes=readFileSync(file)
     assert.match(provenance.files?.[path]??'',/^[a-f0-9]{64}$/)
     assert.equal(hash(bytes),provenance.files[path],'Published P2 example hash differs')
+    if(path.endsWith('.html'))return bytes.toString('utf8')
     return path.endsWith('.yaml')?parsePublishedFlow(bytes):JSON.parse(bytes)
   }
   const manifest=load('examples/p2/scenarios.json')
@@ -41,15 +42,18 @@ export function loadAmisP2Examples(releaseDirectory,namespaceMap) {
     const pageTriggers=flow.triggers?.filter(t=>t.type==='io.kestra.plugin.amis.apps.PageTrigger')??[]
     const apiTriggers=flow.triggers?.filter(t=>t.type==='io.kestra.plugin.amis.apps.ApiTrigger')??[]
     assert.equal(pageTriggers.length,item.pages.length);assert.equal(apiTriggers.length,item.apis.length)
-    const pageIds=new Set(),apiIds=new Set(),filePaths=new Set()
+    const pageIds=new Set(),apiIds=new Set(),filePaths=new Set(),htmlPaths=new Set()
     const pages=item.pages.map(page=>{
       assert.match(page.pageId,itemPattern);assert(!pageIds.has(page.pageId),'Duplicate published page');pageIds.add(page.pageId)
       assert.match(page.namespaceFile,/^\/p2\/[a-z0-9.-]+\.json$/)
+      assert.match(page.htmlNamespaceFile,/^\/p2\/[a-z0-9.-]+\.html$/)
       assert(!filePaths.has(page.namespaceFile),'Ambiguous schema destination');filePaths.add(page.namespaceFile)
+      assert(!htmlPaths.has(page.htmlNamespaceFile),'Ambiguous HTML destination');htmlPaths.add(page.htmlNamespaceFile)
       const schema=load(page.schema);assert.equal(schema.type,'page')
+      const html=load(page.html);assert.match(html,/<html/)
       const declarations=pageTriggers.filter(t=>t.pageId===page.pageId);assert.equal(declarations.length,1)
-      assert.equal(declarations[0].schema,'nsfile://'+page.namespaceFile)
-      return {...structuredClone(page),schema,source:{schemaPath:page.schema,schemaSha256:provenance.files[page.schema]}}
+      assert.equal(declarations[0].html,'nsfile://'+page.htmlNamespaceFile)
+      return {...structuredClone(page),schema,html,source:{schemaPath:page.schema,schemaSha256:provenance.files[page.schema],htmlPath:page.html,htmlSha256:provenance.files[page.html]}}
     })
     for(const api of item.apis) {
       assert.match(api.apiId,itemPattern);assert(!apiIds.has(api.apiId),'Duplicate published API');apiIds.add(api.apiId)
@@ -67,11 +71,13 @@ export async function seedAmisP2Examples(client,examples) {
   for(const item of examples.scenarios) {
     const pages=[]
     for(const page of item.pages) {
-      const path='/api/v1/main/namespaces/'+item.namespace+'/files?'+new URLSearchParams({path:page.namespaceFile})
-      const body=new FormData();body.append('fileContent',new Blob([JSON.stringify(page.schema)],{type:'application/json'}),'schema.json')
-      const written=await client.request(path,{method:'POST',body});assert.equal(written.status,200);await written.body?.cancel()
-      const readback=await client.request(path);assert.equal(readback.status,200);assert.deepEqual(await readback.json(),page.schema)
-      pages.push({pageId:page.pageId,namespaceFile:page.namespaceFile,source:page.source,readback:true})
+      for(const [file,bytes,type,name] of [[page.htmlNamespaceFile,page.html,'text/html','page.html'],[page.namespaceFile,JSON.stringify(page.schema),'application/json','schema.json']]) {
+        const path='/api/v1/main/namespaces/'+item.namespace+'/files?'+new URLSearchParams({path:file})
+        const body=new FormData();body.append('fileContent',new Blob([bytes],{type}),name)
+        const written=await client.request(path,{method:'POST',body});assert.equal(written.status,200);await written.body?.cancel()
+        const readback=await client.request(path);assert.equal(readback.status,200);assert.equal(await readback.text(),bytes)
+      }
+      pages.push({pageId:page.pageId,namespaceFile:page.namespaceFile,htmlNamespaceFile:page.htmlNamespaceFile,source:page.source,readback:true})
     }
     const response=await client.request('/api/v1/main/flows',{method:'POST',headers:{'Content-Type':'application/x-yaml'},body:JSON.stringify(item.flow)})
     assert.equal(response.status,200,'P2 example must pass actual host validation')

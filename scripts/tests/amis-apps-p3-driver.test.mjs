@@ -38,7 +38,7 @@ test('UI response body is obtained from its exact CDP request without a second G
  }
 })
 const base='http://synthetic.invalid'
-const scenario={namespace:'company.amis.a',flowId:'editor-app',pageId:'home',apiId:'run',namespaceFile:'/pages/home.json',otherNamespaceFile:'/pages/other.json'}
+const scenario={namespace:'company.amis.a',flowId:'editor-app',pageId:'home',apiId:'run',namespaceFile:'/pages/home.json',otherNamespaceFile:'/pages/other.json',htmlNamespaceFile:'/pages/home.html'}
 const options=id=>({id,base,deployment:{mode:id[0]},scenario})
 const account={username:'synthetic-user',password:'synthetic-password'}
 test('refresh cancellation requires old tree request and successful new document recovery',()=>{

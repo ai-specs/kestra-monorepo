@@ -39,7 +39,7 @@ function setup(t,mutation={}) {
     if(id==='B-page-entry-denied-zero-lookups') {
       observations.push({kind:'allow',path:'/company.amis.a/greeting/apis/greet',method:'POST',before:{...before},
         after:{...before,flowLookup:23,flowMeta:22,flowAuthorization:20},execution:{executionId:'real-positive-control'}})
-      observations.push({kind:'allow-schema',path:'/company.amis.a/greeting/schemas/home',method:'GET',status:200,
+      observations.push({kind:'allow-schema',path:'/company.amis.a/greeting/schemas/amis/home.json',method:'GET',status:200,
         before:{...before},after:{...before,namespaceResolve:14,schemaStorage:10},completed:true,schemaType:'page'})
     }
     observations.push(deny)
@@ -56,8 +56,10 @@ function setup(t,mutation={}) {
       const id=path.split('/').at(-1),stored=[...executions.values()].find(row=>row.id===id)
       assert(stored);return Response.json({...stored,state:{current:stored.state}})
     }
-    if(path.endsWith('/pages/home'))return new Response('page',{status:200})
-    if(path.endsWith('/schemas/home'))return Response.json({type:'page',title:'Published AMIS parent schema'})
+    if(path.endsWith('/home'))return new Response('page',{status:200})
+    if(path.endsWith('/schemas/amis/home.json'))return Response.json({type:'page',title:'Published AMIS parent schema'})
+    if(path.endsWith('/schemas/amis/invalid.json'))return new Response('{invalid-json',{status:400})
+    if(path.endsWith('/schemas/amis/sibling.json'))return new Response('',{status:404})
     if(path.includes('/executions/')){
       const id=path.split('/').at(-1),stored=[...executions.values()].find(r=>r.id===id)
       const marker=[...executions].find(([,r])=>r.id===id)[0]

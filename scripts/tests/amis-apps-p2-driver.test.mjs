@@ -16,12 +16,12 @@ test('root diagnostics reject API request with no retained response even when ob
 test('root diagnostics accept an HTTP denial as an API response closure',()=>{const event={...request,id:'synthetic-unclosed',method:'GET',url:base+path+'/executions/synthetic-alpha'},reply={...event,id:'synthetic-denial',kind:'http-error',status:404};assert.doesNotThrow(()=>classifyP2Diagnostics({integrity:[],events:[event,reply]},{base,requests:[]}))})
 test('later recovery cannot classify EMPTY_RESPONSE as an expected restart failure',()=>{
  const execution='synthetic-alpha',url=base+path+'/executions/'+execution,frame='frame-1',old='document:old',next='document:new'
- const request={id:'synthetic-request',kind:'request',requestId:'synthetic-request',documentId:old,frameId:frame,method:'GET',url,documentUrl:base+path.replace('/apis/alpha','/pages/home')}
+ const request={id:'synthetic-request',kind:'request',requestId:'synthetic-request',documentId:old,frameId:frame,method:'GET',url,documentUrl:base+path.replace('/apis/alpha','/home')}
  const failed={...request,id:'synthetic-failed',kind:'request-failed',resourceType:'Fetch',message:'net::ERR_EMPTY_RESPONSE',cancelled:false}
  const console={...failed,id:'synthetic-console',kind:'console-error',source:'network',method:null,message:'Failed to load resource: net::ERR_EMPTY_RESPONSE'}
  const navigation={id:'synthetic-navigation',kind:'document-navigation',documentId:next,frameId:frame,url:request.documentUrl}
  const recovered={...request,id:'synthetic-recovered',kind:'http-response',documentId:next,status:200}
- const browser={id:'A-restart-reloads-declarations-and-confirmed-executions',checks:[{id:'canonical-home',observation:{path:'/company.amis.a/multi-app/pages/home'}}],executionIds:[execution]}
+ const browser={id:'A-restart-reloads-declarations-and-confirmed-executions',checks:[{id:'canonical-home',observation:{path:'/company.amis.a/multi-app/home'}}],executionIds:[execution]}
  assert.deepEqual(classifyP2Diagnostics({integrity:[],events:[request,failed,console,navigation,recovered]},{base,requests:[],browser}).errors,[failed,console])
  assert.equal(classifyP2Diagnostics({integrity:[],events:[request,failed,console,navigation,recovered]},{base,requests:[],browser}).errors.length,2)
  const unrecovered=classifyP2Diagnostics({integrity:[],events:[request,failed,console]},{base,requests:[],browser})
@@ -32,7 +32,7 @@ for(const [name,delta]of Object.entries({otherDocument:{documentId:'old'},otherR
 test('root API closure rejects response ordered before its request',()=>{const event={...request,id:'synthetic-unclosed',method:'GET',url:base+path+'/executions/synthetic-alpha'};assert.throws(()=>classifyP2Diagnostics({integrity:[],events:[{...event,id:'synthetic-reply',kind:'http-response',status:200},event]},{base,requests:[]}),/response closure/)})
 
 function receiptedRestart(){
- const stamp=ms=>new Date(ms).toISOString(),execution='synthetic-alpha',url=base+path+'/executions/'+execution,documentUrl=base+'/company.amis.a/multi-app/pages/home'
+ const stamp=ms=>new Date(ms).toISOString(),execution='synthetic-alpha',url=base+path+'/executions/'+execution,documentUrl=base+'/company.amis.a/multi-app/home'
  const request={id:'original-request',kind:'request',requestId:'original-request',documentId:'old-document',documentUrl,frameId:'frame',url,method:'GET',observedAt:stamp(150)}
  const failed={...request,id:'failed',kind:'request-failed',cancelled:false,resourceType:'Fetch',message:'net::ERR_EMPTY_RESPONSE',observedAt:stamp(250)}
  const console={...failed,id:'network-console',kind:'console-error',method:null,source:'network',message:'Failed to load resource: net::ERR_EMPTY_RESPONSE',observedAt:stamp(251)}
@@ -41,7 +41,7 @@ function receiptedRestart(){
  const before={containerId:'a'.repeat(64),owner:'synthetic-owner',imageId:'sha256:'+'b'.repeat(64),startedAt:stamp(1),jvmProcesses:['1:100']}
  const receipt={operation:'docker-restart-owned-kestra',exitCode:0,startedAt:200,completedAt:300,before,after:{...before,startedAt:stamp(210),jvmProcesses:['1:200']},executions:[{id:execution,state:'RUNNING'},{id:'synthetic-beta',state:'RUNNING'}]}
  const sessions=['alpha','beta'].map(api=>({value:{executionId:'synthetic-'+api,apiUrl:'/company.amis.a/multi-app/apis/'+api,executionUrl:'/company.amis.a/multi-app/apis/'+api+'/executions/synthetic-'+api}}))
- const browser={id:'A-restart-reloads-declarations-and-confirmed-executions',executionIds:[execution,'synthetic-beta'],restartDeployment:{hostContainerId:before.containerId,owner:before.owner,imageId:before.imageId},checks:[{id:'canonical-home',observation:{path:'/company.amis.a/multi-app/pages/home'}},{id:'explicit-submissions',status:'passed',startedAt:100},{id:'confirmed-original-executions',status:'passed',completedAt:170,observation:sessions},{id:'owned-jvm-restart',status:'passed',startedAt:180,completedAt:350,source:{url:documentUrl,timeOrigin:1},observation:{restarted:true,hostContainerId:before.containerId,receipt}},{id:'reload-without-post',status:'passed',startedAt:400,completedAt:440,source:{url:documentUrl},observation:{timeOrigin:2}}]}
+ const browser={id:'A-restart-reloads-declarations-and-confirmed-executions',executionIds:[execution,'synthetic-beta'],restartDeployment:{hostContainerId:before.containerId,owner:before.owner,imageId:before.imageId},checks:[{id:'canonical-home',observation:{path:'/company.amis.a/multi-app/home'}},{id:'explicit-submissions',status:'passed',startedAt:100},{id:'confirmed-original-executions',status:'passed',completedAt:170,observation:sessions},{id:'owned-jvm-restart',status:'passed',startedAt:180,completedAt:350,source:{url:documentUrl,timeOrigin:1},observation:{restarted:true,hostContainerId:before.containerId,receipt}},{id:'reload-without-post',status:'passed',startedAt:400,completedAt:440,source:{url:documentUrl},observation:{timeOrigin:2}}]}
  return {events:[request,failed,console,navigation,recovery,response],browser,receipt,request,failed,console,navigation,recovery,response}
 }
 test('even a receipted JVM restart cannot classify EMPTY_RESPONSE or its console',()=>{const v=receiptedRestart();assert.deepEqual(classifyP2Diagnostics({integrity:[],events:v.events},{base,requests:[],browser:v.browser}).errors.map(e=>e.id),['failed','network-console'])})
@@ -49,7 +49,7 @@ function cancelledRestart(){
  const v=receiptedRestart();v.events=v.events.filter(e=>e.id!=='network-console');v.failed.cancelled=true;v.failed.message='net::ERR_ABORTED';v.failed.observedAt=new Date(190).toISOString();v.request.observedAt=new Date(175).toISOString()
  const sessions=v.browser.checks[2].observation;sessions.forEach((s,i)=>s.key=['alpha','beta'][i]);
  v.browser.checks.push({id:'cancel-waiting-before-restart',status:'passed',startedAt:180,completedAt:195,source:{url:v.request.documentUrl,timeOrigin:1},observation:{timeOrigin:1,sessions,apis:[{apiId:'alpha',active:false},{apiId:'beta',active:false}],actions:[{apiId:'alpha',button:'Cancel request',startedAt:185,completedAt:192}]}})
- Object.assign(v.browser.checks[4].observation,{sessions,path:'/company.amis.a/multi-app/pages/home'});v.browser.checks.push({id:'resume-only-get',status:'passed',startedAt:445,completedAt:460})
+ Object.assign(v.browser.checks[4].observation,{sessions,path:'/company.amis.a/multi-app/home'});v.browser.checks.push({id:'resume-only-get',status:'passed',startedAt:445,completedAt:460})
  v.recovery.observedAt=new Date(450).toISOString();v.response.observedAt=new Date(455).toISOString()
  return v
 }

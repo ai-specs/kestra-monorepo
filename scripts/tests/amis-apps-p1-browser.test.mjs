@@ -13,7 +13,7 @@ function fake({noPost=false,wrongPoll=false,missingResponse=false,loseHistory=fa
   return {
     synthetic:true,
     captures:()=>captures,
-    evaluate:async (fn,arg)=>fn.name==='p1LocaleState'?{selected:'en',actualLocale:'en',values:['en','zh_CN']}:fn.name==='p1SubmitState'?{present:false,visible:false,disabled:null,busy:true}:fn.name==='amisBrowserDocument'?{path:'/company.p1/p1-async/pages/home',url:base+'/company.p1/p1-async/pages/home',timeOrigin:doc}:fn.name==='p1ControlSelector'?(arg.text==='Save changed data'?'submit-button':'other-control'):{login:false,text,alert:['Execution failed (FAILED)'],busy:'false'},
+    evaluate:async (fn,arg)=>fn.name==='p1LocaleState'?{selected:'en',actualLocale:'en',values:['en','zh_CN']}:fn.name==='p1SubmitState'?{present:false,visible:false,disabled:null,busy:true}:fn.name==='amisBrowserDocument'?{path:'/company.p1/p1-async/home',url:base+'/company.p1/p1-async/home',timeOrigin:doc}:fn.name==='p1ControlSelector'?(arg.text==='Save changed data'?'submit-button':'other-control'):{login:false,text,alert:['Execution failed (FAILED)'],busy:'false'},
     goto:async()=>{if(failGoto)throw new Error('navigation private-password failed');doc++},
     waitForFunction:async()=>{},fill:async()=>{},pressFocused:async()=>{},
     click:async selector=>{
@@ -100,7 +100,7 @@ test('mode B refusal remains authenticated and leaves forbidden POST to parent e
 })
 test('timeout and cancel use two explicit submissions and two observed execution identities',async()=>{
   const adapter=fake();const events=[];let submits=0,cancelled=false;const originalEvaluate=adapter.evaluate
-  adapter.evaluate=async(fn,arg)=>fn.name==='p1PageObservation'?{url:base+'/company.p1/p1-async/pages/home',timeOrigin:1,login:false,text:'Saved: unique-marker',alert:cancelled?['Request cancelled']:[],busy:cancelled?'false':'true',recovery:[{value:{phase:'pending',executionId:'exec-'+submits}}]}:originalEvaluate(fn,arg)
+  adapter.evaluate=async(fn,arg)=>fn.name==='p1PageObservation'?{url:base+'/company.p1/p1-async/home',timeOrigin:1,login:false,text:'Saved: unique-marker',alert:cancelled?['Request cancelled']:[],busy:cancelled?'false':'true',recovery:[{value:{phase:'pending',executionId:'exec-'+submits}}]}:originalEvaluate(fn,arg)
   adapter.click=async selector=>{
     if(selector!=='submit-button')return
     const index=++submits,documentId='doc',url=api+'/executions/exec-'+index
@@ -171,7 +171,7 @@ test('mode B identity receipt requires actual application group and version',asy
 
 function syntheticCasePage(flow,{loading=true,pending=true}={}) {
  const adapter=fake(),events=[],actions=[],documents=[];let doc=0,posts=0,currentUrl
- const url=base+'/company.p1/'+flow+'/apis/run',path='/company.p1/'+flow+'/pages/home'
+ const url=base+'/company.p1/'+flow+'/apis/run',path='/company.p1/'+flow+'/home'
  const addPost=()=>{const requestId='post-'+(++posts),documentId='doc-'+doc,pollId='poll-'+posts
   events.push({id:requestId,kind:'request',requestId,documentId,method:'POST',url},{id:requestId+'-response',kind:'http-response',requestId,documentId,method:'POST',url,status:202},
    {id:pollId,kind:'request',requestId:pollId,documentId,method:'GET',url:url+'/executions/original'}, {id:pollId+'-response',kind:'http-response',requestId:pollId,documentId,method:'GET',url:url+'/executions/original',status:200})
@@ -386,7 +386,7 @@ test('pause case installs observer before native submit and reads retained succe
  page.adapter.evaluate=async(fn,arg)=>{
   if(fn.name==='p1ObserveStatus') {
    page.actions.push('status-'+arg.operation)
-   if(arg.operation==='start') {source={url:base+'/company.p1/p1-async/pages/home',timeOrigin:1,startedAt:10};return source}
+   if(arg.operation==='start') {source={url:base+'/company.p1/p1-async/home',timeOrigin:1,startedAt:10};return source}
    return {...source,endedAt:30,overflow:false,samples:[{at:10,text:'Result ready',busy:false},{at:12,text:'Execution paused; waiting for resume…',busy:true},{at:29,text:'Result ready',busy:false}]}
   }
   return evaluate(fn,arg)
@@ -456,7 +456,7 @@ test('P1 observer recognizes both legacy and page/API recovery records after P2 
   const storage={'amis.execution.v1:company.p1/p1-async/home':JSON.stringify({version:1,phase:'pending',apiUrl:'/company.p1/p1-async/apis/run',executionId:'legacy'}),'amis.execution.v2:company.p1/p1-async/home/run':JSON.stringify({version:2,phase:'pending',apiUrl:'/company.p1/p1-async/apis/run',executionId:'modern'}),'unrelated':'ignore'}
   Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{...storage,getItem:key=>storage[key]}})
   Object.defineProperty(globalThis,'document',{configurable:true,value:{body:{innerText:'Saved'},querySelector:()=>null,querySelectorAll:()=>[]}})
-  Object.defineProperty(globalThis,'location',{configurable:true,value:{href:api.replace('/apis/run','/pages/home'),pathname:'/company.p1/p1-async/pages/home',search:'',hash:''}})
+  Object.defineProperty(globalThis,'location',{configurable:true,value:{href:api.replace('/apis/run','/home'),pathname:'/company.p1/p1-async/home',search:'',hash:''}})
   Object.defineProperty(globalThis,'getComputedStyle',{configurable:true,value:()=>({visibility:'visible'})})
   assert.deepEqual(p1PageObservation().recovery.map(r=>r.value.executionId),['legacy','modern'])
   delete storage['amis.execution.v1:company.p1/p1-async/home']; delete globalThis.sessionStorage['amis.execution.v1:company.p1/p1-async/home']
