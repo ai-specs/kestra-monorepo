@@ -1,35 +1,35 @@
 {
   "stage": "P3",
   "hostCommit": "3e4b943bd70b0a9eeb64c912bb40186782697bf1",
-  "amisCommit": "1a36b16eb370028055cdf48958fccbe5e53b4829",
+  "amisCommit": "a0ca06d893b81b0891a344da4426188e2615adb7",
   "rbacCommit": "20dfb05ef6ed46edd7035fc274b978fd4afd8a7f",
   "hostImage": "ghcr.io/ai-specs/kestra-overlay@sha256:053dc7a3d3285a20d6f9e9c5d81b57f3f35027d31f48438b41cf8a02dcb5fea9",
   "hostExecutableSha256": "f35695da21a2648f7211c905cee2292d3a44f8d1687b17bfcda18160b0dccfba",
   "amisRelease": {
-    "id": 472146228,
-    "tagName": "commit-1a36b16eb370028055cdf48958fccbe5e53b4829",
-    "sourceRunId": 47798908998,
-    "publisherRunId": 47802743156,
+    "id": 472419035,
+    "tagName": "commit-a0ca06d893b81b0891a344da4426188e2615adb7",
+    "sourceRunId": 47839281627,
+    "publisherRunId": 47842530416,
     "assets": {
       "jar": {
-        "id": 845083662,
+        "id": 845929266,
         "name": "kestra-amis-apps.jar",
         "digest": "sha256:0f50a0cfaa4ea731ed1693b7ae0290820464e804472ab7231647f10626e69a73"
       },
       "bundle": {
-        "id": 845083823,
+        "id": 845929481,
         "name": "plugin-bundle.zip",
-        "digest": "sha256:200698a69b89c11344f363187acf3d83c2d523be905d4ca38e2933e802216008"
+        "digest": "sha256:ca0e73d27b0e276b30d012aaf358872a0edf56146be6846d46589cf803446313"
       },
       "manifest": {
-        "id": 845084261,
+        "id": 845929799,
         "name": "plugin-release.json",
-        "digest": "sha256:372e97b4ec1cd80e4d2765a8aa932c3ed27652fde0198af15e7e2013bfaead3a"
+        "digest": "sha256:b7fe573b3f06ba65e4fc3109ae45610aae3a6b22c7b064ccc7f37cfb0727d49c"
       },
       "checksums": {
-        "id": 845084413,
+        "id": 845929919,
         "name": "SHA256SUMS",
-        "digest": "sha256:7a02bd05f651c23fd175032fa95c6fbee7f15d988dcb33fb6a386d4d2fe3a1be"
+        "digest": "sha256:f5df7342d2fb447adb73b20b0778506e6080e857d7a593fb9e405c8d51bb60ab"
       }
     }
   },
