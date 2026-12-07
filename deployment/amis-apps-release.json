@@ -2,7 +2,7 @@
   "stage": "P3",
   "hostCommit": "3e4b943bd70b0a9eeb64c912bb40186782697bf1",
   "amisCommit": "1a36b16eb370028055cdf48958fccbe5e53b4829",
-  "rbacCommit": "f47fac84db66eb46231a2acf1db25bc1f4c39893",
+  "rbacCommit": "20dfb05ef6ed46edd7035fc274b978fd4afd8a7f",
   "hostImage": "ghcr.io/ai-specs/kestra-overlay@sha256:053dc7a3d3285a20d6f9e9c5d81b57f3f35027d31f48438b41cf8a02dcb5fea9",
   "hostExecutableSha256": "f35695da21a2648f7211c905cee2292d3a44f8d1687b17bfcda18160b0dccfba",
   "amisRelease": {
@@ -34,30 +34,30 @@
     }
   },
   "rbacRelease": {
-    "id": 465901039,
-    "tagName": "commit-f47fac84db66eb46231a2acf1db25bc1f4c39893",
-    "sourceRunId": 46821997337,
-    "publisherRunId": 46824973049,
+    "id": 472306856,
+    "tagName": "commit-20dfb05ef6ed46edd7035fc274b978fd4afd8a7f",
+    "sourceRunId": 47823414770,
+    "publisherRunId": 47826227659,
     "assets": {
       "jar": {
-        "id": 820941699,
+        "id": 845589381,
         "name": "kestra-rbac-authorizer.jar",
         "digest": "sha256:dc4fd08151603b38675dc3d45c3797c2227c39d0b482edbaac3e33957da5f101"
       },
       "bundle": {
-        "id": 820941770,
+        "id": 845589477,
         "name": "plugin-bundle.zip",
-        "digest": "sha256:00f1db442682ca13bc289507acba169c46263a3e7f6d03985d244c6e009021df"
+        "digest": "sha256:48cd7bcf69f985241d0656865c9f8dad82862ea302a33d9859d75f79238e5f7f"
       },
       "manifest": {
-        "id": 820941869,
+        "id": 845589647,
         "name": "plugin-release.json",
-        "digest": "sha256:1cf65c1780d29a6d6da8579e5c312b7e7500234ed96f2977b5c9ebd52d26ff3d"
+        "digest": "sha256:4b8609bd8d5fb614487dd3c098af77e162e9cbbda418dee5bb08b59d1351d6ae"
       },
       "checksums": {
-        "id": 820941933,
+        "id": 845589753,
         "name": "SHA256SUMS",
-        "digest": "sha256:16bec09b7d0eb2c02d4516459fa98896e0f1e1e3027dc4493fd71e807f1583fa"
+        "digest": "sha256:6a649214ca197918410783f9cebfa8d71f4471528a1d478ec2209b8a0d8f9100"
       }
     }
   },
