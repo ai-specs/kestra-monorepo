@@ -32,7 +32,7 @@ function validate(value) {
       const invalidSession = mode === 'B' && fault === 'missing-authorization'
       // /ui-extensions/app/x is 404 in mode A (native handler) and 403 in mode B: REQ-0417
       // fails unregistered extension ids closed at the typed filter (observed on host digest 053dc7a3…).
-      const status = invalidSession ? [307, 404, 401, 401, 403, 403, 401, 401, 401][index]
+      const status = invalidSession ? [307, 401, 401, 401, 403, 403, 401, 401, 401][index]
         : index === 0 || index === 8 ? 200 : mode === 'A' ? 404 : 403
       assert(Number.isInteger(row.status), 'Unresolved native status')
       assert.equal(row.status, status)

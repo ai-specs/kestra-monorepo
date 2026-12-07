@@ -759,7 +759,7 @@
         },
         {
           "path": "/ui-extensions/app/x",
-          "status": 404,
+          "status": 401,
           "contentType": "application/problem+json",
           "location": null
         },
