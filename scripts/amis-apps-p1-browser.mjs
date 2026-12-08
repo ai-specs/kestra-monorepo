@@ -31,7 +31,8 @@ export function p1DomReady({path, text, busy, alert, login, selector, absent, re
   if (selector && [...document.querySelectorAll(selector)].some(visible) === Boolean(absent)) return false
   if (text && !document.body?.innerText.includes(text)) return false
   // A control click must wait for the asynchronously rendered control itself, not only page text.
-  if (button && [...document.querySelectorAll('button')].filter(n => visible(n) && n.textContent.trim() === button).length !== 1) return false
+  // Keep the same button-or-anchor basis as the control selector resolver below.
+  if (button && [...document.querySelectorAll('button,a')].filter(n => visible(n) && n.textContent.trim() === button).length !== 1) return false
   if (busy !== undefined && document.querySelector('main')?.getAttribute('aria-busy') !== String(busy)) return false
   if (alert !== undefined && [...document.querySelectorAll('[role="alert"]')].some(n => visible(n) && n.innerText.trim()) !== alert) return false
   return true

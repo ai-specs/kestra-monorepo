@@ -466,7 +466,7 @@ test('P1 observer recognizes both legacy and page/API recovery records after P2 
 })
 test('button waits require exactly one live control after asynchronous recovery rendering',()=>{
   const prior=globalThis.document,priorStyle=globalThis.getComputedStyle
-  globalThis.document={querySelectorAll:selector=>selector==='button'
+  globalThis.document={querySelectorAll:selector=>selector==='button,a'
     ?[{textContent:'Resume result query',getClientRects:()=>[{}],style:null},{textContent:'other',getClientRects:()=>[{}],style:null}]
     :[{textContent:'Resume result query',getClientRects:()=>[{}],style:null}]}
   globalThis.getComputedStyle=()=>({visibility:'visible'})
