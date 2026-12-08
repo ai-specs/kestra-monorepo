@@ -94,7 +94,7 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
         &&initiator.url.startsWith(base+'/ui/assets/app-')&&new URL(initiator.url).pathname.endsWith('.js')
       const document=events.find(row=>['document-navigation','document-route'].includes(row.kind)&&row.documentId===event.documentId&&row.frameId===original.frameId
         &&new URL(row.url).origin===base&&new URL(row.url).pathname===source.pathname&&order.get(row.id)<order.get(original.id))
-      if((nativePage||source.origin===base&&['/ui/access-denied','/ui/main/dashboards'].includes(source.pathname))&&nativeScript&&document) {
+      if((nativePage||source.origin===base&&['/ui/access-denied','/ui/main/dashboards','/ui/main/ai'].includes(source.pathname))&&nativeScript&&document) {
         add(event,'native-menu-management-capability-denial',{requestId:event.requestId,documentId:event.documentId,
           requestEventId:original.id,navigationEventId:document.id,initiator});continue
       }
