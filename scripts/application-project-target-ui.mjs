@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {classifyAccessControlDiagnostics} from './access-control-browser-diagnostics.mjs'
 import {randomBytes} from 'node:crypto'
 import {applicationProject} from './application-project-cases.mjs'
 import {flowSource} from './application-project-fixture.mjs'
@@ -129,7 +130,11 @@ export async function runTargetGroupBrowser(page,base,fixture,{management,planne
   const expectedResponse=event=>report.requests.some(request=>(!request.requestId||request.requestId===event.requestId)&&request.source.documentId===event.documentId&&base+request.path===event.url&&request.method===event.method&&request.status===event.status&&request.expectedStatuses.includes(event.status))||report.logins.some(login=>login.documentIds.includes(event.documentId)&&event.method==='GET'&&([401,403].includes(event.status)&&event.url===base+api+'/capabilities'&&new URL(event.documentUrl).pathname==='/ui/access-denied'||event.status===403&&event.url===base+'/api/v1/configs'&&login.path==='/ui/access-denied'))
   const aborted=event=>event.kind==='request-failed'&&event.message==='net::ERR_ABORTED'&&(event.resourceType==='Script'&&event.url.startsWith(base+'/ui/assets/')||event.url.startsWith('https://api.kestra.io/v1/feeds?')||['/api/v1/main/dashboards/charts/preview',api+'/capabilities'].some(path=>event.url===base+path)&&events.some(request=>request.kind==='request'&&request.requestId===event.requestId&&request.documentId===event.documentId&&request.url===event.url))&&events.some(next=>next.kind==='document-navigation'&&next.documentId!==event.documentId&&Math.abs(Date.parse(next.observedAt)-Date.parse(event.observedAt))<=1000)
   const allowed=event=>event.kind==='http-error'&&expectedResponse(event)||aborted(event)||event.kind==='console-error'&&event.requestId&&events.some(response=>response.kind==='http-error'&&response.requestId===event.requestId&&response.documentId===event.documentId&&response.url===event.url&&expectedResponse(response))||event.kind==='console-error'&&event.message.startsWith('TypeError: Failed to fetch\n')&&events.some(cancelled=>aborted(cancelled)&&cancelled.documentId===event.documentId&&Math.abs(Date.parse(cancelled.observedAt)-Date.parse(event.observedAt))<=1000)
-  const unexpected=events.filter(event=>['console-error','page-error','request-failed','http-error','diagnostic-integrity-error'].includes(event.kind)&&!allowed(event))
+  const native=classifyAccessControlDiagnostics({events,base}).classifications
+  const denials=new Set(native.filter(row=>row.reason==='native-menu-management-capability-denial').map(row=>row.id))
+  const nativeIds=new Set(native.filter(row=>denials.has(row.id)
+    ||['native-menu-refused-response-body-cancelled','network-console-for-classified-request'].includes(row.reason)&&denials.has(row.evidence.responseEventId)).map(row=>row.id))
+  const unexpected=events.filter(event=>['console-error','page-error','request-failed','http-error','diagnostic-integrity-error'].includes(event.kind)&&!allowed(event)&&!nativeIds.has(event.id))
   report.diagnostics={events,unexpected,expectedErrorIds:events.filter(allowed).map(event=>event.id)}
   if(unexpected.length)report.cleanup.push({stage:'target-ui-source-attributed-diagnostics',passed:false,error:'unclassified browser errors'})
   report.completed=report.checks.every(row=>row.passed&&row.status==='passed')&&report.cleanup.every(row=>row.passed)
