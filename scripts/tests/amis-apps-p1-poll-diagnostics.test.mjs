@@ -24,7 +24,7 @@ for(const name of ['missing-after','no-cancel-alert','no-resume'])test('SYNTHETI
 
 import {classifyP1SchemaUnloadDiagnostics} from '../amis-apps-p1-poll-diagnostics.mjs'
 function schemaFixture(){
- const base='http://127.0.0.1:18129',page=base+'/company.amis.a/p1-async/home',schema=base+'/company.amis.a/p1-async/schemas/home',execution='/company.amis.a/p1-async/apis/run/executions/original'
+ const base='http://127.0.0.1:18129',page=base+'/company.amis.a/p1-async/home',schema=base+'/company.amis.a/p1-async/schemas/p1/home.json',execution='/company.amis.a/p1-async/apis/run/executions/original'
  const req=(id,url,documentId,resourceType='Fetch')=>({id,kind:'request',requestId:id,method:'GET',url,documentId,documentUrl:documentId==='away'?base+'/ping':page,resourceType})
  const response=(r,id)=>({...r,id,kind:'http-response',status:200})
  const old=req('old-request',schema,'old'),health=req('health',base+'/ping','away','Document'),healthOK=response(health,'health-ok'),failure={...old,id:'abort',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED'},away={id:'away-nav',kind:'document-navigation',documentId:'away',url:base+'/ping'},returned={id:'return-nav',kind:'document-navigation',documentId:'new',url:page},fresh=req('schema-new',schema,'new'),freshOK=response(fresh,'schema-ok'),get=req('result',base+execution,'new'),ok=response(get,'result-ok')

@@ -57,9 +57,11 @@ export function classifyP1SchemaUnloadDiagnostics({events,base,browser}) {
  for(const event of events.filter(e=>e.kind==='request-failed')) {
   let proof
   try {
-   const url=new URL(event.url),match=/^\/company\.amis\.a\/(p1-[a-z-]+)\/schemas\/([A-Za-z0-9_-]+)$/.exec(url.pathname)
-   if(url.origin!==base||url.search||url.hash||!match||event.method!=='GET'||event.resourceType!=='Fetch'||event.cancelled!==true||event.message!=='net::ERR_ABORTED')throw Error()
-   const page=base+'/company.amis.a/'+match[1]+'/'+match[2],api='/company.amis.a/'+match[1]+'/apis/run'
+   const url=new URL(event.url),match=/^\/company\.amis\.a\/(p1-[a-z-]+)\/schemas\/([A-Za-z0-9_][A-Za-z0-9_./-]*[A-Za-z0-9_-])$/.exec(url.pathname)
+   if(url.origin!==base||url.search||url.hash||!match||!match[2].endsWith('.json')||event.method!=='GET'||event.resourceType!=='Fetch'||event.cancelled!==true||event.message!=='net::ERR_ABORTED')throw Error()
+   // Schemas are served at their namespace-file route (p1/home.json); the page keeps the flow pageId.
+   const pageId=match[2].split('/').pop().slice(0,-'.json'.length)
+   const page=base+'/company.amis.a/'+match[1]+'/'+pageId,api='/company.amis.a/'+match[1]+'/apis/run'
    const checks=browser.checks,leaveIndex=checks.findIndex(c=>c.id==='leave-and-reenter'&&c.status==='passed'&&c.observation?.beforeDocumentId===event.documentId)
    if(leaveIndex<0)throw Error()
    const leave=checks[leaveIndex].observation
