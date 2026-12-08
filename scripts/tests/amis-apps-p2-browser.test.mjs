@@ -47,6 +47,25 @@ function syntheticNavigation({failClick=false}={}){
 test('shared synthetic navigation uses actual adapter click/reload sequence and marks test transport',async()=>{const x=syntheticNavigation();const report=await runAmisP2BrowserCase(x.adapter,x.options);assert.equal(report.synthetic,true);assert.equal(report.scope,'test-transport');assert.equal(report.completed,true);assert.deepEqual(x.actions.filter(a=>a[0]==='click').map(a=>a[1]),['button[type="submit"]','Open detail','Open home']);assert.equal(x.actions.filter(a=>a[0]==='reload').length,1);assert.equal(report.trace.length,0);assert(x.records.length>=7)})
 test('failed native interaction retains partial checks and redacts private credential',async()=>{const x=syntheticNavigation({failClick:true});await assert.rejects(runAmisP2BrowserCase(x.adapter,x.options));const partial=x.records.at(-1);assert.equal(partial.completed,false);assert.equal(partial.failure.phase,'native-detail-navigation');assert.equal(partial.checks.at(-1).status,'failed');assert(!JSON.stringify(partial).includes('private-secret'));assert(x.actions.some(a=>a[0]==='capture-failure'))})
 
+test('post-execution snapshots retain the served declaration after variants without an embedded bootstrap',async()=>{
+ const value=syntheticNavigation(),evaluate=value.adapter.evaluate.bind(value.adapter)
+ let revision=1
+ value.options.id='A-missing-and-invalid-output-fail-closed'
+ value.options.control=async action=>{if(action==='variant')revision++;return {revision}}
+ value.adapter.evaluate=async(fn,arg)=>{
+  if(fn===p2Document)return {...await evaluate(fn,arg),bootstrap:null}
+  if(fn===p2FormControl)return '[data-test="marker"]'
+  if(fn===p2Http&&arg.method==='POST')return {path:arg.path,method:'POST',status:409}
+  if(fn===p2Http){const result=await evaluate(fn,arg);result.body.flowRevision=revision;return result}
+  return evaluate(fn,arg)
+ }
+ const report=await runAmisP2BrowserCase(value.adapter,value.options)
+ assert.equal(report.completed,true)
+ assert.equal(report.checks.find(row=>row.id==='canonical-home').observation.bootstrap.flowRevision,1)
+ assert.equal(report.checks.find(row=>row.id==='invalid-output').observation.bootstrap.flowRevision,3)
+ assert.equal(report.requests.filter(row=>row.path.endsWith('/bootstrap')).length,3)
+})
+
 test('P2 controls bind inputs inside rendered AMIS panel without native form element',()=>{
  const element=({text='',name,button=false})=>({name,textContent:text,dataset:{},getClientRects:()=>[{}],setAttribute(key,value){this.dataset[key]=value}})
  const input=element({name:'marker'}),button=element({text:'Submit alpha',button:true})
