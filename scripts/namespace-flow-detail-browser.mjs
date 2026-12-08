@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {classifyAccessControlDiagnostics} from './access-control-browser-diagnostics.mjs'
 
 export const namespaceFlowDetailPhases=Object.freeze(['overview-direct','overview-refresh','executions-direct'])
 
@@ -47,6 +48,10 @@ export function assertNamespaceFlowDetailEvidence(detail,{events,base,namespace,
     assert(selected.some(event=>event.kind==='document-navigation'&&new URL(event.url).origin===base&&new URL(event.url).pathname===path))
     const requests=selected.filter(event=>event.kind==='request')
     const responses=selected.filter(event=>['http-response','http-error'].includes(event.kind))
+    const classified=classifyAccessControlDiagnostics({events:selected,base}).classifications
+    const menuDenials=new Set(classified.filter(row=>row.reason==='native-menu-management-capability-denial').map(row=>row.id))
+    const menuDiagnostics=new Set(classified.filter(row=>menuDenials.has(row.id)
+      ||row.reason==='network-console-for-classified-request'&&menuDenials.has(row.evidence.responseEventId)).map(row=>row.id))
     const capability=responses.filter(event=>new URL(event.url).pathname==='/api/v1/main/ui/flows/execution-capabilities')
     assert(capability.length>0&&capability.every(event=>event.status===200&&event.method==='POST'))
     const previews=requests.filter(event=>new URL(event.url).pathname==='/api/v1/main/dashboards/charts/preview')
@@ -72,10 +77,10 @@ export function assertNamespaceFlowDetailEvidence(detail,{events,base,namespace,
       const matches=requests.filter(request=>request.requestId===response.requestId&&request.url===response.url&&request.method===response.method)
       try {assert.equal(matches.length,1,'Flow detail response has no unique request: '+row.name+' '+response.id+' '+response.requestId+' '+response.method+' '+response.url)}
       catch(error) {error.evidence={flowDetailResponse:{phase:row.name,response,matchingRequests:matches}};throw error}
-      assert(response.status<400,'Flow detail issued a denied business request')
+      assert(response.status<400||menuDenials.has(response.id),'Flow detail issued a denied business request')
     }
     assert(!selected.some(event=>observedKinds.has(event.kind)&&forbidden(new URL(event.url).pathname)),'Flow detail issued a forbidden runtime request')
-    assert(!selected.some(event=>['http-error','request-failed','diagnostic-integrity-error','page-error','console-error'].includes(event.kind)))
+    assert(!selected.some(event=>['http-error','request-failed','diagnostic-integrity-error','page-error','console-error'].includes(event.kind)&&!menuDiagnostics.has(event.id)))
     const allDocumentEvents=events.filter(event=>event.documentId===row.document.documentId)
     assert(!allDocumentEvents.some(event=>observedKinds.has(event.kind)&&forbidden(new URL(event.url).pathname)))
     const cutoff=events.findIndex(event=>event.id===row.eventIds.at(-1))

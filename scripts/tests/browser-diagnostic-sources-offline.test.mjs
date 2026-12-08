@@ -369,3 +369,37 @@ test('explicit logout network console requires exact proven401 document and requ
  const v=explicitLoggedOutProbe(),response=v.events.find(e=>e.id==='epoch-cap-response');v.events.push({...response,id:'anonymous-console',kind:'console-error',source:'network',message:'Failed to load resource: the server responded with a status of 401 (Unauthorized)'})
  assert.deepEqual(classify({base,...v}).errors,[]);v.events.at(-1).documentId='other';assert(classify({base,...v}).errors.some(e=>e.id==='anonymous-console'))
 })
+
+function nativeMenuDenial() {
+  const documentUrl=base+'/ui/main/flows/edit/company.sub/one/overview'
+  const source={documentUrl,url:base+'/api/v1/main/extensions/rbac/capabilities'}
+  return [
+    event('native-navigation','document-navigation',{url:documentUrl,frameId:'frame',requestId:undefined,observedAt:time(0)}),
+    event('native-request','request',{...source,frameId:'frame',resourceType:'Fetch',observedAt:time(10),
+      initiatorStack:[{url:base+'/ui/assets/app-hash.js',functionName:'visibility',line:1,column:10}]}),
+    event('native-denial','http-error',{...source,status:403,observedAt:time(20)}),
+    event('native-console','console-error',{...source,status:403,source:'network',observedAt:time(20),
+      message:'Failed to load resource: the server responded with a status of 403 (Forbidden)'})
+  ]
+}
+test('native menu capability refusal is attributed to its host request and document',()=>{
+  const result=run(nativeMenuDenial())
+  assert.equal(result.errors.length,0)
+  assert.equal(result.classifications[0].reason,'native-menu-management-capability-denial')
+  assert.equal(result.classifications[0].evidence.requestEventId,'native-request')
+})
+for(const [name,mutate] of [
+  ['missing document',rows=>rows.shift()],
+  ['missing request',rows=>rows.splice(1,1)],
+  ['another frame',rows=>{rows[0].frameId='other'}],
+  ['another document',rows=>{rows[2].documentId='other'}],
+  ['extension management page',rows=>{for(const row of rows)row.documentUrl=base+'/ui/main/extensions/rbac'}],
+  ['business endpoint',rows=>{for(const row of rows.slice(1))row.url=base+'/api/v1/main/executions/search'}],
+  ['explicit test request',rows=>{rows[1].initiatorStack=[{functionName:'eval',url:base+'/ui/main/flows',line:1,column:10}]}],
+  ['extension script',rows=>{rows[1].initiatorStack[0].url=base+'/ui-extensions/main/rbac/page.js'}],
+  ['server failure',rows=>{rows[2].status=500}],
+  ['duplicate original',rows=>{rows.splice(2,0,{...rows[1],id:'duplicate'})}],
+])test('native menu classification rejects '+name,()=>{
+  const rows=nativeMenuDenial();mutate(rows)
+  assert(run(rows).errors.some(row=>row.id==='native-denial'))
+})

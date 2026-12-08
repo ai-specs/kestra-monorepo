@@ -75,6 +75,20 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
     }
     const related=byRequest.get(event.requestId)??[]
     const original=related.find(request=>request.kind==='request'&&same(request,event)&&request.method===event.method)
+    if(event.kind==='http-error'&&event.status===403&&event.method==='GET'
+      &&event.url===base+'/api/v1/main/extensions/rbac/capabilities'&&uniqueOriginal(event)
+      &&original?.resourceType==='Fetch'&&original.frameId&&original.documentUrl===event.documentUrl) {
+      const source=new URL(original.documentUrl),initiator=original.initiatorStack?.[0]
+      const nativePage=source.origin===base&&/^\/ui\/main\/(?:flows(?:\/edit\/[^/]+\/[^/]+\/(?:edit|overview|executions))?|kv|namespaces)$/.test(source.pathname)
+      const nativeScript=initiator?.functionName&&Number.isInteger(initiator.line)&&Number.isInteger(initiator.column)
+        &&initiator.url.startsWith(base+'/ui/assets/app-')&&new URL(initiator.url).pathname.endsWith('.js')
+      const document=navigation.find(row=>row.documentId===event.documentId&&row.frameId===original.frameId
+        &&new URL(row.url).origin===base&&new URL(row.url).pathname===source.pathname&&order.get(row.id)<order.get(original.id))
+      if(nativePage&&nativeScript&&document) {
+        add(event,'native-menu-management-capability-denial',{requestId:event.requestId,documentId:event.documentId,
+          requestEventId:original.id,navigationEventId:document.id,initiator});continue
+      }
+    }
     if(event.kind==='request-failed'&&original&&event.method==='GET'&&original.resourceType==='Script'
       &&event.resourceType==='Other'&&event.cancelled===false&&event.message==='net::ERR_BLOCKED_BY_RESPONSE'
       &&event.blockedReason==='coep-frame-resource-needs-coep-header'
