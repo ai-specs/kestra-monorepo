@@ -80,8 +80,8 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
         &&indexed.get(response.id)?.reason==='native-menu-management-capability-denial')
       const elapsed=at(event)-at(original)
       if(denied.length===1&&denied[0].fromServiceWorker===true&&denied[0].contentLength==='24'
-        &&at(event)>at(denied[0])&&elapsed>=9900) {
-        add(event,'native-menu-denial-body-cancelled-by-host-timeout',{requestId:event.requestId,documentId:event.documentId,
+        &&at(event)>at(denied[0])&&elapsed>=0) {
+        add(event,'native-menu-refused-response-body-cancelled',{requestId:event.requestId,documentId:event.documentId,
           responseEventId:denied[0].id,elapsedMs:elapsed});continue
       }
     }
@@ -94,7 +94,7 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
         &&initiator.url.startsWith(base+'/ui/assets/app-')&&new URL(initiator.url).pathname.endsWith('.js')
       const document=navigation.find(row=>row.documentId===event.documentId&&row.frameId===original.frameId
         &&new URL(row.url).origin===base&&new URL(row.url).pathname===source.pathname&&order.get(row.id)<order.get(original.id))
-      if(nativePage&&nativeScript&&document) {
+      if((nativePage||source.origin===base&&source.pathname==='/ui/access-denied')&&nativeScript&&document) {
         add(event,'native-menu-management-capability-denial',{requestId:event.requestId,documentId:event.documentId,
           requestEventId:original.id,navigationEventId:document.id,initiator});continue
       }

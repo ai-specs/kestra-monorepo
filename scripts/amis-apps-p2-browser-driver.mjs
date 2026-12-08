@@ -8,6 +8,7 @@ import {verifyAmisBrowserRuntime} from './amis-apps-browser-driver.mjs'
 import {verifyP1UiIdentity,verifyP1CredentialSubmission,retainP1BrowserEvidence} from './amis-apps-p1-browser-driver.mjs'
 import {runAmisP2BrowserCase} from './amis-apps-p2-browser.mjs'
 import {verifyP2RestartReceipt} from './run-amis-apps-p2.mjs'
+import {classifyAccessControlDiagnostics} from './access-control-browser-diagnostics.mjs'
 const root=resolve(fileURLToPath(new URL('..',import.meta.url)))
 export function p2PrivateOptions(file) {
  assert(isAbsolute(file));const actual=realpathSync(file)
@@ -18,6 +19,11 @@ export function p2PrivateOptions(file) {
 export function classifyP2Diagnostics(diagnostics,{base,requests,browser}) {
  assert.deepEqual(diagnostics.integrity,[],'Immutable collector integrity failed')
  const classifications=[],errors=[],events=diagnostics.events
+ const shared=classifyAccessControlDiagnostics({events,base}).classifications
+ const nativeDenials=new Set(shared.filter(row=>row.reason==='native-menu-management-capability-denial').map(row=>row.id))
+ for(const row of shared)if(nativeDenials.has(row.id)
+   ||['native-menu-refused-response-body-cancelled','network-console-for-classified-request'].includes(row.reason)&&nativeDenials.has(row.evidence.responseEventId))
+  classifications.push({id:row.id,kind:row.reason,...row.evidence})
  const same=(a,b)=>a.requestId===b.requestId&&a.documentId===b.documentId&&a.url===b.url
  for(const request of events.filter(e=>e.kind==='request')){
   const url=new URL(request.url)
