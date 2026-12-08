@@ -70,7 +70,7 @@ export function classifyP1SchemaUnloadDiagnostics({events,base,browser}) {
    if(new Set([leave.beforeDocumentId,leave.awayDocumentId,leave.documentId]).size!==3||![leave.beforeDocumentId,leave.awayDocumentId,leave.documentId].every(x=>typeof x==='string'&&x))throw Error()
    const request=events.filter(e=>e.kind==='request'&&identity(e,event));if(request.length!==1||request[0].resourceType!=='Fetch'||request[0].documentUrl!==page)throw Error()
    const index=e=>events.findIndex(x=>x.id===e?.id),ri=index(request[0]),fi=index(event),hr=index(leave.healthRequest),hs=index(leave.healthResponse)
-   if(ri<0||fi<=ri||hr<=ri||hs<=hr||fi<hs)throw Error()
+   if(ri<0||fi<=ri||hr<0||hs<=hr||fi<hs||ri>=hs)throw Error()
    for(const [saved,actual]of [[leave.healthRequest,events[hr]],[leave.healthResponse,events[hs]]])if(JSON.stringify(saved)!==JSON.stringify(actual))throw Error()
    if(leave.healthRequest.kind!=='request'||leave.healthRequest.method!=='GET'||leave.healthRequest.resourceType!=='Document'||leave.healthRequest.url!==base+'/ping'||leave.healthRequest.documentId!==leave.awayDocumentId||leave.healthResponse.kind!=='http-response'||leave.healthResponse.status!==200||!identity(leave.healthRequest,leave.healthResponse))throw Error()
    const awayNav=events.findIndex((e,i)=>i>=fi&&e.kind==='document-navigation'&&e.documentId===leave.awayDocumentId&&e.url===base+'/ping')
