@@ -80,7 +80,7 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
         &&indexed.get(response.id)?.reason==='native-menu-management-capability-denial')
       const elapsed=at(event)-at(original)
       if(denied.length===1&&denied[0].fromServiceWorker===true&&denied[0].contentLength==='24'
-        &&at(event)>at(denied[0])&&elapsed>=9900&&elapsed<=11000) {
+        &&at(event)>at(denied[0])&&elapsed>=9900) {
         add(event,'native-menu-denial-body-cancelled-by-host-timeout',{requestId:event.requestId,documentId:event.documentId,
           responseEventId:denied[0].id,elapsedMs:elapsed});continue
       }

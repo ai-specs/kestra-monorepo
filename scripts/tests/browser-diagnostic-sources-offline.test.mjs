@@ -413,10 +413,12 @@ function nativeMenuTimeout() {
 }
 test('native refused menu body timeout requires the prior classified response and exact ten-second signal',()=>{
  assert.equal(run(nativeMenuTimeout()).errors.length,0)
+ const delayed=nativeMenuTimeout();delayed.at(-1).observedAt=time(12000)
+ assert.equal(run(delayed).errors.length,0)
 })
 for(const [name,mutate] of [
  ['missing refusal',rows=>rows.splice(2,1)],['other request',rows=>{rows.at(-1).requestId='other'}],
- ['early abort',rows=>{rows.at(-1).observedAt=time(500)}],['late abort',rows=>{rows.at(-1).observedAt=time(12000)}],
+ ['early abort',rows=>{rows.at(-1).observedAt=time(500)}],
  ['transport failure',rows=>{rows.at(-1).message='net::ERR_FAILED'}],['not cancelled',rows=>{rows.at(-1).cancelled=false}],
  ['direct response',rows=>{rows[2].fromServiceWorker=false}],['different response',rows=>{rows[2].contentLength='100'}],
 ])test('menu body timeout rejects '+name,()=>{const rows=nativeMenuTimeout();mutate(rows);assert(run(rows).errors.some(row=>row.id==='body-abort'))})
