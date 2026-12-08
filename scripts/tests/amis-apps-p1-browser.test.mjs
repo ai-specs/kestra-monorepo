@@ -464,3 +464,14 @@ test('P1 observer recognizes both legacy and page/API recovery records after P2 
   assert.equal(p1DomReady({recoveryPending:true,recoveryApiUrl:'/company.p1/p1-async/apis/other'}),false)
  } finally {for(const[k,descriptor]of Object.entries(originals)){if(descriptor)Object.defineProperty(globalThis,k,descriptor);else delete globalThis[k]}}
 })
+test('button waits require exactly one live control after asynchronous recovery rendering',()=>{
+  const prior=globalThis.document,priorStyle=globalThis.getComputedStyle
+  globalThis.document={querySelectorAll:selector=>selector==='button'
+    ?[{textContent:'Resume result query',getClientRects:()=>[{}],style:null},{textContent:'other',getClientRects:()=>[{}],style:null}]
+    :[{textContent:'Resume result query',getClientRects:()=>[{}],style:null}]}
+  globalThis.getComputedStyle=()=>({visibility:'visible'})
+  try {
+    assert.equal(p1DomReady({button:'Resume result query'}),true)
+    assert.equal(p1DomReady({button:'Absent control'}),false)
+  } finally {if(prior===undefined)delete globalThis.document;else globalThis.document=prior;if(priorStyle===undefined)delete globalThis.getComputedStyle;else globalThis.getComputedStyle=priorStyle}
+})

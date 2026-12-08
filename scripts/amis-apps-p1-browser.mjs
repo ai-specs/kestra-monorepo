@@ -18,7 +18,7 @@ export function p1PageObservation() {
     login: visible(document.querySelector('input[name="password"]')),
     recovery: Object.keys(sessionStorage).filter(k => /^amis\.execution\.v[12]:/.test(k)).map(k => ({key:k,value:JSON.parse(sessionStorage.getItem(k))}))}
 }
-export function p1DomReady({path, text, busy, alert, login, selector, absent, recoveryPending, recoveryApiUrl, settledMarker}) {
+export function p1DomReady({path, text, busy, alert, login, selector, absent, recoveryPending, recoveryApiUrl, settledMarker, button}) {
   const visible = n => Boolean(n?.getClientRects().length) && getComputedStyle(n).visibility !== 'hidden'
   if(settledMarker) {
     const busy=document.querySelector('main')?.getAttribute('aria-busy')
@@ -30,6 +30,8 @@ export function p1DomReady({path, text, busy, alert, login, selector, absent, re
   if (login !== undefined && visible(document.querySelector('input[name="password"]')) !== login) return false
   if (selector && [...document.querySelectorAll(selector)].some(visible) === Boolean(absent)) return false
   if (text && !document.body?.innerText.includes(text)) return false
+  // A control click must wait for the asynchronously rendered control itself, not only page text.
+  if (button && [...document.querySelectorAll('button')].filter(n => visible(n) && n.textContent.trim() === button).length !== 1) return false
   if (busy !== undefined && document.querySelector('main')?.getAttribute('aria-busy') !== String(busy)) return false
   if (alert !== undefined && [...document.querySelectorAll('[role="alert"]')].some(n => visible(n) && n.innerText.trim()) !== alert) return false
   return true
@@ -212,8 +214,9 @@ export async function runAmisP1BrowserCase(adapter, options) {
     }
   }
   const wait = arg => adapter.waitForFunction(p1DomReady,arg)
-  const click = async text => adapter.click(await adapter.evaluate(p1ControlSelector,{kind:'button',text}))
-  const control = async (kind,name,text) => adapter.click(await adapter.evaluate(p1ControlSelector,{kind,name,text}))
+  const click = async text => {await wait({button:text});return adapter.click(await adapter.evaluate(p1ControlSelector,{kind:'button',text}))}
+  const controlSelectors = {switch:'input[type="checkbox"]',select:'.cxd-Select,.dark-Select','dialog-confirm':'[role="dialog"] button',option:'[role="option"],.cxd-Select-option,.dark-Select-option',date:'.cxd-DatePicker input,.dark-DatePicker input'}
+  const control = async (kind,name,text) => {if(controlSelectors[kind]) await wait({selector:controlSelectors[kind]});return adapter.click(await adapter.evaluate(p1ControlSelector,{kind,name,text}))}
   async function navigate(name) {
     active = byId(name); const path = pathFor(active)
     await step('navigate-'+name,async()=>{await adapter.goto(base+path);await wait({selector:'main, input[name="password"]'});return {requestedPath:path}})
