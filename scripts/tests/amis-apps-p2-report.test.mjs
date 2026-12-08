@@ -30,7 +30,7 @@ function revocationEvidence(){
  const sideEffects=denialEvidence().browser.controls[0].sideEffects
  const before={subject:'actor',scopeKeys:['entry'],authVersion:1}
  e.browser.controls=[{action:'refresh',success:false,status:400,error:'invalid_grant',credentialsUnchanged:true,before,after:before},{action:'old-access-denial',credential:'original-access',method:'POST',path:'/company.amis.a/multi-app/apis/alpha',status:401,read:{method:'GET',path:'/company.amis.a/multi-app/apis/alpha/executions/positive-alpha',status:401,executionId:'positive-alpha'}},{action:'denial-end',sideEffects}]
- e.browser.requests=[{path:'/company.amis.a/multi-app/apis/alpha',method:'POST',status:403,requestId:'write',documentId:'old-cookie'},{path:'/company.amis.a/multi-app/schemas/home',method:'GET',status:403,requestId:'schema',documentId:'old-cookie'}]
+ e.browser.requests=[{path:'/company.amis.a/multi-app/apis/alpha',method:'POST',status:403,requestId:'write',documentId:'old-cookie'},{path:'/company.amis.a/multi-app/schemas/p2/home.json',method:'GET',status:403,requestId:'schema',documentId:'old-cookie'}]
  const tokens={count:3,idsSha256:'a'.repeat(64)}
  e.browser.requests.push(...e.browser.requests.map(r=>({...r,status:401})));
  e.browser.checks.find(row=>row.id==='revocation-refresh').observation={sideEffects,cookieDenials:[{...e.browser.requests[1],status:401},{...e.browser.requests[0],status:401}],oidcTokens:{scope:'oidc-token-row-identities-only',before:tokens,after:tokens}}

@@ -63,8 +63,8 @@ export function validateP2CaseSpecific(id,e) {
  }
  if(name==='schema-only-update-is-independently-observed'){
   const before=check('raw-schema-original'),after=check('raw-schema-updated-without-flow-change');assert.equal(before.revision,after.revision);assert.notEqual(before.sha256,after.sha256)
-  for(const value of requests.filter(r=>r.path===base+'/schemas/home'&&r.status===200)){const bytes=Buffer.from(value.bytesBase64,'base64');assert.equal(hash(bytes),value.schemaSha256)}
-  assert(requests.some(r=>r.path===base+'/schemas/home'&&Buffer.from(r.bytesBase64,'base64').toString().includes('中文')&&Buffer.from(r.bytesBase64,'base64').toString().endsWith('\n')))
+  for(const value of requests.filter(r=>r.path===base+'/schemas/p2/home.json'&&r.status===200)){const bytes=Buffer.from(value.bytesBase64,'base64');assert.equal(hash(bytes),value.schemaSha256)}
+  assert(requests.some(r=>r.path===base+'/schemas/p2/home.json'&&Buffer.from(r.bytesBase64,'base64').toString().includes('中文')&&Buffer.from(r.bytesBase64,'base64').toString().endsWith('\n')))
  }
  if(name==='refusal-and-revocation-have-no-delayed-effects'){
   check('positive-control');check('csrf-denial');required(base+'/apis/alpha','POST',403)
@@ -75,8 +75,8 @@ export function validateP2CaseSpecific(id,e) {
    const old=browser.controls.find(r=>r.action==='old-access-denial');assert.equal(old?.credential,'original-access');assert.equal(old.method,'POST');assert.equal(old.path,base+'/apis/alpha');assert([401,403].includes(old.status));assert.equal(old.read?.method,'GET');assert.match(old.read.executionId,/^[A-Za-z0-9_-]+$/);assert.equal(old.read.path,base+'/apis/alpha/executions/'+old.read.executionId);assert([401,403].includes(old.read.status))
    const tokens=revoked.oidcTokens;assert.equal(tokens?.scope,'oidc-token-row-identities-only');assert(Number.isSafeInteger(tokens.before.count)&&tokens.before.count>0);assert.match(tokens.before.idsSha256,/^[a-f0-9]{64}$/);assert.deepEqual(tokens.after,tokens.before)
    assert.deepEqual(fresh.identity.applicationGroupScopes,[]);assert.equal(fresh.identity.subject,refresh.before.subject);assert.equal(fresh.identity.signatureVerified,true);assert(fresh.identity.authorizationVersion>refresh.before.authVersion)
-   assert.equal(revoked.cookieDenials?.length,2);for(const [index,path,method]of [[0,base+'/schemas/home','GET'],[1,base+'/apis/alpha','POST']]){const row=revoked.cookieDenials[index];assert.equal(row.path,path);assert.equal(row.method,method);assert.equal(row.status,401);assert(requests.some(request=>request.path===path&&request.method===method&&request.status===401&&request.requestId&&request.documentId))}
-   required(base+'/schemas/home','GET',403);delayed(revoked.sideEffects);delayed(fresh.sideEffects)
+   assert.equal(revoked.cookieDenials?.length,2);for(const [index,path,method]of [[0,base+'/schemas/p2/home.json','GET'],[1,base+'/apis/alpha','POST']]){const row=revoked.cookieDenials[index];assert.equal(row.path,path);assert.equal(row.method,method);assert.equal(row.status,401);assert(requests.some(request=>request.path===path&&request.method===method&&request.status===401&&request.requestId&&request.documentId))}
+   required(base+'/schemas/p2/home.json','GET',403);delayed(revoked.sideEffects);delayed(fresh.sideEffects)
    assert(e.revocation.operations.length&&e.revocation.operations.every(r=>r.restored))
   }
  }
