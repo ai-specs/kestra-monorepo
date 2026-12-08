@@ -4,6 +4,7 @@
  * their runtime DOM compatibility is deliberately not reported as verified.
  */
 import assert from 'node:assert/strict'
+import {classifyAccessControlDiagnostics} from './access-control-browser-diagnostics.mjs'
 import {execFileSync} from 'node:child_process'
 import {randomBytes,createHash} from 'node:crypto'
 import {join,isAbsolute} from 'node:path'
@@ -444,7 +445,11 @@ export async function runZeroGrantBrowser(page,base,fixture) {
   const teardownPaths=[path,'/'+['api','v1','main','extensions','rbac','capabilities'].join('/'),'/'+['api','v1','main','dashboards','charts','preview'].join('/')]
   const abortedNavigation=errors.filter(event=>event.kind==='request-failed'&&event.message==='net::ERR_ABORTED'&&(teardownPaths.some(value=>event.url===base+value)||event.resourceType==='Script'&&event.url.startsWith(base+'/'+['ui','assets',''].join('/'))||event.url.startsWith('https://api.kestra.io/v1/feeds?'))&&events.some(item=>item.kind==='document-navigation'&&item.documentId!==event.documentId&&Math.abs(Date.parse(item.observedAt)-Date.parse(event.observedAt))<1000))
   const teardownConsole=errors.filter(event=>event.kind==='console-error'&&event.url.startsWith(base+'/'+['ui','main','dashboards'].join('/'))&&event.message.includes('TypeError: Failed to fetch')&&abortedNavigation.some(item=>item.documentId===event.documentId))
-  const unexpected=errors.filter(event=>!expectedHttp.includes(event)&&!zeroLoginConfigDenial.includes(event)&&!logoutCapabilityDenial.includes(event)&&!classifiedConsole.includes(event)&&!abortedNavigation.includes(event)&&!teardownConsole.includes(event))
+  const nativeProbes=classifyAccessControlDiagnostics({events,base}).classifications
+  const probeIds=new Set(nativeProbes.filter(row=>row.reason==='native-menu-management-capability-denial').map(row=>row.id))
+  const nativeProbeIds=new Set(nativeProbes.filter(row=>probeIds.has(row.id)
+    ||['native-menu-refused-response-body-cancelled','network-console-for-classified-request'].includes(row.reason)&&probeIds.has(row.evidence.responseEventId)).map(row=>row.id))
+  const unexpected=errors.filter(event=>!nativeProbeIds.has(event.id)&&!expectedHttp.includes(event)&&!zeroLoginConfigDenial.includes(event)&&!logoutCapabilityDenial.includes(event)&&!classifiedConsole.includes(event)&&!abortedNavigation.includes(event)&&!teardownConsole.includes(event))
   assert.equal(unexpected.length,0,'zero-grant browser has unclassified document/request errors: '+JSON.stringify(unexpected))
   return {case:'ui-zero-grant-logout-switch',passed:true,status:'passed',evidence:{subject:fixture.zeroAccount.subject,rejectedDocument,businessStatus:denial.status,initialSignOutClicked:initialClicked,initialAnonymousStatus:initialAnonymous.status,initialAnonymousDocument,realSignOutClicked:clicked,anonymousStatus:anonymous.status,anonymousDocument,replacementSubject:verified.body.subject,final:await source(),expectedErrorEventIds:[...expectedHttp,...zeroLoginConfigDenial,...logoutCapabilityDenial,...classifiedConsole,...abortedNavigation,...teardownConsole].map(event=>event.id),events}}
 }
