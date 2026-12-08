@@ -75,6 +75,16 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
     }
     const related=byRequest.get(event.requestId)??[]
     const original=related.find(request=>request.kind==='request'&&same(request,event)&&request.method===event.method)
+    if(event.kind==='request-failed'&&event.message==='net::ERR_ABORTED'&&event.cancelled===true&&original) {
+      const denied=related.filter(response=>response.kind==='http-error'&&same(response,event)
+        &&indexed.get(response.id)?.reason==='native-menu-management-capability-denial')
+      const elapsed=at(event)-at(original)
+      if(denied.length===1&&denied[0].fromServiceWorker===true&&denied[0].contentLength==='24'
+        &&at(event)>at(denied[0])&&elapsed>=9900&&elapsed<=11000) {
+        add(event,'native-menu-denial-body-cancelled-by-host-timeout',{requestId:event.requestId,documentId:event.documentId,
+          responseEventId:denied[0].id,elapsedMs:elapsed});continue
+      }
+    }
     if(event.kind==='http-error'&&event.status===403&&event.method==='GET'
       &&event.url===base+'/api/v1/main/extensions/rbac/capabilities'&&uniqueOriginal(event)
       &&original?.resourceType==='Fetch'&&original.frameId&&original.documentUrl===event.documentUrl) {
