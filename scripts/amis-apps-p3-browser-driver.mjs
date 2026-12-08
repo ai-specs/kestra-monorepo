@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {classifyAccessControlDiagnostics} from './access-control-browser-diagnostics.mjs'
 import {readFileSync,writeFileSync,mkdirSync,lstatSync,realpathSync,copyFileSync} from 'node:fs'
 import {resolve,join,isAbsolute,relative,dirname} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
@@ -80,6 +81,11 @@ export function checkedP3Options(options){
 export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
  assert.deepEqual(diagnostics.integrity,[],'Collector integrity failed')
  const events=diagnostics.events,classifications=[],errors=[]
+ const shared=classifyAccessControlDiagnostics({events,base}).classifications
+ const nativeDenials=new Set(shared.filter(row=>row.reason==='native-menu-management-capability-denial').map(row=>row.id))
+ for(const row of shared)if(nativeDenials.has(row.id)
+   ||['native-menu-refused-response-body-cancelled','network-console-for-classified-request'].includes(row.reason)&&nativeDenials.has(row.evidence.responseEventId))
+  classifications.push({id:row.id,kind:row.reason,...row.evidence})
  const same=(left,right)=>left.requestId===right.requestId&&left.documentId===right.documentId&&left.url===right.url
  const reopened=browser?.checks?.find(row=>row.id==='editor-reload-readback'&&row.status==='passed')?.observation
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
