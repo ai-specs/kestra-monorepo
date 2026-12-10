@@ -190,7 +190,7 @@ git show 61da533e0754fcdd6c69cc2ae598dc9e72a0ccfe:webserver/src/main/java/io/kes
 
 | 所属仓 | 产物与证据 |
 | --- | --- |
-| kestra-overlay | `31b4a788e315ae9e95d9cfd0c1a8f7b2c05a9f56`，[CI 48484703872](https://github.com/ai-specs/kestra-overlay/actions/runs/48484703872) 五个作业通过并推广。镜像和 executable 指纹见正式选择文件。 |
+| kestra-overlay | `31b4a788e315ae9e95d9cfd0c1a8f7b2c05a9f56`，[CI 48484703872](https://github.com/ai-specs/kestra-overlay/actions/runs/48484703872) 五个作业通过并推广。镜像与 executable 指纹见运行提交 `2f02d35` 当时的选择文件。 |
 | kestra-plugin-amis-apps | `c70bbf866a5a1873b7b848ba16198a06de19a663`，[源 CI 48495475456](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/48495475456) 与[发布 CI 48498672808](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/48498672808) 通过；正式 Release ID `476324643`；已下载并核对四个资产。Java 449 项、UI 单元 278 项，P1/P2/P3 生产隔离 16/18/14 项均通过，无跳过。 |
 | kestra-plugin-rbac | `135c4a725b5ea9856da02ebd67c1ee8485156efd` 已推送；独立克隆构建及 Chromium 984 项通过，[源 CI 48499825123](https://github.com/ai-specs/kestra-plugin-rbac/actions/runs/48499825123) 与[发布 CI 48502552716](https://github.com/ai-specs/kestra-plugin-rbac/actions/runs/48502552716) 通过；正式 Release ID `476349329`；已下载并核对四个资产。Java 337、PostgreSQL 115、生命周期 30、Chromium 984 项通过，无跳过。 |
 | 根仓 | 运行提交 `2f02d3573f17f9db388ee3ff80ba3bd58f854aa4` 的[组合 CI 48505722394](https://github.com/ai-specs/kestra-monorepo/actions/runs/48505722394) 三个作业通过。已下载并核对正式报告、镜像 digest、宿主 executable 与两个 jar 的 SHA-256；结果与部署选择一致。 |
@@ -230,3 +230,10 @@ git show 61da533e0754fcdd6c69cc2ae598dc9e72a0ccfe:webserver/src/main/java/io/kes
 | 6 | R2-I5 | 根仓 | Compose 两个服务得到同一数据库口令；回归覆盖 YAML 特殊字符。 |
 | 7 | R2-D1 | 根仓 | 明确区分授权门和模型质量门；用合成、具名样本建立可复查的质量基线，不改上游 AI 循环。 |
 | 8 | R2-L1 | AMIS Apps | 合并编辑器契约中的重复限制说明，不改变行为。 |
+
+### R2-H1 交付进度
+
+- 原正式组合红例：安全写事务持有锁时，普通可信身份和策略读取均未在规定时间内完成；原公开账号/client 查询也拒绝只读 `REPEATABLE_READ`。
+- overlay `361a2d6` 的 CI `48548433303` 通过并推广。下载报告中的 PostgreSQL 新增 3 项、SDK 949 项、原生 Flow 执行与详情 21/37 项通过。
+- RBAC `297d825` 源 CI `48560436124`、发布 CI `48563985362` 通过；核对正式 Release 及 337 项单元、115 项策略 PostgreSQL、32 项生命周期 PostgreSQL、984 项浏览器报告。普通读取不等待持锁写事务，撤权提交后的新读拒绝，写事务保护不变。
+- AMIS `b963800` 仅切换兼容编译输入；源 CI `48560646604`、发布 CI `48564435656` 通过，已核对正式 Release。根仓选择使用这两个 Release 和同一正式镜像；组合尚在验证。

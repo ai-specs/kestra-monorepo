@@ -1,5 +1,5 @@
 {
-  "overlayCommit": "31b4a788e315ae9e95d9cfd0c1a8f7b2c05a9f56",
+  "overlayCommit": "361a2d641cffa6444b9de8f32f7826b00bdec2e8",
   "provenance": "Re-reviewed for final host 3e4b943: detail classifier extracted from 3e4b943:patches/webserver/0405-flow-detail-capabilities.patch hash 8a7c8f18… equals reviewed inventory; CI47779441101 native-flow-detail-browser report validates with 37 checks, zero failures/skips/notRun. No hash inventory changes.",
   "hashes": {
     "../../src/components/flows/Overview.vue": "fbbad22a1be584d9ad27da0943dbfeb05e9623780e5b1a6942b28b3da911b270",
