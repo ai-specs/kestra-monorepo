@@ -40,7 +40,7 @@ R1 的全文、边界、移除范围和连带范围见
 | I4 | 编辑器保存时持有数据库连接和 advisory lock 期间做文件存储读写 | kestra-plugin-amis-apps | 部分实施：同一实例的保存先在本进程排队，等待期间不持有数据库连接。存储读写仍在 advisory lock 的事务内，跨实例互斥仍靠 PostgreSQL。进程内队列按锁键哈希分为 64 条，不同文档可能互相等待，已写入插件契约文档 |
 | I5 | 授权主体在四处手工构造，字段不一致 | 插件三处，overlay 补丁 0399 一处 | 已实施：插件用一个工厂构造主体，编辑器不再丢弃角色。overlay 0399 的一处本来与宿主一致 |
 | I6 | 登录限速未找到证据，存在用户名时序枚举 | overlay 自有 OIDC 补丁 | 按 R4 不考虑 |
-| I7 | 验收用假模型传输服务绑定全部网卡且无认证 | 根仓验收脚本 | 已实施：传输服务要求每次运行随机生成的密钥，控制接口和模型接口都校验；Linux 之外的系统绑定回环地址。通过了离线测试和本机容器连通检查，没有在真实部署中运行 AI 验收 |
+| I7 | 验收用假模型传输服务绑定全部网卡且无认证 | 根仓验收脚本 | 已实施：传输服务要求每次运行随机生成的密钥，控制接口和模型接口都校验；Linux 之外的系统绑定回环地址。离线测试通过；使用正式镜像的根仓 CI 已完成真实 Compose AI 验收，见第 8 节 |
 | I8 | 静态资产每次请求重新校验，且禁止缓存 | kestra-plugin-amis-apps | 部分实施：完整性校验改为每个资产在进程内一次，之后从内存提供；每次请求仍经过授权门。浏览器缓存没有放开，资产响应继续 `no-store`，见第 5 节 |
 | D1 | 撤权延迟没有契约数字 | overlay 补丁 0399 | 按 R1 处理，随 H1 |
 | D2 | 授权与 AI 链路没有指标、追踪和拒绝审计 | overlay 补丁与两个插件 | 部分实施：只有 I1 所述的拒绝日志。没有指标和追踪 |
@@ -193,6 +193,11 @@ git show 61da533e0754fcdd6c69cc2ae598dc9e72a0ccfe:webserver/src/main/java/io/kes
 | kestra-overlay | `31b4a788e315ae9e95d9cfd0c1a8f7b2c05a9f56`，[CI 48484703872](https://github.com/ai-specs/kestra-overlay/actions/runs/48484703872) 五个作业通过并推广。镜像和 executable 指纹见正式选择文件。 |
 | kestra-plugin-amis-apps | `c70bbf866a5a1873b7b848ba16198a06de19a663`，[源 CI 48495475456](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/48495475456) 与[发布 CI 48498672808](https://github.com/ai-specs/kestra-plugin-amis-apps/actions/runs/48498672808) 通过；正式 Release ID `476324643`；已下载并核对四个资产。Java 449 项、UI 单元 278 项，P1/P2/P3 生产隔离 16/18/14 项均通过，无跳过。 |
 | kestra-plugin-rbac | `135c4a725b5ea9856da02ebd67c1ee8485156efd` 已推送；独立克隆构建及 Chromium 984 项通过，[源 CI 48499825123](https://github.com/ai-specs/kestra-plugin-rbac/actions/runs/48499825123) 与[发布 CI 48502552716](https://github.com/ai-specs/kestra-plugin-rbac/actions/runs/48502552716) 通过；正式 Release ID `476349329`；已下载并核对四个资产。Java 337、PostgreSQL 115、生命周期 30、Chromium 984 项通过，无跳过。 |
-| 根仓 | 定向 AI 离线测试 66 项；同 CI 文件集的 Node 离线测试 3100 项，Python 离线测试 38 项，均无失败。Compose 组合尚未通过。 |
+| 根仓 | 运行提交 `2f02d3573f17f9db388ee3ff80ba3bd58f854aa4` 的[组合 CI 48505722394](https://github.com/ai-specs/kestra-monorepo/actions/runs/48505722394) 三个作业通过。已下载并核对正式报告、镜像 digest、宿主 executable 与两个 jar 的 SHA-256；结果与部署选择一致。 |
+
+- `compose`：22 个阶段通过，包含 56 项 REST、147 项必需集成检查和 88 项生产 UI 检查；无失败、跳过或未运行的必需项。真实 AI 用例使用受控模型传输：撤权后原回复继续，新聊天返回 `403`，`read_execution` 被拒绝，线程恢复空闲；执行、队列和存储均未变化。
+- `amis-p0`：P0–P4 分别通过 44、24、24、19、14 项，无失败、跳过或未运行项。
+- `upgrade`：模式 A、B 的升级与一致恢复各通过 19 个阶段，未保留测试资源。
+- 本地完整重跑在浏览器访问外部 feed 时报告 `ERR_NETWORK_IO_SUSPENDED`，未计为通过。上述组合结论取自同一运行提交的成功 CI 报告。
 
 其他本地证据：overlay 结构检查 15 项通过；AMIS 本地第八轮使用正式宿主镜像，27 步全部通过，包括 Java 449 项、P1 生产隔离栈 16 项、P2 18 项及 P3 14 项。六组回归红例保存在插件仓被 Git 忽略的 `.work/review-fixes-20261210/red/`。本地隔离栈和独立 CI 不是根仓 Compose 验收。
