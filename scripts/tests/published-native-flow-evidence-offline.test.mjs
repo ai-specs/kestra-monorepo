@@ -1,5 +1,6 @@
 import test from 'node:test'
 import {createHash} from 'node:crypto'
+import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {nativeFlowCaseNames,assertPublishedNativeFlowReport,assertPublishedNativeClassifierSource,extractPublishedNativeClassifier} from '../published-native-flow-evidence.mjs'
 const commit='a'.repeat(40),hashes={'./serve.mjs':'b'.repeat(64)}
@@ -41,3 +42,13 @@ for(const[name,change]of[
  ['application error',r=>r.cases.at(-1).dom.errors=['failure']],
  ['other case missing events',r=>r.cases[0].eventIds=[]],
 ])test('no-request source evidence rejects '+name,()=>{const r=noRequestUnmount();change(r);assert.throws(()=>check(r))})
+
+
+test('both reviewed native source locks select the deployed host commit',()=>{
+ const json=path=>JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8'))
+ const {hostCommit}=json('../../deployment/amis-apps-release.json')
+ assert.match(hostCommit,/^[0-9a-f]{40}$/)
+ for(const name of ['native-flow','native-flow-detail']){
+  assert.equal(json(`../${name}-published-inputs.json`).overlayCommit,hostCommit,`${name} source lock does not select the deployed host`)
+ }
+})
