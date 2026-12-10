@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {runApplicationProjectAiRuntime} from './application-project-ai-runtime.mjs'
 import {createAiControls} from './application-project-ai-controls.mjs'
 import {createPlaywrightApplicationProjectAdapter} from './application-project-browser-adapters.mjs'
+import {redactOwnedServiceLog} from './owned-service-log.mjs'
 
 /** Root-only production composition. No provider, identity or repository bean replacement. */
 export async function runAiDeployment(options) {
@@ -36,7 +37,7 @@ export async function runAiDeployment(options) {
       assert.match(container,/^[a-f0-9]{12,64}$/)
       assert.equal(String(await command('docker',['inspect','-f','{{index .Config.Labels "owner"}}',container])).trim(),project)
       const logs=String(await command('docker',['logs',container]))
-      const sanitized=logs.split('\n').map(line=>/token|password|secret|cookie|authorization|Bearer|eyJ[A-Za-z0-9_-]+\.|[?&](?:state|code)=/i.test(line)?'[credential-bearing line redacted]':line).join('\n')
+      const sanitized=redactOwnedServiceLog(logs)
       await writeFile(join(output,'mode-'+mode+'-service.log'),sanitized+'\n',{mode:0o600})
     }
     const prepareModePage=async mode=>{
@@ -46,7 +47,7 @@ export async function runAiDeployment(options) {
       adapter=await createPlaywrightApplicationProjectAdapter(rawPage,{artifactDirectory:join(output,'screenshots',mode),diagnosticDirectory:join(output,'diagnostics')})
       return adapter
     }
-    return await runApplicationProjectAiRuntime({...options,page:adapter,prepareModePage,controls,record:persist,captureRuntimeDiagnostics,modelHost:'0.0.0.0',modelBaseForPort:port=>'http://host.docker.internal:'+port})
+    return await runApplicationProjectAiRuntime({...options,page:adapter,prepareModePage,controls,record:persist,captureRuntimeDiagnostics,modelBaseForPort:port=>'http://host.docker.internal:'+port})
   } finally {
     if(adapter&&!options.uiAdapter)await adapter.dispose()
     await context?.close()

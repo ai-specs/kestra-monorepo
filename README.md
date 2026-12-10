@@ -151,6 +151,8 @@ kestra-monorepo/
 | kestra | `kestra-data` | 内部存储（storage/queue） |
 
 任务插件文件放在 `deployment/plugins/`，已登记的 classpath 扩展放在 `deployment/libs/`。
+两个目录在容器内都以只读方式挂载。插件自动安装已关闭；需要让 Kestra 自动下载插件时，
+必须由维护者自行改写 `deployment/plugins` 的挂载方式，并评估其风险。
 仅替换 jar 后需 `docker compose restart kestra` 重启 JVM；配置变更使用
 `docker compose up -d` 更新容器配置。
 
@@ -262,10 +264,9 @@ RBAC 首装授权、权限表达式、账号生命周期和管理页面行为由
 
 已经完成安装的数据库不会再次开放首装或自动补授管理员。不得删除安装凭据或清空用户来重复首装；已有部署按插件公开维护流程处理，先保护原数据。
 
-> 本节 RBAC 正式宿主 `4c5ba4d` 的 CI `46373108361` 五个 job 成功；当前部署选择须与插件 provenance 一并核对。
-> 插件 `f47fac8` 消费该正式宿主输入，源CI与发布CI成功，实际Release资产须与版本锁核对；
-> 后端337、PostgreSQL115（含声明升级9）、生命周期30、页面984均通过，部署前核对 jar 哈希。
-> 根仓 CI 独立验证正式组合的生产流程、授权范围与副作用；不能用独立仓 CI 代替。
+> 当前正式宿主与 RBAC 插件由 `deployment/amis-apps-release.json` 固定。
+> 根仓 CI 独立验证生产流程、授权范围与副作用；独立仓发布不等于 Compose 验收通过。
+> 本轮发布证据见[缺陷评审裁决与处置记录](docs/defect-review-rulings-2026-12.md#8-交付与验证记录2026-12-10)。
 > AI 入口需要显式租户 READ/EXECUTE；普通资源的全域读取不隐含执行、输出或租户级功能授权。
 
 权限模型和表达式规则不在部署 README 重复维护，统一以插件 README 的“权限表达式规则”为准。

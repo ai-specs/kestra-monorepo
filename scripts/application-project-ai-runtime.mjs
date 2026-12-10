@@ -9,9 +9,9 @@ import {startModelTransport} from './ai-model-transport.mjs'
 import {sanitizeUiEvidence} from './access-control-v3-ui.mjs'
 import {permissionWriteBody} from './access-control-v3-rest-cases.mjs'
 
-export const aiRuntimeToolNames = Object.freeze({listFlows:'list_flows',restartExecution:'restart_execution'})
+export const aiRuntimeToolNames = Object.freeze({listFlows:'list_flows',restartExecution:'restart_execution',readExecution:'read_execution'})
 export function assertAiToolAnnotations(raw) {
-    assert.deepEqual(Object.keys(raw).sort(),Object.keys(aiRuntimeToolNames).sort(),'Both actual published tool classes required')
+    assert.deepEqual(Object.keys(raw).sort(),Object.keys(aiRuntimeToolNames).sort(),'All actual published tool classes required')
     const names={},classMetadataSha256={}
     for(const [key,expected] of Object.entries(aiRuntimeToolNames)) {
         assert.equal(typeof raw[key],'string')
@@ -94,15 +94,16 @@ export async function verifyAiEntryDenials({kind,client,threadId,snapshot,effect
     return {id:'ai-activated-'+kind+'-entry',status:'passed',passed:true,providerConfigured:true,requests,noAiSideEffects:true,noBusinessSideEffects:true,noModelRequests:true,observation}
 }
 
-export function configureAiRuntime(originalHost, {mode, database, modelBase, storage, formalJar, admin}) {
+export function configureAiRuntime(originalHost, {mode, database, modelBase, storage, formalJar, admin, apiKey}) {
     assert(['A','B'].includes(mode)); assert(/^application_group_acceptance_[0-9]+_[0-9]+$/.test(database))
     assert(admin?.username && admin?.password && typeof formalJar === 'string')
     assert(/^ai-[ab]-[a-f0-9]+$/.test(storage)); assert.equal(new URL(modelBase).protocol,'http:')
+    assert(/^[A-Za-z0-9_-]{16,128}$/.test(apiKey ?? ''),'Per-run model access key required')
     const host = structuredClone(originalHost)
     let configuration = applicationProjectFeature(host.environment.KESTRA_CONFIGURATION, mode === 'B')
     assert(!/^  ai:/m.test(configuration),'AI stage requires explicit provider-free source configuration')
     assert(/^kestra:\s*$/m.test(configuration),'Kestra configuration root missing')
-    configuration = configuration.replace(/^kestra:\s*$/m, 'kestra:\n  ai:\n    enabled: true\n    providers:\n      - id: controlled-gemini\n        type: gemini\n        is-default: true\n        configuration:\n          base-url: ' + JSON.stringify(modelBase) + '\n          api-key: local-test-key\n          model-name: gemini-2.5-flash\n          thinking-enabled: false\n          log-requests: false\n          log-responses: false\n          timeout: PT180S\n    agent:\n      docs-mcp-url: ' + JSON.stringify(modelBase + "/docs-disabled") + '\n      model-call-timeout: PT180S')
+    configuration = configuration.replace(/^kestra:\s*$/m, 'kestra:\n  ai:\n    enabled: true\n    providers:\n      - id: controlled-gemini\n        type: gemini\n        is-default: true\n        configuration:\n          base-url: ' + JSON.stringify(modelBase) + '\n          api-key: ' + apiKey + '\n          model-name: gemini-2.5-flash\n          thinking-enabled: false\n          log-requests: false\n          log-responses: false\n          timeout: PT180S\n    agent:\n      docs-mcp-url: ' + JSON.stringify(modelBase + "/docs-disabled") + '\n      model-call-timeout: PT180S')
     assert(configuration.includes('jdbc:postgresql://postgres:5432/kestra'),'Known database URL required')
     configuration = configuration.replaceAll('jdbc:postgresql://postgres:5432/kestra','jdbc:postgresql://postgres:5432/' + database)
     host.environment.KESTRA_CONFIGURATION = configuration
@@ -128,7 +129,7 @@ export async function runApplicationProjectAiRuntime(options) {
             'assertRuntime verifies actual image/mount/database and returns storageVolume',
             'thread/readThread observe the active browser cookie session',
             'observeEffects checks persisted execution, queue and storage until bounded stable outcome',
-            'revokeWait performs actual native wait/revoke/termination and business-state observation',
+            'revokeWait verifies continuation, denied re-entry and tool dispatch, and unchanged business state',
             'model transport validates raw EDIT rejection text via expect.rejectedText and reports completed function response']}
     const secrets = [planned?.admin?.password]
     const persist = () => record(sanitizeUiEvidence(structuredClone(report), secrets))
@@ -153,12 +154,18 @@ export async function runApplicationProjectAiRuntime(options) {
         assert.match(postgres,/^[a-f0-9]{12,64}$/)
         assert.equal(await inspect('{{index .Config.Labels "com.docker.compose.project"}}',postgres),options.project)
         assert.equal(await inspect('{{index .Config.Labels "owner"}}',postgres),options.project)
-        transport = await startModelTransport({host:options.modelHost ?? '0.0.0.0',port:0})
+        // The host reaches the transport through host.docker.internal. Linux containers need it on an interface
+        // other than the loopback one; elsewhere it stays on the loopback interface. Either way every route but
+        // the health probe requires the per-run key.
+        const modelHost = options.modelHost ?? (process.platform === 'linux' ? '0.0.0.0' : '127.0.0.1')
+        const modelKey = randomBytes(24).toString('base64url')
+        secrets.push(modelKey)
+        transport = await startModelTransport({host:modelHost,port:0,accessToken:modelKey})
         const controlBase = `http://127.0.0.1:${transport.address.port}`
         const modelBase = options.modelBaseForPort?.(transport.address.port)
         assert(modelBase,'container-reachable modelBaseForPort callback required')
         const scenarioRequest = async (path, body, method='POST') => {
-            const response = await fetch(controlBase+path,{method,headers:{'Content-Type':'application/json'},
+            const response = await fetch(controlBase+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+modelKey},
                 ...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(5000)})
             const result = await response.json(); assert(response.ok,'model control failed '+response.status); return result
         }
@@ -176,7 +183,7 @@ export async function runApplicationProjectAiRuntime(options) {
             // Database creation is deployment isolation, never an authorization-table write.
             await command('docker',['exec',postgres,'psql','-X','-U','kestra','-d','kestra','-v','ON_ERROR_STOP=1','-c','CREATE DATABASE '+database+' OWNER kestra'])
             const resource={database,storage,volume:null};resources.push(resource)
-            configuration.services.kestra = configureAiRuntime(original.services.kestra,{mode,database,modelBase,storage,formalJar,admin})
+            configuration.services.kestra = configureAiRuntime(original.services.kestra,{mode,database,modelBase,storage,formalJar,admin,apiKey:modelKey})
             configuration.volumes ??= {}; configuration.volumes[storage] = {labels:{owner:options.project}}
             configured = true; await saveConfiguration(); await compose('up','-d','kestra')
             const kestra = String(await compose('ps','-q','kestra')).trim()
@@ -256,7 +263,10 @@ export async function runApplicationProjectAiRuntime(options) {
                     let definition = {id:value.id,mode:'text',text:value.expectedText}
                     if(value.id===scenarios.cancel.id || value.mode==='wait')definition.mode='wait'
                     if(value.id===scenarios.list.id)definition={...definition,mode:'tool',tool:{name:aiRuntimeToolNames.listFlows,args:{},expect:{total:aiSentinels(suffix,mode).length,flowIds:aiSentinels(suffix,mode),namespaces:aiSentinels(suffix,mode).map(value=>value.namespace),minItems:1}}}
-                    if(seedByScenario.has(value.id)) {
+                    if(value.mode==='wait' && value.tool) {
+                        assert.equal(value.tool.args.executionId,seedByScenario.get(value.id)?.executionId)
+                        definition.tool={...value.tool,expect:{authorizationDenied:true}}
+                    } else if(seedByScenario.has(value.id)) {
                         const seeded = seedByScenario.get(value.id)
                         definition={...definition,mode:value.mode==='wait'?'wait':'tool',tool:{name:aiRuntimeToolNames.restartExecution,args:{executionId:seeded.executionId},
                             expect:value.expectedDenied?{authorizationDenied:true}:value.id===scenarios.reject.id?{rejectedText:true}:{exact:{executionId:seeded.executionId}}}}
@@ -264,17 +274,7 @@ export async function runApplicationProjectAiRuntime(options) {
                     await scenarioRequest('/scenarios',definition)
                 },
                 read:id=>scenarioRequest('/scenarios/'+id,undefined,'GET'),
-                async release(id,{allowDisconnected=false}={}) {
-                    const response=await fetch(controlBase+'/scenarios/'+id+'/release',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(5000)})
-                    const value=await response.json()
-                    if(allowDisconnected) {
-                        assert.equal(response.status,409);assert.equal(value.error,'not_waiting')
-                        const state=await scenario.read(id);assert(state.disconnected>0);assert.equal(state.phase,'disconnected')
-                        active.lateRelease={id,status:response.status,error:value.error,disconnected:state.disconnected};await persist()
-                        return {...active.lateRelease,disconnected:true}
-                    }
-                    assert.equal(response.status,200);return value
-                },
+                release:id=>scenarioRequest('/scenarios/'+id+'/release',{}),
                 async verifyRejected(id) {
                     assert.equal(id,scenarios.reject.id,'only the declared rejection scenario can verify rejected text')
                     const state=await scenarioRequest('/scenarios/'+id,undefined,'GET')
@@ -384,16 +384,27 @@ export async function runApplicationProjectAiRuntime(options) {
             assert.equal(listState.phase,'done');assert.equal(listState.functionResponses,1)
             active.listTotal={expected:aiSentinels(suffix,mode).length,verified:true,source:'raw-function-response',functionResponses:listState.functionResponses}
             if(mode==='B') {
-                const revoke = async () => {
+                const path=management.permissionsPath('main')+'/ai-'+suffix
+                // The preceding confirmation case removed business grants. Restore the original grants
+                // so this case proves revocation while the model is waiting, not another already-denied case.
+                const replaceGrants=async grants=>{
                     await management.login()
-                    const path=management.permissionsPath('main')+'/ai-'+suffix
                     const permission=await management.request(path)
-                    const grants=permissionWriteBody(permission).grants.map(grant=>grant.resource==='AI'?{...grant,actions:['READ']}:grant)
                     await management.request(path,'PUT',Object.fromEntries(['key','name','description','scopeKeys','enabled','managementGrants'].map(key=>[key,permission[key]]).concat([['grants',grants]])),permission.revision)
+                    await management.login()
+                    assertAiGrantSemantics((await management.request(path)).grants,grants)
                 }
+                const initialGrants=aiRuntimeGrants()
+                await replaceGrants(initialGrants)
                 const waitScenario={...spec('revoke'),mode:'wait'}
                 const revokeSeed=await seed(waitScenario)
-                waitScenario.tool={name:aiRuntimeToolNames.restartExecution,args:{executionId:revokeSeed.executionId}}
+                await userClient.login(account.username,account.password)
+                assert.equal((await readExecution(userClient,revokeSeed.executionId)).id,revokeSeed.executionId,'execution read must be allowed before revocation')
+                const revoke=()=>replaceGrants(initialGrants.filter(grant=>grant.resource!=='EXECUTION')
+                    .map(grant=>grant.resource==='AI'?{...grant,actions:['READ']}:grant))
+                // Use a tool that does not require confirmation: a new confirmation request would
+                // be rejected by the REST entry gate before reaching the tool authorization boundary.
+                waitScenario.tool={name:aiRuntimeToolNames.readExecution,args:{executionId:revokeSeed.executionId}}
                 active.revocation = await controls.revokeWait({page,base,account,scenario,seed,effects,revoke,mode,waitScenario})
                 assert(active.revocation?.completed && active.revocation.denied && active.revocation.noBusinessSideEffects,'scope revocation wait must deny without business effects')
             }

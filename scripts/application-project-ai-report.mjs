@@ -40,16 +40,20 @@ export function assertAiActivatedReport(report,inputs) {
       }
       const businessRevoke=row.browser.checks.find(check=>check.id==='ai-confirm-business-revoked').evidence.revocation
       assert.equal(businessRevoke?.businessRevoked,true);assert.equal(businessRevoke?.aiExecuteRetained,true)
-      assert.equal(row.revocation.completed,true);assert.equal(row.revocation.denied,true);assert.equal(row.revocation.noBusinessSideEffects,true)
-      assert.equal(row.revocation.terminationDeadlineMs,60000)
-      assert(Number.isFinite(row.revocation.terminationElapsedMs)&&row.revocation.terminationElapsedMs>=0&&row.revocation.terminationElapsedMs<=row.revocation.terminationDeadlineMs)
+      const revoke=row.revocation
+      for(const flag of ['completed','denied','readRetained','modelContinued','noBusinessSideEffects'])assert.equal(revoke?.[flag],true,'AI wait revocation evidence: '+flag)
+      assert.equal(revoke.chatStatus,403);assert.equal(revoke.tool,'read_execution');assert.equal(revoke.functionResponses,1)
+      assert.equal(revoke.disconnected,0);assert.equal(revoke.status,'IDLE');assert.match(revoke.threadId,/^[A-Za-z0-9_-]{1,160}$/)
+      assert.equal(revoke.continuationDeadlineMs,60000)
+      assert(Number.isFinite(revoke.continuationElapsedMs)&&revoke.continuationElapsedMs>=0&&revoke.continuationElapsedMs<=revoke.continuationDeadlineMs)
+      for(const flag of ['completed','unchanged','storageChecked','queueChecked'])assert.equal(revoke.business?.[flag],true,'AI wait revocation business evidence: '+flag)
+      assert(revoke.business.observedMs>=5000)
       assert.deepEqual(row.entryDenials?.map(value=>value.id),['ai-activated-zero-ai-entry','ai-activated-read-only-ai-entry'])
       for(const denial of row.entryDenials){
         for(const flag of ['passed','providerConfigured','noAiSideEffects','noBusinessSideEffects','noModelRequests'])assert.equal(denial[flag],true)
         assert.equal(denial.status,'passed');assert.equal(denial.requests.length,4)
         assert.deepEqual(denial.requests.map(request=>request.status),[403,denial.id.includes('zero-ai')?403:200,403,403])
       }
-      assert.equal(row.lateRelease?.status,409);assert(row.lateRelease.disconnected>0)
     }
   }
   assert(report.cleanup.some(c=>c.resource==='original-compose'&&c.restored===true))

@@ -8,7 +8,7 @@ function original() {
         {type:'volume',source:'original',target:'/app/storage'},
         {type:'bind',source:'/original/libs',target:'/app/libs',read_only:true}]}
 }
-function options(mode) { return {mode,database:'application_group_acceptance_123_1',modelBase:'http://host.docker.internal:12345',storage:'ai-'+mode.toLowerCase()+'-abcd',formalJar:'/formal/plugin.jar',admin:{username:'test-admin',password:'test-only-password'}} }
+function options(mode) { return {mode,database:'application_group_acceptance_123_1',modelBase:'http://host.docker.internal:12345',storage:'ai-'+mode.toLowerCase()+'-abcd',formalJar:'/formal/plugin.jar',admin:{username:'test-admin',password:'test-only-password'},apiKey:'A'.repeat(32)} }
 
 test('mode A removes plugin mount and disables RBAC without mutating source', () => {
     const source=original(),before=structuredClone(source)
@@ -26,7 +26,11 @@ test('mode B mounts only the exact formal plugin and enables normal gates', () =
     const host=configureAiRuntime(original(),options('B'))
     assert.deepEqual(host.volumes.find(v=>v.target==='/app/libs/kestra-rbac-authorizer.jar'),{type:'bind',source:'/formal/plugin.jar',target:'/app/libs/kestra-rbac-authorizer.jar',read_only:true})
     assert.match(host.environment.KESTRA_CONFIGURATION,/evaluation:\n      enabled: true/)
-    assert.match(host.environment.KESTRA_CONFIGURATION,/api-key: local-test-key/)
+    // The provider key is the per-run transport access key; there is no fixed test key any more.
+    assert.match(host.environment.KESTRA_CONFIGURATION,/api-key: A{32}\n/)
+    assert(!host.environment.KESTRA_CONFIGURATION.includes('local-test-key'))
+    for(const apiKey of [undefined,'short','has spaces has spaces has spaces','x'.repeat(129)])
+        assert.throws(()=>configureAiRuntime(original(),{...options('B'),apiKey}),/Per-run model access key required/)
 })
 
 test('AI grants are explicit tenant entry and exact company.a business authority, never SYSTEM', () => {

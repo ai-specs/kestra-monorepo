@@ -618,7 +618,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       const hostExecutable=join(output,'running-host.jar')
       command('docker',['cp',ids.kestra+':/app/kestra',hostExecutable])
       assert.equal(hash(readFileSync(hostExecutable)),hostSha)
-      const toolAnnotations=Object.fromEntries([['listFlows','ListFlowsTool'],['restartExecution','RestartExecutionTool']].map(([key,name])=>[key,command('javap',['-v','-classpath',hostExecutable,'io.kestra.webserver.services.ai.agent.tool.'+name])]))
+      const toolAnnotations=Object.fromEntries([['listFlows','ListFlowsTool'],['restartExecution','RestartExecutionTool'],['readExecution','ReadExecutionTool']].map(([key,name])=>[key,command('javap',['-v','-classpath',hostExecutable,'io.kestra.webserver.services.ai.agent.tool.'+name])]))
       report.resources.aiToolContract={source:'actual-running-formal-host-executable',hostExecutableSha256:hostSha,raw:toolAnnotations,validation:assertAiToolAnnotations(toolAnnotations)}
 
       const sdkFiles=JSON.parse(command('python3',['-c',

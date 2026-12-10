@@ -207,11 +207,39 @@ test('authorization denial accepts only exact production refusal and cannot mask
  assert.equal(result.status,200);await result.text();assert.equal((await f.state('denied')).functionResponses,1)
 })
 
-test('runtime scenarios use the published v2.0.11 list_flows and restart_execution declarations', async t => {
+test('with an access token every route but the health probe refuses a missing or wrong credential', async t => {
+    const token = 'k'.repeat(32);
+    const f = await fixture(t, { accessToken: token });
+    const control = { Authorization: 'Bearer ' + token }, modelKey = { 'x-goog-api-key': token };
+    assert.equal((await fetch(f.base + '/health')).status, 200);
+    // Control API: creating, reading, releasing and deleting a scenario all require the bearer token.
+    assert.equal((await f.request('/scenarios', { id: 'locked', mode: 'text', text: 'secret reply' })).status, 401);
+    assert.equal((await f.request('/scenarios', { id: 'locked', mode: 'text', text: 'secret reply' }, 'POST', { Authorization: 'Bearer ' + 'k'.repeat(31) })).status, 401);
+    assert.equal((await f.request('/scenarios/locked', undefined, 'GET')).status, 401);
+    assert.equal((await f.request('/scenarios/locked', undefined, 'DELETE')).status, 401);
+    assert.equal((await f.request('/scenarios/locked/release', {})).status, 401);
+    assert.equal((await f.request('/scenarios', { id: 'locked', mode: 'text', text: 'secret reply' }, 'POST', control)).status, 201);
+    // Model route: the host sends the same key as the Gemini API key.
+    assert.equal((await f.request(endpoint, model('locked'))).status, 401);
+    assert.equal((await f.request(endpoint, model('locked'), 'POST', { 'x-goog-api-key': 'k'.repeat(31) })).status, 401);
+    assert.equal((await f.request(endpoint, model('locked'), 'POST', { Authorization: 'Bearer ' + token })).status, 401);
+    const reply = await f.request(endpoint, model('locked'), 'POST', modelKey);
+    assert.equal(reply.status, 200); await reply.text();
+    const state = await f.request('/scenarios/locked', undefined, 'GET', control).then(response => response.json());
+    assert.equal(state.phase, 'done');
+    assert.equal(state.requests, 1);
+    assert.equal((await f.request('/scenarios/locked', undefined, 'DELETE', control)).status, 200);
+    // A refused request changes no scenario state and the token never reaches the evidence.
+    const evidence = JSON.stringify({ logs: f.logs });
+    assert.ok(!evidence.includes(token));
+    await assert.rejects(startModelTransport({ port: 0, accessToken: 'short' }), /Invalid access token/);
+});
+
+test('runtime scenarios use the published tool declarations', async t => {
     const {aiRuntimeToolNames}=await import('../application-project-ai-runtime.mjs');
-    assert.deepEqual(aiRuntimeToolNames,{listFlows:'list_flows',restartExecution:'restart_execution'});
+    assert.deepEqual(aiRuntimeToolNames,{listFlows:'list_flows',restartExecution:'restart_execution',readExecution:'read_execution'});
     const f=await fixture(t);
-    for(const [key,publishedName] of [['listFlows','list_flows'],['restartExecution','restart_execution']]) {
+    for(const [key,publishedName] of [['listFlows','list_flows'],['restartExecution','restart_execution'],['readExecution','read_execution']]) {
         const id='published-'+key;
         await f.create({id,mode:'tool',text:'verified',tool:{name:aiRuntimeToolNames[key],args:{},expect:{exact:{ok:true}}}});
         const reply=await f.request(endpoint,model(id,[],publishedName));assert.equal(reply.status,200);
@@ -224,7 +252,7 @@ test('runtime scenarios use the published v2.0.11 list_flows and restart_executi
 
 test('published underscore declarations reject stale hyphenated scenario names without tool output', async t => {
     const f=await fixture(t);
-    for(const [legacy,published] of [['list-flows','list_flows'],['restart-execution','restart_execution']]) {
+    for(const [legacy,published] of [['list-flows','list_flows'],['restart-execution','restart_execution'],['read-execution','read_execution']]) {
         const id='legacy-'+legacy;
         await f.create({id,mode:'tool',text:'must not succeed',tool:{name:legacy,args:{},expect:{exact:{ok:true}}}});
         const response=await f.request(endpoint,model(id,[],published));assert.equal(response.status,422);
@@ -236,8 +264,8 @@ test('published underscore declarations reject stale hyphenated scenario names w
 test('actual published tool metadata rejects stale names, missing and duplicated annotations', async()=>{
     const {assertAiToolAnnotations}=await import('../application-project-ai-runtime.mjs');
     const annotation=name=>'dev.langchain4j.agent.tool.Tool(\n name="'+name+'"\n value=["published tool"]\n)';
-    const current={listFlows:annotation('list_flows'),restartExecution:annotation('restart_execution')};
-    assert.deepEqual(assertAiToolAnnotations(current).names,{listFlows:'list_flows',restartExecution:'restart_execution'});
+    const current={listFlows:annotation('list_flows'),restartExecution:annotation('restart_execution'),readExecution:annotation('read_execution')};
+    assert.deepEqual(assertAiToolAnnotations(current).names,{listFlows:'list_flows',restartExecution:'restart_execution',readExecution:'read_execution'});
     for(const change of [{listFlows:annotation('list-flows')},{restartExecution:annotation('restart-execution')},{listFlows:''},{listFlows:current.listFlows+'\n'+current.listFlows}]) assert.throws(()=>assertAiToolAnnotations({...current,...change}));
     assert.throws(()=>assertAiToolAnnotations({listFlows:current.listFlows}));
 });
@@ -253,3 +281,25 @@ test('list_flows total must match the authorized identity set, not a global coun
     const accepted=await f.request(endpoint,model(id,[{id:'call-'+id,name,response:{response:JSON.stringify({flows:flowIds,total:1})}}],name));
     assert.equal(accepted.status,200);await accepted.text();assert.equal((await f.state(id)).functionResponses,1);
 });
+
+
+test('authenticated wait release returns a tool without closing the original stream and verifies exact denial',async t=>{
+ const token='k'.repeat(32), control={Authorization:'Bearer '+token}, modelKey={'x-goog-api-key':token}
+ const f=await fixture(t,{accessToken:token}), id='wait-revoked', name='read_execution'
+ const path='/scenarios/'+id
+ const created=await f.request('/scenarios',{id,mode:'wait',text:'continued after denial',tool:{name,args:{executionId:'e'},expect:{authorizationDenied:true}}},'POST',control)
+ assert.equal(created.status,201);await created.json()
+ const waiting=await f.request(endpoint,model(id,[],name),'POST',modelKey)
+ const state=async()=>await (await f.request(path,undefined,'GET',control)).json()
+ await eventually(async()=> (await state()).phase==='waiting')
+ assert.equal((await state()).disconnected,0)
+ const release=await f.request(path+'/release',{},'POST',control)
+ assert.equal(release.status,200);assert.equal((await release.json()).phase,'awaiting_function_response')
+ assert.match(await waiting.text(),/"name":"read_execution"/)
+ const respond=text=>f.request(endpoint,model(id,[{id:'call-'+id,name,response:{response:text}}],name),'POST',modelKey)
+ assert.equal((await respond('{"id":"e"}')).status,422)
+ const denied=await respond('Error: AI authorization denied')
+ assert.equal(denied.status,200);assert.match(await denied.text(),/continued after denial/)
+ const final=await state()
+ assert.deepEqual([final.phase,final.disconnected,final.functionResponses,final.requests],['done',0,1,2])
+})

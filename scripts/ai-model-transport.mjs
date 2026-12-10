@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import http from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -129,7 +130,16 @@ function verifyResponse(response, config, callId) {
 }
 
 // This external Gemini transport never authenticates a Kestra user or grants platform permissions.
-export async function startModelTransport({ host = '127.0.0.1', port = 8089, maxBytes = LIMIT, maxScenarios = 64, log = () => {} } = {}) {
+// The acceptance runner passes a per-run access token: the control API takes it as a bearer token and the model
+// route takes it as the Gemini API key that the host sends. Without a token the transport is open; that is for
+// the standalone local tool bound to the loopback interface.
+export async function startModelTransport({ host = '127.0.0.1', port = 8089, maxBytes = LIMIT, maxScenarios = 64, log = () => {}, accessToken } = {}) {
+    if (accessToken !== undefined && !/^[A-Za-z0-9_-]{16,128}$/.test(accessToken)) throw new Error('Invalid access token');
+    const presented = value => {
+        if (accessToken === undefined) return true;
+        const given = Buffer.from(String(value ?? '')), expected = Buffer.from(accessToken);
+        return given.length === expected.length && timingSafeEqual(given, expected);
+    };
     const scenarios = new Map();
     const serverClosing = new WeakSet();
     function record(scenario, event) {
@@ -162,6 +172,10 @@ export async function startModelTransport({ host = '127.0.0.1', port = 8089, max
         try {
             const url = new URL(req.url, 'http://transport.invalid');
             if (url.pathname === '/health' && req.method === 'GET' && !url.search) return json(res, 200, { status: 'ok' });
+            if (url.pathname === '/scenarios' || url.pathname.startsWith('/scenarios/')) {
+                const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '');
+                if (!presented(bearer?.[1])) reject(401, 'unauthorized');
+            }
             if (url.pathname === '/scenarios' && req.method === 'POST' && !url.search) {
                 const config = parseScenario(await readJson(req, maxBytes));
                 if (scenarios.has(config.id)) reject(409, 'scenario_exists');
@@ -189,6 +203,8 @@ export async function startModelTransport({ host = '127.0.0.1', port = 8089, max
             if (!/^\/(?:v1beta\/)?models\/[A-Za-z0-9_.-]+:streamGenerateContent$/.test(url.pathname)
                 || req.method !== 'POST' || url.searchParams.get('alt') !== 'sse'
                 || [...url.searchParams].length !== 1) reject(404, 'unknown_route');
+            const apiKeys = [req.headers['x-goog-api-key'], req.headers['goog-api-key']].filter(Boolean);
+            if (accessToken !== undefined && (apiKeys.length !== 1 || !presented(apiKeys[0]))) reject(401, 'unauthorized');
             const parsed = inspectRequest(await readJson(req, maxBytes));
             const s = scenarios.get(parsed.id);
             if (!s) reject(404, 'unknown_scenario');

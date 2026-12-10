@@ -39,6 +39,7 @@
 | [AMIS Apps 需求](amis-apps-requirements.md) | 已实现 P0–P4 的需求基线；后续变更仍需遵守 |
 | [访问控制 UI 需求](access-control-ui-requirements.md) | 已实施需求与裁决来源，不是新会话自动重做的任务书 |
 | [应用组目标模型](application-group-target-model.md) | 需求模型摘要；最新业务契约归插件仓 |
+| [缺陷评审裁决与处置](defect-review-rulings-2026-12.md) | 2026-12-10 评审的维护者裁决、来源归属、处置进度和只记录的上游问题 |
 | [RBAC UI 契约](rbac-ui-contract.md) | 跨仓边界及需求演进记录；当前公开机制归宿主、业务归插件 |
 | [首装体验](rbac-onboarding-experience.md) | 首装与授权范围的组合回归条件，包含历史手动流程对照 |
 

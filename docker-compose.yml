@@ -21,7 +21,7 @@ services:
     volumes:
       - kestra-data:/app/storage
       - ./deployment/libs:/app/libs:ro
-      - ./deployment/plugins:/app/plugins
+      - ./deployment/plugins:/app/plugins:ro
     environment:
       KESTRA_OIDC_UI_CLIENT_SECRET: "${KESTRA_OIDC_UI_CLIENT_SECRET:?Set a UI client secret}"
       KESTRA_OIDC_BOOTSTRAP_USERNAME: "${KESTRA_OIDC_BOOTSTRAP_USERNAME:-}"

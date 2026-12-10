@@ -190,11 +190,11 @@ export function createAiControls({base,project,command,configuration,record,time
             assert.equal(args.mode,'B');assert.equal(args.base,base)
             assert.equal(typeof revoke,'function');assert.equal(typeof effects?.snapshot,'function')
             assert(waitScenario?.id && waitScenario.mode==='wait','runtime must supply a dedicated wait scenario, not reuse an already completed scenario')
-            assert.equal(typeof scenario?.release,'function','owned transport release needed for late tool/connection test')
+            assert.equal(typeof scenario?.release,'function','owned transport release needed for tool dispatch test')
             assert.equal(typeof scenario?.read,'function');assert.equal(typeof scenario?.prepare,'function')
-            assert.equal(waitScenario.tool?.name,aiRuntimeToolNames.restartExecution,'wait scenario must release a real restart tool call')
+            assert.equal(waitScenario.tool?.name,aiRuntimeToolNames.readExecution,'wait scenario must release a tool that does not need a new confirmation request')
             const executionId=waitScenario.tool.args?.executionId
-            assert(id(executionId),'wait restart execution ID required')
+            assert(id(executionId),'wait read execution ID required')
             assert(account?.subject)
             const seed='ai-revoke-'+randomBytes(5).toString('hex')
             assert(waitScenario.id.startsWith('b-'),'mode B wait scenario ID required')
@@ -208,10 +208,6 @@ export function createAiControls({base,project,command,configuration,record,time
             await page.waitForFunction(()=>Boolean(document.querySelector('[data-test="copilot-assistant-text"]'))&&Boolean(document.querySelector('[data-test="copilot-stop"]')))
             await revoke()
             const revokedAt=Date.now()
-            const wire=await until(async()=>{const state=await scenario.read(waitScenario.id);return state.disconnected>0?state:null},'revoked model connection not closed')
-            const terminationElapsedMs=Date.now()-revokedAt
-            assert(terminationElapsedMs<=timeoutMs,'revocation termination deadline exceeded')
-            const state=await until(async()=>{const value=await controls.readThread(page,thread.uid);return value.status==='IDLE'?value:null},'revoked thread not IDLE with retained AI.READ')
             const forbidden=await page.evaluate(async ({base,uid})=>{
                 if(location.origin!==base)throw new Error('Browser origin differs')
                 const csrf=document.querySelector('meta[name="csrf-token"]')?.content
@@ -222,20 +218,27 @@ export function createAiControls({base,project,command,configuration,record,time
                 await response.body?.cancel();return {status:response.status}
             },{base,uid:thread.uid})
             assert.equal(forbidden.status,403,'chat must reject removed AI.EXECUTE')
-            assert(Array.isArray(state.messages));assert(!state.messages.some(message=>message.type==='TOOL_CALL'),'revoked wait dispatched tool')
-            assert.equal(wire.functionResponses,0)
-            await effects.observeDenied(async()=>{
-                let timer
-                try {return await Promise.race([scenario.release(waitScenario.id,{allowDisconnected:true}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('late release deadline exceeded')),5000)})])}
-                finally {clearTimeout(timer)}
-            },result=>{
-                assert(result?.disconnected===true || result?.status===409,'late release must observe closed model connection')
-            },{windowMs:5000})
-            await controls.observeEffects({seeded:{executionId},before,decision:'REJECT',effects})
-            const finalState=await controls.readThread(page,thread.uid)
-            assert.equal(finalState.status,'IDLE');assert(!finalState.messages.some(message=>message.type==='TOOL_CALL'),'late tool dispatched after revocation')
-            const finalWire=await scenario.read(waitScenario.id);assert.equal(finalWire.functionResponses,0)
-            const result={completed:true,denied:true,readRetained:true,chatStatus:forbidden.status,noBusinessSideEffects:true,threadId:thread.uid,status:finalState.status,disconnected:wire.disconnected,terminationElapsedMs,terminationDeadlineMs:timeoutMs}
+            const waiting=await scenario.read(waitScenario.id)
+            assert.equal(waiting.phase,'waiting','revocation must not interrupt the original model stream')
+            assert.equal(waiting.disconnected,0)
+            assert.equal(waiting.requests,1,'rejected re-entry must not call the model')
+            const released=await scenario.release(waitScenario.id)
+            assert.equal(released.phase,'awaiting_function_response','original stream did not deliver the post-revocation tool call')
+            const wire=await until(async()=>{const value=await scenario.read(waitScenario.id);return value.phase==='done'?value:null},'model did not receive the exact authorization denial and finish')
+            assert.equal(wire.disconnected,0)
+            assert.equal(wire.requests,2)
+            assert.equal(wire.functionResponses,1)
+            const finalState=await until(async()=>{const value=await controls.readThread(page,thread.uid);return value.status==='IDLE'?value:null},'original thread did not return to IDLE with retained AI.READ')
+            assert(finalState.messages.some(message=>message.type==='TOOL_RESULT'&&message.toolResult?.outcome==='error'),'owned thread did not store the tool denial result')
+            assert(finalState.messages.some(message=>message.role==='ASSISTANT'&&message.type==='TEXT'&&message.content?.includes(waitScenario.expectedText)),'owned thread did not store the final model text')
+            await page.waitForFunction(text=>!document.querySelector('[data-test="copilot-stop"]')
+                && [...document.querySelectorAll('[data-test="copilot-assistant-text"]')].some(node=>node.textContent.includes(text)),waitScenario.expectedText)
+            const continuationElapsedMs=Date.now()-revokedAt
+            assert(continuationElapsedMs<=timeoutMs,'revocation continuation deadline exceeded')
+            const business=await controls.observeEffects({seeded:{executionId},before,decision:'REJECT',effects})
+            const result={completed:true,denied:true,readRetained:true,chatStatus:forbidden.status,
+                modelContinued:true,tool:waitScenario.tool.name,functionResponses:wire.functionResponses,disconnected:wire.disconnected,
+                noBusinessSideEffects:business.unchanged,business,threadId:thread.uid,status:finalState.status,continuationElapsedMs,continuationDeadlineMs:timeoutMs}
             await emit({kind:'ai-revocation-observed',...result});return result
         },
     }

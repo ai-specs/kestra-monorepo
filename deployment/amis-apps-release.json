@@ -1,68 +1,68 @@
 {
   "stage": "P3",
-  "hostCommit": "3e4b943bd70b0a9eeb64c912bb40186782697bf1",
-  "amisCommit": "a0ca06d893b81b0891a344da4426188e2615adb7",
-  "rbacCommit": "f2609a562ce909259078b15ebdbd3f9e4c955954",
-  "hostImage": "ghcr.io/ai-specs/kestra-overlay@sha256:053dc7a3d3285a20d6f9e9c5d81b57f3f35027d31f48438b41cf8a02dcb5fea9",
-  "hostExecutableSha256": "f35695da21a2648f7211c905cee2292d3a44f8d1687b17bfcda18160b0dccfba",
+  "hostCommit": "31b4a788e315ae9e95d9cfd0c1a8f7b2c05a9f56",
+  "amisCommit": "c70bbf866a5a1873b7b848ba16198a06de19a663",
+  "rbacCommit": "135c4a725b5ea9856da02ebd67c1ee8485156efd",
+  "hostImage": "ghcr.io/ai-specs/kestra-overlay@sha256:2db8c870e536431269b3710bf003dc7934f24e39053eabe1f304a414d9788a11",
+  "hostExecutableSha256": "5ae762fa68dfa2952bb96dfea3af033692e16beba30ce817de2f4df1b1fd7985",
   "amisRelease": {
-    "id": 472419035,
-    "tagName": "commit-a0ca06d893b81b0891a344da4426188e2615adb7",
-    "sourceRunId": 47839281627,
-    "publisherRunId": 47842530416,
+    "id": 476324643,
+    "tagName": "commit-c70bbf866a5a1873b7b848ba16198a06de19a663",
+    "sourceRunId": 48495475456,
+    "publisherRunId": 48498672808,
     "assets": {
       "jar": {
-        "id": 845929266,
+        "id": 859265674,
         "name": "kestra-amis-apps.jar",
-        "digest": "sha256:0f50a0cfaa4ea731ed1693b7ae0290820464e804472ab7231647f10626e69a73"
+        "digest": "sha256:746ccf8a8ced8aeac87ab5924e2b8fb5ae9f87efd97c57c87b297dcf07795ef8"
       },
       "bundle": {
-        "id": 845929481,
+        "id": 859265790,
         "name": "plugin-bundle.zip",
-        "digest": "sha256:ca0e73d27b0e276b30d012aaf358872a0edf56146be6846d46589cf803446313"
+        "digest": "sha256:9bdf0d875b0567ed72f46e7972a6ed20d2d8d7dc36bb34365bea7a14462973ab"
       },
       "manifest": {
-        "id": 845929799,
+        "id": 859266022,
         "name": "plugin-release.json",
-        "digest": "sha256:b7fe573b3f06ba65e4fc3109ae45610aae3a6b22c7b064ccc7f37cfb0727d49c"
+        "digest": "sha256:279ff9acfd075df921eeee38f5ea3cb648095a4e81812d399339efb157b3c0cd"
       },
       "checksums": {
-        "id": 845929919,
+        "id": 859266108,
         "name": "SHA256SUMS",
-        "digest": "sha256:f5df7342d2fb447adb73b20b0778506e6080e857d7a593fb9e405c8d51bb60ab"
+        "digest": "sha256:a58ac47a2155793c45f2c68cb691391b960a49da206aee87081c2b7c946e4347"
       }
     }
   },
   "rbacRelease": {
-    "id": 473185640,
-    "tagName": "commit-f2609a562ce909259078b15ebdbd3f9e4c955954",
-    "sourceRunId": 47974433242,
-    "publisherRunId": 47977149518,
+    "id": 476349329,
+    "tagName": "commit-135c4a725b5ea9856da02ebd67c1ee8485156efd",
+    "sourceRunId": 48499825123,
+    "publisherRunId": 48502552716,
     "assets": {
       "jar": {
-        "id": 848505399,
+        "id": 859348396,
         "name": "kestra-rbac-authorizer.jar",
         "digest": "sha256:61d1bc5655360a681a6096920f38f4f2a0c7606e2300d4b5fdb25af9a3bd9930"
       },
       "bundle": {
-        "id": 848505580,
+        "id": 859348524,
         "name": "plugin-bundle.zip",
-        "digest": "sha256:4e9be4102a8f77d500e240b1269bab76db67eaf08d3b4419e37b7a4c05c3a930"
+        "digest": "sha256:3ac0004ba419d1ac1661ce0f1c8ca70634662c1a43f6c8b6c89bd6dc3261ff89"
       },
       "manifest": {
-        "id": 848505735,
+        "id": 859348729,
         "name": "plugin-release.json",
-        "digest": "sha256:d550f578982d2926744798dcc252658e68ae1728b5d4ab4bcd207e05df86a4ad"
+        "digest": "sha256:77673a4c89abffbf548bfc4d2b85cb9e7a98d2877c004e9a041088db8f705198"
       },
       "checksums": {
-        "id": 848505818,
+        "id": 859348837,
         "name": "SHA256SUMS",
-        "digest": "sha256:88ee575da9c99b15a12ad3cc610febe7fc52d9094556a284b04b7d49dc665163"
+        "digest": "sha256:25853d4c5876a1bb4f67dc6799f866779688a852469a53929ef1cf1c26845c7f"
       }
     }
   },
-  "amisJarSha256": "0f50a0cfaa4ea731ed1693b7ae0290820464e804472ab7231647f10626e69a73",
+  "amisJarSha256": "746ccf8a8ced8aeac87ab5924e2b8fb5ae9f87efd97c57c87b297dcf07795ef8",
   "rbacJarSha256": "61d1bc5655360a681a6096920f38f4f2a0c7606e2300d4b5fdb25af9a3bd9930",
-  "expectedJavaTests": 427,
+  "expectedJavaTests": 449,
   "uiUnitTests": 278
 }
