@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
+import YAML from 'yaml'
 import {configureAmisRuntime} from './amis-apps-runtime-inputs.mjs'
 
 const sha256 = value => createHash('sha256').update(value).digest('hex')
@@ -58,14 +59,17 @@ export function planAmisCompose(originalComposeConfig, inputs) {
   assert(inputs.admin?.username && inputs.admin?.password)
   assert.equal(typeof inputs.postgresPassword, 'string')
   assert.equal(inputs.postgresPassword, source.services.postgres.environment?.POSTGRES_PASSWORD, 'PostgreSQL password must match source')
-  assert.equal(source.services.kestra.environment.KESTRA_CONFIGURATION.includes(`password: ${inputs.postgresPassword}`), true,
-    'Datasource password must match source PostgreSQL password')
+  const environment = source.services.kestra.environment
+  const inline = YAML.parse(environment.KESTRA_CONFIGURATION)?.datasources?.postgres?.password
+  const direct = environment.DATASOURCES_POSTGRES_PASSWORD
+  assert.ok((direct === undefined ? inline === inputs.postgresPassword
+    : inline === undefined && direct === inputs.postgresPassword), 'Datasource password must match source PostgreSQL password')
 
   const host = configureAmisRuntime(source.services.kestra, inputs)
   host.image = inputs.hostImage
   host.ports = [`127.0.0.1:${new URL(base).port}:8080`]
   host.environment = Object.fromEntries(Object.entries(host.environment ?? {}).map(([key, value]) =>
-    [key, typeof value === 'string' ? replaceEntrypoints(value, base) : value]))
+    [key, typeof value === 'string' && key !== 'DATASOURCES_POSTGRES_PASSWORD' ? replaceEntrypoints(value, base) : value]))
   host.labels = {...host.labels, owner: project}
   const postgres = structuredClone(source.services.postgres)
   for (const key of ['container_name', 'build', 'network_mode', 'external_links', 'depends_on', 'ports', 'networks']) delete postgres[key]

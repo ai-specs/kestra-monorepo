@@ -71,7 +71,7 @@ test('rejects unsafe owner, base, image, paths, database, storage, and missing h
   extraMount.services.kestra.volumes.push({type: 'volume', source: 'user', target: '/unexpected'})
   assert.throws(() => planAmisCompose(extraMount, inputs('A')), /mount target/)
   const unsafe = structuredClone(original)
-  unsafe.services.kestra.environment.KESTRA_CONFIGURATION += '\n  external: https://example.invalid/\n'
+  unsafe.services.kestra.environment.KESTRA_CONFIGURATION += '\nexternal: https://example.invalid/\n'
   assert.throws(() => planAmisCompose(unsafe, inputs('A')), /non-loopback/)
 })
 
@@ -81,4 +81,17 @@ test('public summary excludes password and configuration content', () => {
   assert.equal(text.includes('not-public'), false)
   assert.equal(text.includes('secret'), false)
   assert.equal(text.includes('jdbc:'), false)
+})
+
+test('acceptance consumes a direct datasource password without rewriting it', () => {
+  const source = structuredClone(original)
+  const env = source.services.kestra.environment
+  env.KESTRA_CONFIGURATION = env.KESTRA_CONFIGURATION.replace('    password: not-public\n', '')
+  const password = 'fixture # http://localhost:8080'
+  source.services.postgres.environment.POSTGRES_PASSWORD = password
+  env.DATASOURCES_POSTGRES_PASSWORD = password
+  const options = {...inputs('B'), postgresPassword: password}
+  assert.ok(planAmisCompose(source, options).raw.services.kestra.environment.DATASOURCES_POSTGRES_PASSWORD === password)
+  env.KESTRA_CONFIGURATION = original.services.kestra.environment.KESTRA_CONFIGURATION
+  assert.throws(() => planAmisCompose(source, options), /Datasource password/)
 })
