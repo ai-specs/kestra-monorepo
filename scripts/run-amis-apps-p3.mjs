@@ -15,8 +15,17 @@ import {createP3Controls} from './amis-apps-p3-controls.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
-export function p3IntegrationScenario(published) {
-  return structuredClone(published)
+export function p3IntegrationScenario(published, caseId) {
+  const scenario = structuredClone(published)
+  // The editor tree exposes declared schemas only. Declare the comparison file
+  // in this case so opening it still exercises the production UI and READ gate.
+  if (caseId === 'B-exact-file-update-does-not-authorize-other-file') {
+    const html = scenario.otherNamespaceFile.replace(/\.json$/, '.html')
+    assert.notEqual(html, scenario.otherNamespaceFile)
+    scenario.flow.triggers.push({id:'acceptance-comparison-page',type:'io.kestra.plugin.amis.apps.PageTrigger',
+      pageId:'acceptance-comparison',html:'nsfile://' + html})
+  }
+  return scenario
 }
 export async function runAmisP3(options) {
   const area = resolve(options.directory)
@@ -64,7 +73,7 @@ export async function runAmisP3(options) {
         }
         let controls, peer
         try {
-          const scenario = p3IntegrationScenario(examples.scenarios[0])
+          const scenario = p3IntegrationScenario(examples.scenarios[0], row.id)
           const admin = await environment.login(environment.current.admin)
           evidence.seed = await seedAmisP3Examples(admin, {...examples, scenarios: [scenario]})
           const key = p3ActorKey(row.id)

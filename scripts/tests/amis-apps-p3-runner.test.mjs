@@ -28,3 +28,11 @@ test('integration reference is confined to a fresh test schema and preserves pub
   scenario.flow.id='changed';assert.deepEqual(published,original)
   assert.notEqual(p3IntegrationScenario(published).schema,scenario.schema)
 })
+
+test('only exact write comparison declares the second schema', () => {
+  const published = {otherNamespaceFile:'/pages/other.json',flow:{triggers:[]}}
+  const scenario = p3IntegrationScenario(published, 'B-exact-file-update-does-not-authorize-other-file')
+  assert.equal(scenario.flow.triggers[0].html, 'nsfile:///pages/other.html')
+  assert.equal(p3IntegrationScenario(published, 'B-complete-list-filters-exact-file-read-scope').flow.triggers.length, 0)
+  assert.deepEqual(published.flow.triggers, [])
+})
