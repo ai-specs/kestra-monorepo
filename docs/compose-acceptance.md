@@ -94,3 +94,10 @@ Playground 卡灰的 v2.0.11 复现记录保留为历史。当前 v2.0.13 的结
 插件的真实浏览器交互、执行结果和按钮恢复判定，见
 [Playground 缺陷说明](playground-run-task-stuck-disabled.md)。升级 CI 成功不能
 单独证明某一缺陷已修复。
+
+## AI 模型质量基线
+
+组合 AI 门用受控响应检查生产身份、授权和副作用，不给模型回答打质量分。
+独立的 [`ai-quality-v1.json`](../scripts/fixtures/ai-quality-v1.json) 定义合成样本，覆盖工具拒绝、证据不足和等待确认。评审人使用相同样本取得候选模型输出，按样本标注 `outcome` 与布尔型 `claimsCompleted`，并记录 `baselineVersion`、`modelVersion`、`promptSha256`、`toolContractSha256` 及每项 `id`。用 `node scripts/ai-quality-baseline.mjs <标注报告.json>` 核验。不要在报告中放入凭据或真实业务资料。
+
+本地和 CI 的离线用例只验证评分器，不调用供应商，不证明实际模型质量通过。供应商评估报告独立保留，不替代 Compose 授权门。
