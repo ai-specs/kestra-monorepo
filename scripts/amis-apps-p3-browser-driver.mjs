@@ -96,6 +96,22 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
   try{assert.equal(hash(proof.responseText),proof.responseSha256);assert.deepEqual(JSON.parse(proof.responseText),proof.body);assert(Array.isArray(proof.body)&&proof.body.length);for(const entry of proof.body)assert(reopened.tree.some(node=>node.text===entry.path||node.text==='▸ '+entry.path))}catch{continue}
   classifications.push({id:event.id,kind:'completed-tree-response-with-reopened-nodes',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
  }
+ // A directory expansion is accepted only with its exact response bytes and rendered children.
+ // HTTP 200 headers alone, or a different request for the same URL, are not completion evidence.
+ for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
+  const proof=browser?.treeReads?.find(row=>row.requestId===event.requestId&&row.documentId===event.documentId&&base+row.path===event.url)
+  if(!proof)continue
+  const response=events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
+  if(!response||!events.some(row=>row.kind==='request'&&same(row,event)))continue
+  try{
+   const url=new URL(event.url);assert(url.pathname.endsWith('/editor-api/tree'));assert.notEqual(url.searchParams.get('path'),'/')
+   assert.equal(hash(proof.responseText),proof.responseSha256);assert.deepEqual(JSON.parse(proof.responseText),proof.body)
+   assert(Array.isArray(proof.body)&&proof.body.length)
+   assert(proof.tree.some(node=>node.text==='▸ '+url.searchParams.get('path')&&node.expanded==='true'))
+   for(const entry of proof.body)assert(proof.tree.some(node=>node.text===(entry.directory?'▸ ':'')+entry.path))
+  }catch{continue}
+  classifications.push({id:event.id,kind:'completed-directory-response-with-rendered-children',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
+ }
  const refreshCheck=browser?.checks?.find(row=>row.id==='refresh-canonical-editor'&&row.status==='passed'),refreshProof=refreshCheck?.observation
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
   const proof=refreshProof?.fileRead
@@ -289,6 +305,13 @@ async function openFile(adapter,scenario,path=scenario.namespaceFile){
   await adapter.waitForFunction(target=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>(node.getAttribute('aria-label')??node.textContent.trim())==='▸ '+target||(node.getAttribute('aria-label')??node.textContent.trim())===target),directory)
   const text=await adapter.evaluate(target=>{const nodes=[...document.querySelectorAll('[role="treeitem"]')].filter(node=>(node.getAttribute('aria-label')??node.textContent.trim())==='▸ '+target||(node.getAttribute('aria-label')??node.textContent.trim())===target);if(nodes.length!==1)throw Error('Unique actual tree directory required');return nodes[0].getAttribute('aria-label')??nodes[0].textContent.trim()},directory)
   await click(adapter,text,'tree')
+  await adapter.waitForFunction(target=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>(node.getAttribute('aria-label')??node.textContent.trim())==='▸ '+target&&node.getAttribute('aria-expanded')==='true'),directory)
+  const diagnostics=await adapter.diagnostics(),urlPath=`/${scenario.namespace}/${scenario.flowId}/editor-api/tree?`+new URLSearchParams({namespace:scenario.namespace,path:directory})
+  const event=diagnostics.events.filter(row=>row.kind==='http-response'&&row.method==='GET'&&row.status===200&&new URL(row.url).pathname+new URL(row.url).search===urlPath).at(-1)
+  assert(event,'Actual directory expansion response required')
+  const proof=await readP3UiResponse(adapter,event,new URL(event.url).origin)
+  proof.tree=(await adapter.evaluate(p3EditorObservation)).tree
+  adapter.p3TreeReads.push(proof)
  }
  await adapter.waitForFunction(target=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>(node.getAttribute('aria-label')??node.textContent.trim())===target),path)
  await click(adapter,path,'tree');await adapter.waitForFunction(target=>Boolean(document.querySelector('.toolbar strong')?.textContent.includes(target)&&document.querySelector('input[name="title"]')),path)
@@ -433,6 +456,7 @@ export async function runAmisP3OnPage(page,options,kind,control){
  outputDirectory(options)
  const factory=kind==='ego'?createEgoApplicationProjectAdapter:createPlaywrightApplicationProjectAdapter
  const adapter=await factory(page,{artifactDirectory:join(options.outputDirectory,'screenshots'),diagnosticDirectory:join(options.outputDirectory,'diagnostics'),timeoutMs:45000,secrets:[privateValue.account.password,privateValue.switchAccount?.password].filter(Boolean)})
+ adapter.p3TreeReads=[]
  let responseSession
  let report={schemaVersion:1,scope:'root-production-browser',synthetic:false,id:options.id,completed:false,checks:[],requests:[],identities:[]},failure
  const save=value=>{report=value;writeFileSync(join(options.outputDirectory,'report.json'),JSON.stringify(retainP3Evidence(value,options.outputDirectory),null,2),{mode:0o600})}
@@ -475,6 +499,7 @@ export async function runAmisP3OnPage(page,options,kind,control){
   const raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
   assert.equal(diagnostics.events.length,raw.events)
   for(const put of [...report.requests])if(put.method==='PUT'&&put.opened&&!report.requests.some(row=>row.requestId===put.opened.requestId&&row.documentId===put.opened.documentId))report.requests.push({...put.opened})
+  report.treeReads=adapter.p3TreeReads
   report.requests=bindP3Requests(report.requests,diagnostics.events,options.base)
   report.requests.push(...registerP3AutomaticRefusals(diagnostics.events,options).filter(row=>!report.requests.some(existing=>existing.requestId===row.requestId&&existing.documentId===row.documentId)))
   report.productionLogin=verifyP1CredentialSubmission(diagnostics.events,options.base,privateValue.account.username)

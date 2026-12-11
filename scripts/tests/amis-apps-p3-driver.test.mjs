@@ -293,3 +293,19 @@ test('peer parsed file abort requires exact UI read, schema, etag and later save
   const value=structuredClone({requests,browser});change(value);assert.equal(classify(value).length,1)
  }
 })
+
+test('expanded directory abort requires exact response bytes and every rendered child',()=>{
+ const url=base+'/company/app/editor-api/tree?namespace=company&path=%2Fpages'
+ const original={id:'directory-request',kind:'request',method:'GET',url,requestId:'directory-one',documentId:'editor-document'}
+ const response={...original,id:'directory-response',kind:'http-response',status:200}
+ const aborted={...original,id:'directory-aborted',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED'}
+ const body=[{path:'/pages/home.json',directory:false},{path:'/pages/nested',directory:true}],responseText=JSON.stringify(body)
+ const proof={requestId:original.requestId,documentId:original.documentId,path:new URL(url).pathname+new URL(url).search,body,responseText,responseSha256:createHash('sha256').update(responseText).digest('hex'),tree:[{text:'▸ /pages',expanded:'true'},{text:'/pages/home.json'},{text:'▸ /pages/nested'}]}
+ const input={events:[original,response,aborted],browser:{treeReads:[proof]}}
+ const classify=value=>classifyP3Diagnostics({integrity:[],events:value.events},{base,browser:value.browser})
+ assert.equal(classify(input).errors.length,0)
+ assert.equal(classify(input).classifications[0].kind,'completed-directory-response-with-rendered-children')
+ for(const change of [v=>v.browser.treeReads=[],v=>v.browser.treeReads[0].requestId='other',v=>v.browser.treeReads[0].documentId='old',v=>v.browser.treeReads[0].path='/other',v=>v.browser.treeReads[0].responseSha256='0'.repeat(64),v=>v.browser.treeReads[0].body=[],v=>v.browser.treeReads[0].tree.pop(),v=>v.browser.treeReads[0].tree[0].expanded='false',v=>v.events.splice(0,1),v=>v.events[1].status=403,v=>v.events[2].message='net::ERR_FAILED']){
+  const value=structuredClone(input);change(value);assert.equal(classify(value).errors.length,1)
+ }
+})
