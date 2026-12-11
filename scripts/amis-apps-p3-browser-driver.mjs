@@ -282,8 +282,13 @@ export async function readP3UiResponse(adapter,event,base){
 // Opening native code can start a font request after editor readiness and HTTP headers.
 // Let the current document finish that work before reload or final evidence capture.
 export async function p3EditorFontsReady() {
+ // Monaco registers its font before the first icon layout starts the download.
+ // fonts.ready can already be resolved at that point; explicitly load the face.
+ const faces=[...document.fonts].filter(face=>face.family.replace(/["']/g,'')==='codicon')
+ if(!faces.length)return false
+ await document.fonts.load('16px codicon')
  await document.fonts.ready
- return document.fonts.status === 'loaded'
+ return faces.every(face=>face.status==='loaded')&&document.fonts.status==='loaded'
 }
 async function openFile(adapter,scenario,path=scenario.namespaceFile){
  if(path===scenario.namespaceFile){

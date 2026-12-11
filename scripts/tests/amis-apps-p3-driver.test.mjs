@@ -309,3 +309,18 @@ test('expanded directory abort requires exact response bytes and every rendered 
   const value=structuredClone(input);change(value);assert.equal(classify(value).errors.length,1)
  }
 })
+
+
+test('font readiness explicitly loads the lazy Monaco face before navigation',async()=>{
+ const {p3EditorFontsReady}=await import('../amis-apps-p3-browser-driver.mjs')
+ const previous=globalThis.document,calls=[],face={family:'"codicon"',status:'unloaded'}
+ try{
+  const fonts={status:'loaded',ready:Promise.resolve(),*[Symbol.iterator](){yield face},async load(spec){calls.push(spec);face.status='loaded'}}
+  globalThis.document={fonts}
+  assert.equal(await p3EditorFontsReady(),true);assert.deepEqual(calls,['16px codicon'])
+  fonts.load=async()=>{};face.status='unloaded';assert.equal(await p3EditorFontsReady(),false)
+  fonts[Symbol.iterator]=function*(){};assert.equal(await p3EditorFontsReady(),false)
+  fonts[Symbol.iterator]=function*(){yield face};fonts.load=async()=>{throw Error('Font download failed')}
+  await assert.rejects(p3EditorFontsReady(),/Font download failed/)
+ }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous}
+})
