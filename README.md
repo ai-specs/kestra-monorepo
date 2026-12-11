@@ -77,7 +77,7 @@ Copy-Item .env.example .env
 
 | 变量 | 说明 |
 |---|---|
-| `POSTGRES_PASSWORD` | 数据库密码，自行生成 |
+| `POSTGRES_PASSWORD` | 数据库密码，自行生成。Compose 将同一值直接传给 PostgreSQL 和 Kestra 数据源，不将密码拼入 YAML。 |
 | `KESTRA_OIDC_UI_CLIENT_SECRET` | OIDC UI client secret，自行生成 |
 | `KESTRA_IMAGE` | overlay 镜像 digest（.env.example 已填入当前已验证的正式版本） |
 | `KESTRA_OIDC_BOOTSTRAP_USERNAME` / `PASSWORD` / `EMAIL` | 可选；不填则首次启动后在 UI 手动创建账号 |
