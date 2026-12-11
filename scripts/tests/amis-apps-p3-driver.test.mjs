@@ -149,7 +149,7 @@ test('console is classified only when tied to exact expected network refusal',()
 function fakeAdapter(){
  const calls=[]
  return {calls,async goto(url){calls.push(['goto',url])},async fill(selector,value){calls.push(['fill',selector,value])},async click(selector){calls.push(['click',selector])},
-  async reload(){calls.push(['reload'])},async waitForFunction(_fn,args){calls.push(['wait',args])},
+  async reload(){calls.push(['reload'])},async waitForFunction(fn,args){calls.push(['wait',args,fn.name])},
   async setClipboardPermission(){},async readClipboard(){return '{"type":"page"}'},async focus(){},async press(){},
   async diagnostics(){return {events:[{kind:'http-response',method:'GET',status:200,requestId:'refresh-file',documentId:'refresh-document',url:base+'/company.amis.a/editor-app/editor-api/file?namespace=company.amis.a&path=%2Fpages%2Fhome.json'}]}},
   async responseBody(){return {body:JSON.stringify({text:'{"type":"page"}'}),base64Encoded:false}},
@@ -163,6 +163,9 @@ test('login and refresh case submits actual form via adapter and verifies intend
  assert.equal(result.completed,true);assert.equal(result.synthetic,false)
  assert(adapter.calls.some(row=>row[0]==='fill'&&row[1]==='input[name="username"]'&&row[2]===account.username))
  assert(adapter.calls.some(row=>row[0]==='click'&&row[1]==='button[type="submit"]'));assert(adapter.calls.some(row=>row[0]==='reload'))
+ const reloadIndex=adapter.calls.findIndex(row=>row[0]==='reload')
+ assert.equal(adapter.calls[reloadIndex-1][2],'p3EditorFontsReady')
+ assert(adapter.calls.slice(reloadIndex+1).some(row=>row[2]==='p3EditorFontsReady'))
  assert(records.length>=2)
 })
 test('identity or adapter failure preserves partial case and never produces completion',async()=>{
