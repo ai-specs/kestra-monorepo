@@ -313,7 +313,7 @@ export async function runAmisP1BrowserCase(adapter, options) {
       assert.equal(value.executionUrl,apiPath+'/executions/'+value.executionId,'Confirmed recovery URL differs')
       return {confirmedBeforeReload:true,recovery:value}
     })
-    await step('refresh',async()=>{const before=await adapter.evaluate(amisBrowserDocument);await adapter.reload();await wait({path:pathFor(active),selector:'main'});const after=await adapter.evaluate(amisBrowserDocument);assert.notEqual(before.timeOrigin,after.timeOrigin,'Reload must replace document');return {before,after}})
+    await step('refresh',async()=>{const before=await adapter.evaluate(amisBrowserDocument);await adapter.reload();await wait({path:pathFor(active),selector:'.cxd-Page-title,.dark-Page-title'});const after=await adapter.evaluate(amisBrowserDocument);assert.notEqual(before.timeOrigin,after.timeOrigin,'Reload must replace document');return {before,after}})
     await step('leave-and-reenter',async()=>{
       const before=await adapter.evaluate(amisBrowserDocument)
       const initial=await adapter.diagnostics(),eventStart=initial.events.length
@@ -330,7 +330,7 @@ export async function runAmisP1BrowserCase(adapter, options) {
       assert.equal(health.length,1,'Exact native health document request required')
       const response=departed.events.find(row=>row.kind==='http-response'&&row.status===200&&row.requestId===health[0].requestId&&row.documentId===awayId&&row.url===health[0].url)
       assert(response,'Public health document must return actual HTTP 200')
-      await adapter.goto(base+pathFor(active));await wait({path:pathFor(active),selector:'main'})
+      await adapter.goto(base+pathFor(active));await wait({path:pathFor(active),selector:'.cxd-Page-title,.dark-Page-title'})
       const after=await adapter.evaluate(amisBrowserDocument),returned=await adapter.diagnostics()
       const afterId=returned.documents.filter(row=>row.url===after.url).at(-1)?.id
       assert.equal(after.url,base+pathFor(active));assert.notEqual(after.timeOrigin,away.timeOrigin)
