@@ -16,6 +16,14 @@ export function p2RecoveredRequest(row,trace){
  return trace.some(other=>other!==row&&other.url===row.url&&other.method===row.method&&other.documentId!==row.documentId&&other.documentUrl===row.documentUrl&&other.responses?.length)
 }
 
+// A 403 response event records headers, not the end of the capability fetch.
+// Before leaving this denial document, wait for its own resource timing entry.
+export function p2DenialCapabilitySettled() {
+ if(location.pathname !== '/ui/access-denied')return true
+ const url=new URL('/api/v1/main/extensions/rbac/capabilities',location.origin).href
+ return performance.getEntriesByName(url,'resource').some(entry=>entry.initiatorType==='fetch'&&entry.responseEnd>0)
+}
+
 export function p2Ready({path,login,authenticated,apiId,text,pending,results,settledError}) {
  const visible=n=>Boolean(n?.getClientRects().length)&&getComputedStyle(n).visibility!=='hidden'
  if(login!==undefined&&visible(document.querySelector('input[name="password"]'))!==login)return false
@@ -94,7 +102,7 @@ export async function runAmisP2BrowserCase(adapter,options) {
  let observedBootstrap
  const snapshot=async()=>({...await adapter.evaluate(p2Document),bootstrap:observedBootstrap??null})
  let revision
- async function login(actor=account){await adapter.goto(base+'/oidc/logout');await adapter.goto(base+prefix+'/home');await adapter.waitForFunction(p2Ready,{login:true});await adapter.fill('input[name="username"]',actor.username);await adapter.fill('input[name="password"]',actor.password);await adapter.click('button[type="submit"]');await adapter.waitForFunction(p2Ready,{login:false,authenticated:true});const identity=await options.onAuthenticated(actor.username);assert.equal(identity.subject,actor.username);assert.equal(identity.signatureVerified,true);report.identities??=[];report.identities.push(identity);return identity}
+ async function login(actor=account){await adapter.waitForFunction(p2DenialCapabilitySettled);await adapter.goto(base+'/oidc/logout');await adapter.goto(base+prefix+'/home');await adapter.waitForFunction(p2Ready,{login:true});await adapter.fill('input[name="username"]',actor.username);await adapter.fill('input[name="password"]',actor.password);await adapter.click('button[type="submit"]');await adapter.waitForFunction(p2Ready,{login:false,authenticated:true});const identity=await options.onAuthenticated(actor.username);assert.equal(identity.subject,actor.username);assert.equal(identity.signatureVerified,true);report.identities??=[];report.identities.push(identity);return identity}
  // A forwarded Flow HTML page embeds no bootstrap node: the same Flow's reserved bootstrap
  // route is the published contract both the runtime and this driver must consume.
  async function contract(expectedApis=['alpha','beta']){const value=await http(prefix+'/bootstrap',200);const body=value.body;assert.equal(body?.version,1);assert.equal(body.namespace,scenario.namespace);assert.equal(body.flowId,scenario.flowId);assert(Number.isInteger(body.flowRevision)&&body.flowRevision>0);assert.deepEqual(body.pageIds,['home','detail']);assert.deepEqual(body.apiIds,expectedApis);observedBootstrap=body;return body}
@@ -110,7 +118,7 @@ export async function runAmisP2BrowserCase(adapter,options) {
   await step('positive-control',async()=>{await submit('alpha');return results(['alpha'])})
   await step('csrf-denial',async()=>{await rpc('denial-begin');await http(api('alpha'),403,{method:'POST',body:{marker},csrf:false,revision});return rpc('denial-end')})
   if(id.startsWith('A-'))await step('anonymous-denial',async()=>{await adapter.goto(base+'/oidc/logout');await rpc('denial-begin');await http(api('alpha'),401,{method:'POST',body:{marker},csrf:false});return rpc('denial-end')})
-  if(id.startsWith('B-'))for(const key of ['entry-only','zero-grant'])await step('denial-'+key,async()=>{const actor=await control('account',{key});secrets.push(actor.password);adapter.redactSecrets?.([actor.password]);await login(actor);await rpc('denial-begin');await http(prefix+'/schemas/p2/home.json',403);await http(api('alpha'),403,{method:'POST',body:{marker}});const effects=await rpc('denial-end');await adapter.click(await adapter.evaluate(()=>{const button=document.querySelector('button[data-testid="return-to-login"]');if(button?.getClientRects().length)return 'button[data-testid="return-to-login"]';const link=document.querySelector('a[href="/oidc/logout"]');if(!link?.getClientRects().length)throw Error('Visible denied-page logout absent');return 'a[href="/oidc/logout"]'}));await adapter.waitForFunction(p2Ready,{login:true});return effects})
+  if(id.startsWith('B-'))for(const key of ['entry-only','zero-grant'])await step('denial-'+key,async()=>{const actor=await control('account',{key});secrets.push(actor.password);adapter.redactSecrets?.([actor.password]);await login(actor);await rpc('denial-begin');await http(prefix+'/schemas/p2/home.json',403);await http(api('alpha'),403,{method:'POST',body:{marker}});const effects=await rpc('denial-end');await adapter.waitForFunction(p2DenialCapabilitySettled);await adapter.click(await adapter.evaluate(()=>{const button=document.querySelector('button[data-testid="return-to-login"]');if(button?.getClientRects().length)return 'button[data-testid="return-to-login"]';const link=document.querySelector('a[href="/oidc/logout"]');if(!link?.getClientRects().length)throw Error('Visible denied-page logout absent');return 'a[href="/oidc/logout"]'}));await adapter.waitForFunction(p2Ready,{login:true});return effects})
   if(id.startsWith('B-')){
    await step('revocation-refresh',async()=>{
     await login();await loaded();await rpc('prepare-refresh');await rpc('revoke');await rpc('denial-begin',{tokens:true})
@@ -118,7 +126,7 @@ export async function runAmisP2BrowserCase(adapter,options) {
     await rpc('old-access-denial',{marker});const cookieDenials=[await http(prefix+'/schemas/p2/home.json',401),await http(api('alpha'),401,{method:'POST',body:{marker}})]
     return {cookieDenials,...await rpc('denial-end')}
    })
-   await step('revoked-subject-fresh-login-zero-scope',async()=>{const identity=await login();assert.deepEqual(identity.applicationGroupScopes,[]);await rpc('denial-begin');await http(prefix+'/schemas/p2/home.json',403);await http(api('alpha'),403,{method:'POST',body:{marker}});return {identity,...await rpc('denial-end')}})
+   await step('revoked-subject-fresh-login-zero-scope',async()=>{const identity=await login();assert.deepEqual(identity.applicationGroupScopes,[]);await rpc('denial-begin');await http(prefix+'/schemas/p2/home.json',403);await http(api('alpha'),403,{method:'POST',body:{marker}});const effects=await rpc('denial-end');await adapter.waitForFunction(p2DenialCapabilitySettled);return {identity,...effects}})
   }
  }else if(name==='missing-and-invalid-output-fail-closed'){
   await step('missing-output-no-start',async()=>{await rpc('variant',{id:'missing-output'});await adapter.reload();await loaded();await rpc('denial-begin');await http(api('alpha'),409,{method:'POST',body:{marker,action:'save'},revision});return rpc('denial-end')})

@@ -20,7 +20,7 @@ const sessions=['alpha','beta'].map(api=>({key:'amis.execution.v2:company.amis.a
 test('synthetic per API recovery keeps original IDs',()=>assert.deepEqual(verifyP2Recovery(sessions,options),sessions))
 for(const [name,mutate]of Object.entries({crossApi:s=>s[0].value.apiUrl=s[1].value.apiUrl,body:s=>s[0].value.inputs={},unconfirmed:s=>s[0].value.phase='submitting',missingApi:s=>s.pop(),duplicateApi:s=>s[1]=s[0]}))test('recovery rejects '+name,()=>{const s=structuredClone(sessions);mutate(s);assert.throws(()=>verifyP2Recovery(s,options))})
 test('unknown browser case cannot silently run default scenario',async()=>{await assert.rejects(runAmisP2BrowserCase({}, {id:'A-invented',base:'http://synthetic.invalid',account:{},scenario:{},control:async()=>{}}))})
-import {p2Document,p2Locale,p2FormControl,p2Ready,p2Http} from '../amis-apps-p2-browser.mjs'
+import {p2Document,p2Locale,p2FormControl,p2Ready,p2Http,p2DenialCapabilitySettled} from '../amis-apps-p2-browser.mjs'
 import {p1ControlSelector} from '../amis-apps-p1-browser.mjs'
 test('settled error must belong to requested API and have no active request',()=>{
  const priorDocument=globalThis.document,priorComputedStyle=globalThis.getComputedStyle
@@ -88,4 +88,28 @@ test('pending readiness requires a confirmed execution identity in recovery stor
  globalThis.getComputedStyle=()=>({visibility:'visible'})
  try{assert.equal(p2Ready({apiId:'alpha',pending:true}),false);globalThis.sessionStorage=storage({phase:'pending',apiUrl:'/alpha',executionId:'1',executionUrl:'/alpha/executions/1'});assert.equal(p2Ready({apiId:'alpha',pending:true}),true)}
  finally{globalThis.document=priorDocument;globalThis.sessionStorage=priorSessionStorage;globalThis.location=priorLocation;globalThis.getComputedStyle=priorComputedStyle}
+})
+
+test('denial-page departure waits for the current document capability fetch body', () => {
+ const descriptors=Object.fromEntries(['location','performance'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]))
+ const origin='http://127.0.0.1:18129'
+ let entries=[]
+ try {
+  Object.defineProperty(globalThis,'location',{configurable:true,value:{origin,pathname:'/ui/access-denied'}})
+  Object.defineProperty(globalThis,'performance',{configurable:true,value:{getEntriesByName(url,type){
+   assert.equal(url,origin+'/api/v1/main/extensions/rbac/capabilities');assert.equal(type,'resource');return entries
+  }}})
+  assert.equal(p2DenialCapabilitySettled(),false)
+  entries=[{initiatorType:'fetch',responseEnd:0},{initiatorType:'script',responseEnd:1}]
+  assert.equal(p2DenialCapabilitySettled(),false)
+  entries.push({initiatorType:'fetch',responseEnd:2})
+  assert.equal(p2DenialCapabilitySettled(),true)
+  location.pathname='/oidc/login';entries=[]
+  assert.equal(p2DenialCapabilitySettled(),true)
+ } finally {
+  for(const [key,descriptor] of Object.entries(descriptors)) {
+   if(descriptor)Object.defineProperty(globalThis,key,descriptor)
+   else delete globalThis[key]
+  }
+ }
 })
