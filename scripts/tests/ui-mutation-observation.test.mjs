@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {installUiMutationObservation,validateUiMutationSample,proveUiMutationReplacement,finishUiMutationObservation,clearUiMutationObservation,assertRevokedEditorStages,committedUiDocument,sourceUiDocument,uiDocumentSnapshot} from '../ui-mutation-observation.mjs'
+import {installUiMutationObservation,validateUiMutationSample,proveUiMutationReplacement,proveUiMutationRoute,finishUiMutationObservation,clearUiMutationObservation,assertRevokedEditorStages,committedUiDocument,sourceUiDocument,uiDocumentSnapshot} from '../ui-mutation-observation.mjs'
 
 const base='http://localhost:18128',key='ui-save-test-owned'
 const source={documentId:'old',url:base+'/ui/main/extensions/rbac/application-groups/kestra',query:'',timeOrigin:10,path:'/ui/main/extensions/rbac/application-groups/kestra'}
@@ -192,3 +192,32 @@ for(const [name,change] of [
   ['no logout',value=>{value.staleEpoch401.productionLogout=false}],['no readback',value=>{value.freshReadOnly403.protectedStateUnchanged=false}],
   ['stale epoch reused',value=>{value.freshReadOnly403.identity.authorizationVersion=1}],['wrong renewed subject',value=>{value.freshReadOnly403.identity.subjectHash='c'.repeat(64)}],
 ])test('revoked editor rejects '+name,()=>{const value=stages();change(value);assert.throws(()=>assertRevokedEditorStages(value))})
+
+
+test('same-document mutation route requires exact write source and post-response same-frame route',()=>{
+ const current={...source,url:base+'/ui/main/extensions/rbac/application-groups/kestra/scopes/next'}
+ const route={id:'route',kind:'document-route',documentId:source.documentId,frameId:'frame',url:current.url}
+ const input={events:[request,response,route],operation,response,current}
+ assert.deepEqual(proveUiMutationRoute(input).routeEventIds,['route'])
+ for(const change of [v=>v.events.shift(),v=>v.events.splice(1,1),v=>v.events.push({...response,id:'duplicate'}),v=>v.events[2].documentId='new',v=>v.events[2].frameId='other',v=>v.events[2].url=base+'/other',v=>v.current.timeOrigin++,v=>v.current.documentId='new',v=>v.current.url='https://foreign.invalid/',v=>v.events.reverse()]){
+  const value=structuredClone(input);change(value);assert.throws(()=>proveUiMutationRoute(value))
+ }
+})
+
+test('mutation reader retries a proven same-document route without repeating the write',async()=>{
+ const selected={...source,url:base+'/ui/main/extensions/rbac/application-groups/kestra/scopes/next'}
+ const route={id:'route',kind:'document-route',documentId:source.documentId,frameId:'frame',url:selected.url}
+ const rows=[{id:'old-navigation',kind:'document-navigation',documentId:source.documentId,frameId:'frame',url:source.url},request,response,route]
+ let reads=0
+ const page={async diagnostics(){return {events:rows,topFrame:'frame',documents:[{id:source.documentId,frameId:'frame',url:selected.url}]}},async evaluate(_fn,args){
+  reads++
+  if(reads===1)throw Error('page.evaluate: Error: Mutation reader document changed')
+  if(args?.key)return {sample:JSON.stringify(sample()),view:{path:new URL(selected.url).pathname,reauthenticationRequired:false,businessContentHidden:true}}
+  return selected
+ }}
+ const result=await finishUiMutationObservation({page,key,operation,response})
+ assert.equal(result.postWriteView.source.documentId,source.documentId)
+ assert.equal(result.postWriteView.source.url,selected.url)
+ assert.deepEqual(result.loadingSource.route.routeEventIds,['route'])
+ assert.equal(result.loadingSource.replacement,undefined)
+})

@@ -94,15 +94,31 @@ export function proveUiMutationReplacement({events,operation,response,current}) 
   return {requestEventId:original[0].id,responseEventId:replies[0].id,navigationEventId:navigation.id,routeEventIds:routes.map(event=>event.id),source:operation.source,replacement:current}
 }
 
+export function proveUiMutationRoute({events,operation,response,current}) {
+  assert.equal(current.documentId,operation.source.documentId,'Route must retain the mutation document')
+  assert.equal(current.timeOrigin,operation.source.timeOrigin,'Route must retain the mutation time origin')
+  assert.equal(new URL(current.url).origin,new URL(operation.source.url).origin)
+  const requests=events.filter(event=>event.kind==='request'&&event.documentId===operation.source.documentId&&event.requestId===response.requestId&&event.url===operation.url&&event.method===operation.method)
+  const replies=events.filter(event=>['http-response','http-error'].includes(event.kind)&&event.documentId===operation.source.documentId&&event.requestId===response.requestId&&event.url===operation.url&&event.method===operation.method&&event.status===response.status)
+  assert.equal(requests.length,1,'Exact route mutation request missing or ambiguous');assert.equal(replies.length,1,'Exact route mutation response missing or ambiguous')
+  const request=requests[0],reply=replies[0];assert(request.frameId&&events.indexOf(request)<events.indexOf(reply))
+  const routes=events.filter(event=>event.kind==='document-route'&&event.documentId===current.documentId&&event.frameId===request.frameId&&events.indexOf(event)>events.indexOf(reply))
+  assert(routes.length,'Actual post-response mutation route missing')
+  assert(routes.every(event=>new URL(event.url).origin===new URL(operation.url).origin),'Mutation route left its origin')
+  assert.equal(routes.at(-1).url,current.url+current.query,'Mutation route does not match current document')
+  return {requestEventId:request.id,responseEventId:reply.id,routeEventIds:routes.map(event=>event.id),source:operation.source,current}
+}
+
 export async function finishUiMutationObservation({page,key,operation,response}) {
-  let snapshot,diagnostics
+  let snapshot,diagnostics,routeProof
   for(let attempt=0;attempt<3;attempt++) {
     try {
+      routeProof=undefined
       snapshot=await page.evaluate(uiDocumentSnapshot)
       diagnostics=await page.diagnostics()
       const document=committedUiDocument(diagnostics,snapshot)
       snapshot.documentId=document.id
-      if(snapshot.documentId===operation.source.documentId)assert.equal(snapshot.timeOrigin,operation.source.timeOrigin)
+      if(snapshot.documentId===operation.source.documentId){assert.equal(snapshot.timeOrigin,operation.source.timeOrigin);if(snapshot.url!==operation.source.url||snapshot.query!==operation.source.query)routeProof=proveUiMutationRoute({events:diagnostics.events,operation,response,current:snapshot})}
       else proveUiMutationReplacement({events:diagnostics.events,operation,response,current:snapshot})
       const raw=await page.evaluate(({key,source})=>{
         const url=new URL(location.href);url.search='';url.hash=''
@@ -117,13 +133,17 @@ export async function finishUiMutationObservation({page,key,operation,response})
       assert.deepEqual(Object.keys(raw.view).sort(),['businessContentHidden','path','reauthenticationRequired'])
       assert.equal(raw.view.path,new URL(snapshot.url).pathname)
       assert.equal(typeof raw.view.reauthenticationRequired,'boolean');assert.equal(typeof raw.view.businessContentHidden,'boolean')
-      return {loading:{busy:value.busy,saving:value.saving,closeDisabled:value.closeDisabled,saveDisabled:value.saveDisabled},postWriteView:{...raw.view,source:snapshot},loadingSource:{schemaVersion:1,operationId:operation.id,source:operation.source,sequence:value.sequence,unloaded:value.unloaded,...(replaced?{replacement:proveUiMutationReplacement({events:diagnostics.events,operation,response,current:snapshot})}:{})}}
+      return {loading:{busy:value.busy,saving:value.saving,closeDisabled:value.closeDisabled,saveDisabled:value.saveDisabled},postWriteView:{...raw.view,source:snapshot},loadingSource:{schemaVersion:1,operationId:operation.id,source:operation.source,sequence:value.sequence,unloaded:value.unloaded,...(routeProof?{route:routeProof}:{}),...(replaced?{replacement:proveUiMutationReplacement({events:diagnostics.events,operation,response,current:snapshot})}:{})}}
     } catch(error) {
       if(!/^page\.evaluate: (?:Execution context was destroyed, most likely because of a navigation|Error: Mutation reader document changed)/.test(error.message)||attempt===2)throw error
       const actual=await page.diagnostics()
       const request=actual.events.find(event=>event.kind==='request'&&event.documentId===operation.source.documentId&&event.requestId===response.requestId)
       const reply=actual.events.find(event=>['http-response','http-error'].includes(event.kind)&&event.documentId===operation.source.documentId&&event.requestId===response.requestId&&event.url===operation.url&&event.method===operation.method&&event.status===response.status)
-      assert(request?.frameId&&reply&&actual.events.some(event=>event.kind==='document-navigation'&&event.frameId===request.frameId&&event.documentId!==operation.source.documentId&&new URL(event.url).origin===new URL(operation.url).origin&&actual.events.indexOf(event)>actual.events.indexOf(reply)),'Context destruction has no proven same-origin mutation document replacement')
+      const replacement=request?.frameId&&reply&&actual.events.some(event=>event.kind==='document-navigation'&&event.frameId===request.frameId&&event.documentId!==operation.source.documentId&&new URL(event.url).origin===new URL(operation.url).origin&&actual.events.indexOf(event)>actual.events.indexOf(reply))
+      if(!replacement&&/^page\.evaluate: Error: Mutation reader document changed/.test(error.message)){
+        const current=await page.evaluate(uiDocumentSnapshot);current.documentId=committedUiDocument(actual,current).id
+        proveUiMutationRoute({events:actual.events,operation,response,current})
+      }else assert(replacement,'Context destruction has no proven same-origin mutation document replacement')
     }
   }
 }
