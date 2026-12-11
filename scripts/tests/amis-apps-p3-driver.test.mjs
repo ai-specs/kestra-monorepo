@@ -324,3 +324,22 @@ test('font readiness explicitly loads the lazy Monaco face before navigation',as
   await assert.rejects(p3EditorFontsReady(),/Font download failed/)
  }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous}
 })
+
+
+test('reopened tree retains exact cancelled-stream limitation without issuing another GET',async()=>{
+ const {readP3ReopenedTree}=await import('../amis-apps-p3-browser-driver.mjs')
+ const original={id:'request',kind:'request',method:'GET',requestId:'tree-id',documentId:'doc',url:base+'/company/app/editor-api/tree?namespace=company&path=%2F'}
+ const response={...original,id:'response',kind:'http-response',status:200},cancelled={...original,id:'failure',kind:'request-failed',cancelled:true,message:'net::ERR_ABORTED'}
+ const input={events:[original,response,cancelled]},state={tree:[{text:'▸ /pages'}]}
+ let reads=0
+ const adapter={async evaluate(){return state},async responseBody(){reads++;throw Error('Body not retained')}}
+ const result=await readP3ReopenedTree(adapter,response,base,input)
+ assert.equal(reads,0);assert.equal(result.treeRead,undefined);assert.equal(result.treeReadUnavailable.failureEventId,'failure')
+ // Missing source, a different request, and real network failures must still fail.
+ for(const change of [v=>v.events.shift(),v=>v.events[2].requestId='other',v=>v.events[2].documentId='old',v=>v.events[2].message='net::ERR_FAILED',v=>v.events[2].cancelled=false]){
+  const value=structuredClone(input);change(value);await assert.rejects(readP3ReopenedTree(adapter,response,base,value),/Body not retained/)
+ }
+ state.tree=[];await assert.rejects(readP3ReopenedTree(adapter,response,base,input),/actual rendered nodes/)
+ assert.throws(()=>classifyP3Diagnostics({integrity:['lost'],events:input.events},{base,browser:result}))
+ assert.equal(classifyP3Diagnostics({integrity:[],events:input.events},{base,browser:result}).errors.length,1)
+})

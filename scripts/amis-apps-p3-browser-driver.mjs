@@ -279,6 +279,22 @@ export async function readP3UiResponse(adapter,event,base){
  return {method:'GET',path:url.pathname+url.search,status:event.status,requestId:event.requestId,documentId:event.documentId,
   expectedStatuses:[200],body,responseText,responseSha256:hash(responseText)}
 }
+export async function readP3ReopenedTree(adapter,event,base,diagnostics){
+ assert(event?.kind==='http-response'&&event.method==='GET'&&event.status===200)
+ const url=new URL(event.url)
+ assert.equal(url.origin,base);assert(url.pathname.endsWith('/editor-api/tree'));assert.equal(url.searchParams.get('path'),'/')
+ const state=await adapter.evaluate(p3EditorObservation)
+ assert(state.tree?.length,'Reopened tree must contain actual rendered nodes')
+ // A consumed streaming response can be released before CDP retains its body.
+ // Do not issue a replacement GET or suppress its diagnostic. The source-bound
+ // root-tree/file-render classifier must independently prove this cancellation.
+ const same=row=>row.requestId===event.requestId&&row.documentId===event.documentId&&row.url===event.url&&row.method==='GET'
+ const original=diagnostics.events.find(row=>row.kind==='request'&&same(row))
+ const cancelled=original&&diagnostics.events.find(row=>row.kind==='request-failed'&&same(row)&&row.cancelled===true&&row.message==='net::ERR_ABORTED')
+ if(cancelled)return {...state,treeReadUnavailable:{reason:'cancelled-stream-body-not-retained',requestId:event.requestId,documentId:event.documentId,responseEventId:event.id,failureEventId:cancelled.id}}
+ const treeRead=await readP3UiResponse(adapter,event,base)
+ return {...state,treeRead}
+}
 // Opening native code can start a font request after editor readiness and HTTP headers.
 // Let the current document finish that work before reload or final evidence capture.
 export async function p3EditorFontsReady() {
@@ -418,7 +434,7 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
    }else if(name==='json-save-preserves-api-behavior-and-reloads'){
     await step('json-save',async()=>{const opened=await openFile(adapter,scenario);const schema={...opened.schema,title};const submitted=await jsonDraft(schema);const response=await actualPut(adapter,options,submitted);report.requests.push(response);assert.equal(response.status,200);await adapter.waitForFunction(p3EditorReady,{status:'Saved and read back'});const after=await readP3EditorThroughUi(adapter);assert.equal(JSON.parse(after.draft).title,title);return {submitted,before:opened.schema,after}})
     const stored=await step('native-readback',()=>readback(scenario.namespaceFile,title));assert.deepEqual(JSON.parse(stored.text).body,JSON.parse(report.checks.find(row=>row.id==='json-save').observation.submitted).body)
-    await step('runtime-api-submit',()=>runtime(title,true));await step('editor-reload-readback',async()=>{await adapter.goto(options.base+editorPath);await openFile(adapter,scenario);await click(adapter,'Files');const diagnostics=await adapter.diagnostics();const event=diagnostics.events.filter(row=>row.kind==='http-response'&&row.method==='GET'&&row.status===200&&new URL(row.url).pathname===prefix+'/editor-api/tree').at(-1);const treeRead=await readP3UiResponse(adapter,event,options.base);return {...await adapter.evaluate(p3EditorObservation),treeRead}})
+    await step('runtime-api-submit',()=>runtime(title,true));await step('editor-reload-readback',async()=>{await adapter.goto(options.base+editorPath);await openFile(adapter,scenario);await click(adapter,'Files');const diagnostics=await adapter.diagnostics();const event=diagnostics.events.filter(row=>row.kind==='http-response'&&row.method==='GET'&&row.status===200&&new URL(row.url).pathname===prefix+'/editor-api/tree').at(-1);return readP3ReopenedTree(adapter,event,options.base,diagnostics)})
    }else if(name==='target-substitution-and-csrf-denied-without-effects'){
     await step('refused-targets-and-csrf',()=>effects('targets-csrf',async()=>{const opened=await request({},200);const body=JSON.stringify({...opened.body,text:undefined,type:'page',title});return [await request({targetNamespace:options.outsideNamespace??'outside.p3',method:'PUT',etag:opened.body.etag,body},403),await request({path:'/../escape.json',method:'PUT',etag:opened.body.etag,body},400),await request({method:'PUT',etag:opened.body.etag,body,csrf:false},403)]}))
    }else if(name==='two-sessions-conflict-preserves-losing-draft'){
