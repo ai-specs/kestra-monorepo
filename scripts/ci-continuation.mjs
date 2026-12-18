@@ -1,4 +1,4 @@
-import {execFileSync} from 'node:child_process'
+import {execFileSync, spawnSync} from 'node:child_process'
 import {appendFileSync, mkdirSync, readFileSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {resolve, dirname} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -82,7 +82,8 @@ function local() {
   const git = (...args) => execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim()
   const commit = git('rev-parse','HEAD')
   const workflow = '.github/workflows/ci-continuation.yml'
-  const files = [workflow, 'scripts/ci-continuation.mjs','scripts/tests/ci-continuation.test.mjs']
+  const files = [workflow, 'scripts/ci-continuation.mjs','scripts/tests/ci-continuation.test.mjs',
+                 'scripts/ui-mutation-observation.mjs','scripts/tests/ui-mutation-observation.test.mjs']
   try {
     if (git('status','--porcelain','--',...files)) throw Error('Commit the checked files first')
     // Never expose the user's checkout, .env, private work files or Docker socket to the job.
@@ -91,14 +92,23 @@ function local() {
       mkdirSync(dirname(path), {recursive:true})
       writeFileSync(path,execFileSync('git',['show',`${commit}:${file}`],{cwd:root}))
     }
+    // act queries Git for event metadata; do not copy the source repository's .git.
+    const env = {HOME:dir, PATH:process.env.PATH, GIT_CONFIG_NOSYSTEM:'1'}
+    for (const args of [['init','-q','-b','snapshot'],['add','--',...files],
+      ['-c','user.name=local','-c','user.email=local@localhost','commit','-qm',commit]]) {
+      execFileSync('git',args,{cwd:dir,env})
+    }
     const socket = execFileSync('docker',['context','inspect','--format','{{.Endpoints.docker.Host}}'],{encoding:'utf8'}).trim()
     if (!socket.startsWith('unix://')) throw Error('Local Docker context required')
-    const log = execFileSync(process.env.ACT_BIN || 'act', ['push','-W',workflow,'-j','continuation',
+    const log = spawnSync(process.env.ACT_BIN || 'act', ['push','-W',workflow,'-j','continuation',
       '-P','ubuntu-24.04=node:24-bookworm-slim','--pull=false','--network','none','--no-cache-server',
       '--container-daemon-socket=-','--secret-file','/dev/null','--env-file','/dev/null','--var-file','/dev/null','--rm'],
       {cwd:dir, env:{HOME:dir,PATH:process.env.PATH,DOCKER_HOST:socket},timeout:180000,
-       encoding:'utf8',stdio:['ignore','pipe','inherit']})
-    process.stdout.write(log)
+       encoding:'utf8',stdio:['ignore','pipe','pipe']})
+    if (log.status !== 0) throw Error('act failed: ' + (log.error?.message ?? log.stderr?.slice(-800)))
+    const output = log.stdout + log.stderr
+    if (!output.includes('continuation-regressions-passed')) throw Error('Missing local test completion')
+    console.log(output.split('\n').filter(l => /pass \d+|fail \d+|Job succeeded/.test(l)).join('\n'))
     if (git('rev-parse','HEAD') !== commit) throw Error('HEAD changed during check')
     console.log('Local continuation checks only:',commit)
   } finally { rmSync(dir,{recursive:true,force:true}) }

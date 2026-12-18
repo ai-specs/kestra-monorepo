@@ -5,6 +5,8 @@ on:
       - '.github/workflows/ci-continuation.yml'
       - 'scripts/ci-continuation.mjs'
       - 'scripts/tests/ci-continuation.test.mjs'
+      - 'scripts/ui-mutation-observation.mjs'
+      - 'scripts/tests/ui-mutation-observation.test.mjs'
 permissions:
   contents: read
 jobs:
@@ -20,4 +22,5 @@ jobs:
         run: |
           set -eu
           node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "24")'
-          node --test scripts/tests/ci-continuation.test.mjs
+          node --test scripts/tests/ci-continuation.test.mjs scripts/tests/ui-mutation-observation.test.mjs
+          echo 'continuation-regressions-passed'
