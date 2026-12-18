@@ -475,3 +475,20 @@ test('button waits require exactly one live control after asynchronous recovery 
     assert.equal(p1DomReady({button:'Absent control'}),false)
   } finally {if(prior===undefined)delete globalThis.document;else globalThis.document=prior;if(priorStyle===undefined)delete globalThis.getComputedStyle;else globalThis.getComputedStyle=priorStyle}
 })
+
+test('conditional fields commit in order and are read back together before the only submission',async()=>{
+  const {fillP1DetailsAndTag}=await import('../amis-apps-p1-browser.mjs')
+  const details='input[name="details"]', order=[]
+  const adapter={
+    async fill(selector){order.push('fill:'+selector)},
+    async press(selector,key){order.push(key+':'+selector)},
+    async waitForFunction(fn,{selector,value}){order.push('verify:'+selector);assert.equal(value,selector===details?'m-details':'m-tag')},
+    async evaluate(fn){return fn===p1ControlSelector?'tag':['m-details','m-tag']},
+  }
+  await fillP1DetailsAndTag(adapter,'m')
+  assert.deepEqual(order,[`fill:${details}`,`Tab:${details}`,`verify:${details}`,'fill:tag','Tab:tag','verify:tag'])
+  for(const stale of [['m-details','initial'],['','m-tag']]) {
+    adapter.evaluate=async fn=>fn===p1ControlSelector?'tag':stale
+    await assert.rejects(fillP1DetailsAndTag(adapter,'m'),/Conditional inputs changed/)
+  }
+})

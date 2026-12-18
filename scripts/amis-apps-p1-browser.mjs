@@ -74,6 +74,25 @@ export function p1ControlSelector({kind, name, text}) {
   return 'html > ' + parts.join(' > ')
 }
 
+// Commit the conditional field before editing the nested Tags control. Never
+// send Tab to whatever happens to hold focus after a form re-render.
+export async function fillP1DetailsAndTag(adapter,marker) {
+  const details='input[name="details"]'
+  const tag=()=>adapter.evaluate(p1ControlSelector,{kind:'tag'})
+  const committed=async(selector,value)=>{
+    await adapter.fill(selector,value)
+    await adapter.press(selector,'Tab')
+    await adapter.waitForFunction(({selector,value})=>{
+      const field=document.querySelector(selector)
+      return Boolean(field?.getClientRects().length && field.value===value && document.activeElement!==field)
+    },{selector,value})
+  }
+  await committed(details,marker+'-details')
+  await committed(await tag(),marker+'-tag')
+  const state=await adapter.evaluate(({details,tags})=>[details,tags].map(selector=>document.querySelector(selector)?.value),{details,tags:await tag()})
+  assert.deepEqual(state,[marker+'-details',marker+'-tag'],'Conditional inputs changed before submission')
+}
+
 // Read-only observation starts BEFORE native pagination; it never alters app state.
 export function p1ObserveQueryLoading({operation}) {
   const key='__rootAmisP1QueryLoading'
@@ -269,10 +288,8 @@ export async function runAmisP1BrowserCase(adapter, options) {
       if(typed) {
         await adapter.fill('input[name="quantity"]','7');await select('Category','Beta')
         await adapter.fill(await adapter.evaluate(p1ControlSelector,{kind:'date'}),'2026-12-01');await adapter.pressFocused('Tab')
-        await control('switch');await wait({selector:'input[name="details"]'});await adapter.fill('input[name="details"]',marker+'-details')
-        await adapter.fill(await adapter.evaluate(p1ControlSelector,{kind:'tag'}),marker+'-tag')
-        await adapter.pressFocused('Tab')
-        await adapter.waitForFunction(value=>[...document.querySelectorAll('input')].some(node=>node.getClientRects().length&&node.value===value),marker+'-tag')
+        await control('switch');await wait({selector:'input[name="details"]'})
+        await fillP1DetailsAndTag(adapter,marker)
       }
       return {marker,expectedInputs:typed?{name:marker,quantity:7,category:'beta',date:'2026-12-01',enabled:true,details:marker+'-details',tags:[marker+'-tag']}:{name:marker,action}}
     })
