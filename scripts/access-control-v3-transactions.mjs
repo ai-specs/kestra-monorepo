@@ -172,6 +172,13 @@ export async function observeSecurityLockCompetition({owner,assertOwner,query,sp
       if(waiters.length===2) {
         phase='validate-two-waiters';assert.equal(new Set(rows.map(row=>row.pid)).size,3)
         assert.equal(new Set(rows.map(row=>row.virtualTransaction)).size,3,'distinct PostgreSQL virtual transactions required')
+        // pg_locks can expose a newly queued backend before pg_stat_activity
+        // has its transaction. Discard that sample; never combine two snapshots.
+        if(waiters.some(row=>row.transactionStart===null && row.waitEventType===null && row.securityLockQuery===false)) {
+          assert(!settled.some(Boolean),'request settled during incomplete activity sample')
+          await delay(pollIntervalMs)
+          continue
+        }
         const waiterPids=new Set(waiters.map(row=>row.pid))
         const reachesHolder=(pid,seen=new Set())=>{
           if(pid===holder.pid)return true

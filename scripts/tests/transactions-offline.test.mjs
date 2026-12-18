@@ -41,6 +41,7 @@ function scenario(options={}) {
       const rows=[holderRow(),waiter(201,100)]
       if(!options.oneWaiter)rows.push(waiter(202,options.unrelatedBlocker?777:201))
       if(options.extraWaiter)rows.push(waiter(203,100))
+      if(state.waitReads<=options.partialReads)Object.assign(rows[2],{transactionStart:null,waitEventType:null,securityLockQuery:false})
       if(options.wrongQuery)rows[1].securityLockQuery=false
       return JSON.stringify(rows)
     }
@@ -112,4 +113,14 @@ test('early completed requests retain pre-cleanup timing and settled flags witho
 test('missing driver wiring is rejected before any SQL or production request',async()=>{
   const {runAccessControlV3Transactions}=await import('../access-control-v3-transactions.mjs')
   await assert.rejects(runAccessControlV3Transactions({}),/transactionObserver/)
+})
+
+test('incomplete first activity sample requires a new complete simultaneous observation',async()=>{
+  const {args,state}=scenario({partialReads:1})
+  const result=await observeSecurityLockCompetition({...args,waitTimeoutMs:500})
+  assert.equal(state.started,2);assert.equal(state.waitReads,2)
+  assert(result.evidence.waiters.every(w=>w.transactionStart&&w.waitEventType==='Lock'&&w.securityLockQuery))
+  const incomplete=scenario({partialReads:Infinity})
+  await assert.rejects(observeSecurityLockCompetition(incomplete.args),/within deadline/)
+  assert.equal(incomplete.state.started,2);assert.equal(incomplete.state.rollbacks,1)
 })
