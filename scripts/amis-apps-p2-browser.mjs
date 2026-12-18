@@ -10,6 +10,12 @@ export function p2Document() {
  const visible=n=>Boolean(n?.getClientRects().length)&&getComputedStyle(n).visibility!=='hidden'
  return {path:location.pathname,url:location.href,timeOrigin:performance.timeOrigin,bootstrap:config?JSON.parse(config.textContent):null,text:document.body?.innerText??'',login:visible(document.querySelector('input[name="password"]')),sessions:Object.keys(sessionStorage).filter(k=>k.startsWith('amis.execution.v2:')).map(key=>({key,value:JSON.parse(sessionStorage.getItem(key))})),formResults:[...document.querySelectorAll('.cxd-Panel,.dark-Panel')].map(scope=>{const submit=[...scope.querySelectorAll('button')].find(n=>/^Submit (alpha|beta)$/.test(n.textContent.trim()));const apiId=submit?.textContent.trim().split(' ')[1];if(!apiId)return null;return {apiId,text:scope.innerText,templates:[...scope.querySelectorAll('.cxd-TplField,.dark-TplField')].filter(visible).map(n=>n.textContent.trim())}}).filter(Boolean),apis:[...document.querySelectorAll('[data-api-id]')].map(n=>({apiId:n.dataset.apiId,text:n.innerText,result:n.querySelector('pre')?.textContent??null,active:[...n.querySelectorAll('button')].some(b=>visible(b)&&b.textContent.trim()==='Cancel request')}))}
 }
+// A closed POST alone says nothing about the first GET timer. Require a
+// completed poll for each still-active execution before leaving the document.
+export function p2ReloadReady(trace,activeUrls) {
+ return trace.length>0 && trace.every(row=>row.responses.length>0) && activeUrls.every(url=>
+   trace.some(row=>row.method==='GET' && row.url===url && row.responses.some(r=>r.kind==='http-response' && r.status===202)))
+}
 export function p2RecoveredRequest(row,trace){
  assert(row&&typeof row==='object');assert(Array.isArray(trace));
  if(row.responses?.length)return true;
@@ -165,7 +171,20 @@ export async function runAmisP2BrowserCase(adapter,options) {
     const completed=await step('server-executions-completed',()=>rpc('wait-confirmed-executions',{executionIds:sessions.map(row=>row.value.executionId),marker}))
     await step('owned-jvm-restart',()=>rpc('restart',{executionIds:sessions.map(row=>row.value.executionId),completion:completed}))
    }
-   await step('reload-without-post',async()=>{const before=report.trace.filter(r=>r.method==='POST').length;const deadline=Date.now()+10000;do{await retain();if(report.trace.every(row=>row.responses.length))break;await wait(25);}while(Date.now()<deadline);assert(report.trace.every(row=>row.responses.length),'Original polling requests must close before reload');await adapter.reload();await loaded();const state=await snapshot();const recovered=verifyP2Recovery(state.sessions,{...scenario,pageId:'home',apiIds:apis});assert.deepEqual(recovered,sessions);await retain();assert.equal(report.trace.filter(r=>r.method==='POST').length,before);return {...state,bootstrap:await contract()}})
+   await step('reload-without-post',async()=>{
+    const before=report.trace.filter(r=>r.method==='POST').length
+    const activeUrls=sessions.filter(row=>!name.startsWith('restart') &&
+      !(name.startsWith('cancel') && row.value.apiUrl===api('alpha'))).map(row=>base+row.value.executionUrl)
+    const deadline=Date.now()+10000
+    // Persisting the evidence between the last sample and reload lets another poll start.
+    for(;;){
+     const diagnostics=await adapter.diagnostics()
+     const trace=p1NetworkTrace(diagnostics.events,scenario.apis.map(a=>base+api(a.apiId)))
+     if(p2ReloadReady(trace,activeUrls))break
+     assert(Date.now()<deadline,'Expected closed pending polls before reload')
+     await wait(15)
+    }
+    await adapter.reload();await loaded();const state=await snapshot();const recovered=verifyP2Recovery(state.sessions,{...scenario,pageId:'home',apiIds:apis});assert.deepEqual(recovered,sessions);await retain();assert.equal(report.trace.filter(r=>r.method==='POST').length,before);return {...state,bootstrap:await contract()}})
    await step('resume-only-get',()=>resume(apis))
   }else if(name==='flow-revision-change-rejects-stale-page-and-poll'){
    const sessions=await step('confirmed-before-update',()=>pending(apis));await step('stale-page-and-poll',async()=>{await rpc('mutation',{kind:'update'});await rpc('denial-begin');await http(api('alpha'),409,{method:'POST',body:{marker},revision});await http(prefix+'/schemas/p2/home.json',409,{revision});for(const row of sessions)await http(row.value.apiUrl+'/executions/'+row.value.executionId,409);return rpc('denial-end')});await step('restore',()=>rpc('restore'))

@@ -113,3 +113,16 @@ test('denial-page departure waits for the current document capability fetch body
   }
  }
 })
+
+test('reload waits for both active polls, not just POSTs or a recovered request',async()=>{
+ const {p2ReloadReady}=await import('../amis-apps-p2-browser.mjs')
+ const poll=url=>({method:'GET',url,responses:[{kind:'http-response',status:202}]})
+ const posts=['a','b'].map(url=>({...poll(url),method:'POST'}))
+ const active=['a','b']
+ assert(!p2ReloadReady(posts,active))
+ assert(!p2ReloadReady([...posts,poll('a')],active))
+ assert(!p2ReloadReady([...posts,poll('a'),poll('b'),{...poll('a'),responses:[]}],active))
+ assert(p2ReloadReady([...posts,poll('a'),poll('b')],active))
+ assert(p2ReloadReady([...posts,poll('b')],['b']))
+ assert(p2ReloadReady(posts,[]))
+})
