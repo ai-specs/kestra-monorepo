@@ -1,0 +1,23 @@
+name: CI continuation checks
+on:
+  push:
+    paths:
+      - '.github/workflows/ci-continuation.yml'
+      - 'scripts/ci-continuation.mjs'
+      - 'scripts/tests/ci-continuation.test.mjs'
+permissions:
+  contents: read
+jobs:
+  continuation:
+    runs-on: ubuntu-24.04
+    container: node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check continuation decisions without external services
+        run: |
+          set -eu
+          node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "24")'
+          node --test scripts/tests/ci-continuation.test.mjs
