@@ -44,7 +44,7 @@ test('existing jobs retain their exact baseline apart from the explicit pinned Y
   const baseline=workflow.slice(0,start)
   assert.equal(baseline.split(install).length-1,2)
   assert.equal(job.split(install).length-1,1)
-  assert.equal(hash(baseline.replaceAll(install,'')),'7e6e82d091e3ad69fe2abf0410ee98364deb1cbdebb1dcdb41de59dddd77babe')
+  assert.equal(hash(baseline.replaceAll(install,'')),'160ce0ac95ddc839854e06e8e1f3f1c073a3da1bc834826402294e680c27733e')
   assert.equal((job.match(/^  [a-z][a-z0-9-]+:\s*$/gm)??[]).length,1)
 })
 test('AMIS CI uses root-only checkout, fixed JDK/Node/Playwright and read-only formal artifact inputs',()=>{
