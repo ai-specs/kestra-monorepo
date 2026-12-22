@@ -123,11 +123,22 @@ test('A/B uses one PG with independent databases, readonly jars, literal-safe co
   assert.deepEqual(source, before)
 })
 
-test('running foreign PostgreSQL prevents up and never stops or deletes it', async t => {
+test('foreign PostgreSQL is outside this project and is never stopped', async t => {
   const fixture = setup(t, {existingPg: true})
-  await assert.rejects(fixture.manager.startPostgres(), /paused externally/)
+  const pg = await fixture.manager.startPostgres()
+  assert.notEqual(pg.postgresContainer, 'foreign-pg')
   await fixture.manager.cleanup()
-  assert(!fixture.calls.some(c => c.args.includes('up') || ['stop', 'rm', 'run'].includes(c.args[0])))
+  assert(!fixture.calls.some(c => c.args.includes('foreign-pg')))
+  for (const {args} of fixture.calls.filter(c => c.args[0] === 'ps')) {
+    assert(args.some(arg => arg.startsWith('label=com.docker.compose.project=')))
+  }
+})
+
+test('same project collision blocks startup without cleanup of existing container', async t => {
+  const fixture = setup(t)
+  fixture.containers.set('existing', {})
+  await assert.rejects(fixture.manager.startPostgres(), /already has containers/)
+  assert(!fixture.calls.some(c => c.args.includes('up') || c.args.includes('rm')))
 })
 
 test('partial up failure journals discovered own resources and cleanup removes only them', async t => {

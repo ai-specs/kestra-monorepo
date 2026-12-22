@@ -163,7 +163,6 @@ export function createManagedAmisCompose({directory, sourceCompose, inputs, runn
     }
   }
   async function preflight() {
-    assert.equal(await runCommand(['ps', '-q', '--filter', 'ancestor=postgres:18']), '', 'Existing PostgreSQL must be paused externally')
     assert.equal(await runCommand(['ps', '-aq', '--filter', `label=com.docker.compose.project=${owner}`]), '', 'Project already has containers')
     for (const kind of ['volume', 'network']) {
       const names = (await runCommand([kind, 'ls', '--format', '{{.Name}}'])).split('\n')

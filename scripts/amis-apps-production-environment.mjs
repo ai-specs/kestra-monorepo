@@ -46,7 +46,7 @@ export async function waitForAmisProbe({read, previousGeneration, timeoutMs = 12
 /** Root-owned production deployment. Caller first verifies published inputs and
  * pauses any pre-existing PostgreSQL itself. This module never stops user resources.
  */
-export function createAmisProductionEnvironment({directory, rootDirectory, selected, port = 18129, probeJar,
+export function createAmisProductionEnvironment({directory, rootDirectory, selected, port = 18139, probeJar,
   transport = {}, pollTimeoutMs, actorPlan}) {
   // Explicit test transport only; production defaults retain real services and ownership checks.
   const execute = transport.execFileSync ?? execFileSync

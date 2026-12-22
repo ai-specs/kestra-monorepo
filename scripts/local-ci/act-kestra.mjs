@@ -5,7 +5,6 @@ import {join} from 'node:path'
 import {createHash} from 'node:crypto'
 import {createRequire} from 'node:module'
 import assert from 'node:assert/strict'
-import {release} from './docker-slot.mjs'
 import {verify} from './act-results.mjs'
 const [checkout,cache,approved,...jobs]=process.argv.slice(2)
 assert(approved?.match(/^[a-f0-9]{40}$/),'Supply the reviewed full commit SHA')
@@ -16,7 +15,7 @@ const json=file=>JSON.parse(readFileSync(file))
 const hash=data=>createHash('sha256').update(data).digest('hex')
 const wf='.github/workflows/compose-acceptance.yml'
 const source=execFileSync('git',['show',approved+':'+wf],{cwd:repo,encoding:'utf8'})
-assert.equal(hash(source),'6661a755169455db48f5de881889d21fd86aff9e0f127d931999f1ad00160706','Review changed workflow before host execution')
+assert.equal(hash(source),'562b21bfaab66d03d73c65524dafac886fdf9eab3f03b741f8e67fce51f743f1','Review changed workflow before host execution')
 assert.equal(git(repo,'rev-parse','HEAD'),approved,'Use the reviewed checkout')
 assert.equal(git(repo,'status','--porcelain'),'','Clean checkout required')
 const {parse,stringify}=createRequire(join(repo,'package.json'))('yaml')
@@ -88,6 +87,14 @@ for(const name of names){
   }
   if(title==='Install pinned composition YAML reader'){step.run='npm ci --offline --ignore-scripts --no-audit --no-fund';adapted.push(title)}
   if(title.startsWith('Collect diagnostics')){step.run=step.run.replace('docker logout ghcr.io','');remoteOnly.push('docker logout ghcr.io')}
+  if(name==='compose' && title.startsWith('Execute new-install') && process.env.LOCAL_COMPOSE_PORT){
+   const port=Number(process.env.LOCAL_COMPOSE_PORT)
+   assert(Number.isInteger(port)&&port>1024&&port<=65533&&![18139,18199].some(p=>p>=port&&p<=port+2),'Invalid or overlapping Compose port range')
+   const cmd='blackbox-application-projects.mjs --run'
+   assert(step.run.includes(cmd))
+   step.run=step.run.replace(cmd,`${cmd} --port ${port}`)
+   adapted.push(`Compose ports ${port}-${port+2}`)
+  }
   delete step.env?.GH_TOKEN
   step.run='cd "$LOCAL_DIR"\nexport GITHUB_WORKSPACE="$LOCAL_DIR"\n'+step.run
   if(name!=='amis-p0')step.run='export PATH="$LOCAL_BIN:$PATH"\n'+step.run
@@ -95,12 +102,6 @@ for(const name of names){
   steps.push(step)
  }
  if(job.env){delete job.env.GH_TOKEN;if(job.env.ADMIN_UI_REPORT_DIR)job.env.ADMIN_UI_REPORT_DIR=join(work,'admin-ui')}
- // Offline regressions can overlap. Keep the original empty-daemon checks intact.
- const start={compose:'Execute new-install',upgrade:'Rehearse published','amis-p0':'Execute real AMIS P0'}[name]
- const boundary=steps.findIndex(step=>step.name?.startsWith(start))
- assert(boundary>0,'Missing Docker exclusivity boundary')
- steps.splice(boundary,0,{name:'Reserve local Docker until workflow cleanup',
-   run:'node "$LOCAL_DIR/scripts/local-ci/docker-slot.mjs"'})
  job.steps=steps
  const yaml=join(base,name+'.yml');writeFileSync(yaml,stringify({name:'Local '+name,on:'push',jobs:{[name]:job}},{lineWidth:0}))
  assert(steps.some(step=>step.run.includes({compose:'blackbox-application-projects.mjs --run',upgrade:'upstream-upgrade-rehearsal.mjs --run','amis-p0':'run-amis-apps-p0.mjs'}[name])))
@@ -108,7 +109,6 @@ for(const name of names){
  const [runner,...args]=process.platform==='darwin'?['/usr/bin/caffeinate','-i','act']:['act']
  const proc=spawnSync(runner,[...args,'push','-W',yaml,'-P','ubuntu-24.04=-self-hosted','--no-cache-server','--secret-file','/dev/null','--env-file','/dev/null','--var-file','/dev/null',...cacheEnv,'--env','LOCAL_DIR='+dir,'--env','LOCAL_REPO='+repo,'--rm'],{cwd:dir,stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,HOME:process.env.HOME,LANG:'en_US.UTF-8'}})
  closeSync(fd)
- release(join(repo,'.work/act-docker-slot'),join(dir,'package.json'))
  let verified=false
  if(proc.status===0){
    try {verify(dir,name,approved,lock); verified=true}

@@ -11,6 +11,6 @@ node scripts/prepare-amis-apps-acceptance.mjs .work/local-prepare.json
 
 也可用 LOCAL_INPUTS 指向本仓已有的准备目录，LOCAL_ARCHIVES 指向可选的 Actions 压缩包缓存。发布锁、准备程序或探针变化时重新准备。工作流摘要变化时先审查适配，不可只刷新摘要。
 
-`npm run ci:local` 默认两路并行准备与离线回归。Upgrade 和 AMIS P4 要求 Docker 没有运行容器，AMIS 还会检查已有 PostgreSQL。因此共用一个 Docker 守护进程时，从进入真实环境到清理结束由一个作业独占，不与两个插件仓的真实验收同时运行，LOCAL_JOBS=1 可串行。各作业独立克隆和日志；远端专属检出鉴权、上传不计分，环境安装及产物获取使用本机工具和校验过的输入。保留正式验收命令。`npm run ci:local:status` 查看各项时间和路径。异常中断后先确认无遗留进程，再移除`.work/local-ci/active` 空目录；若 `.work/act-docker-slot` 残留，先核对链接指向的作业与其资源已经退出，再删除链接本身。
+`npm run ci:local` 默认三项并行。Compose 使用 18128–18130（含辅助实例），AMIS 使用 18139，Upgrade 使用 18199。各作业只操作自己的数据库、网络、容器和卷。外部容器不必停止；端口被占用时不要清理其他项目。可设 LOCAL_COMPOSE_PORT 指定另外三个连续端口的起点。资源不足可设 LOCAL_JOBS=2 或 1。各作业独立克隆和日志；远端专属检出鉴权、上传不计分，环境安装及产物获取使用本机工具和校验过的输入。保留正式验收命令。`npm run ci:local:status` 查看各项时间和路径。异常中断后先确认无遗留进程，再移除`.work/local-ci/active` 空目录。
 
 `npm run ci:local:amis`、`:upgrade`、`:compose` 只复查对应作业。`npm run ci:local:resume` 重新验报告，补跑未通过项。仅在授权推送时运行 `npm run ci:local:push`，检查本地报告和远端前序作业后推送 main；它不拦截直接 git push。正式结果按主仓接续规则核对。用 `python3 scripts/local-ci/iterations.py --help` 查看相邻成功间隔统计方法。

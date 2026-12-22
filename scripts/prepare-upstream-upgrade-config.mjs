@@ -31,7 +31,7 @@ const current={image,overlay:{repository:'ai-specs/kestra-overlay',runId:selecti
 assert.equal(await sha(current.jar.path),current.jar.sha256)
 const old={image:baseline.image,overlay:baseline.overlay,plugin:baseline.plugin,jar:{path:jarPath(oldArtifact),sha256:baseline.jarSha256}}
 for(const mode of ['A','B']) {
- const config={mode,ownerLabel:`upgrade-ci-${mode.toLowerCase()}-${process.env.GITHUB_RUN_ID??Date.now()}`,appPort:18199,postgres:{container:process.env.UPGRADE_PG_CONTAINER,network:process.env.UPGRADE_PG_NETWORK,admin:process.env.UPGRADE_PG_ADMIN},old:structuredClone(old),new:structuredClone(current)}
+ const config={mode,ownerLabel:`upgrade-ci-${mode.toLowerCase()}-${process.env.UPGRADE_RUN_ID??process.env.GITHUB_RUN_ID??Date.now()}`,appPort:18199,postgres:{container:process.env.UPGRADE_PG_CONTAINER,network:process.env.UPGRADE_PG_NETWORK,admin:process.env.UPGRADE_PG_ADMIN},old:structuredClone(old),new:structuredClone(current)}
  if(mode==='A') for(const side of ['old','new']) {delete config[side].jar;delete config[side].plugin}
  validateConfig(config)
  await writeFile(join(output,`mode-${mode.toLowerCase()}.json`),JSON.stringify(config,null,2)+'\n',{mode:0o600,flag:'wx'})

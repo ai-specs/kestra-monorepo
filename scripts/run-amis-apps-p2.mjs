@@ -218,7 +218,7 @@ export async function runAmisP2(options) {
   await (options.verifyPublishedRelease??(selected=>validateAmisPublishedRelease(selected.amisReleaseDirectory,{...selected,expectedTests:selected.expectedJavaTests,uiUnitTests:selected.uiUnitTests})))(selected)
   const examples=loadAmisP2Examples(selected.amisReleaseDirectory,{'company.p2':'company.amis.a','company.p2other':'company.amis.b'})
   assert.deepEqual(examples.scenarios.map(x=>x.id),['multi-app','other-app','other-namespace'])
-  environment=createAmisProductionEnvironment({directory:join(area,'environment'),rootDirectory:root,selected,port:options.port??18129,probeJar:options.probeJar,pollTimeoutMs:15000})
+  environment=createAmisProductionEnvironment({directory:join(area,'environment'),rootDirectory:root,selected,port:options.port??18139,probeJar:options.probeJar,pollTimeoutMs:15000})
   await environment.startPostgres()
   for(const mode of ['A','B']){
    await environment.useMode(mode);const admin=await environment.login(environment.current.admin)

@@ -56,7 +56,7 @@ export async function runAmisP3(options) {
     const examples = loadAmisP3Examples(selected.amisReleaseDirectory, {'company.p3.team': 'company.amis.a'})
     assert.equal(examples.scenarios.length, 1)
     environment = createAmisProductionEnvironment({directory: join(area, 'environment'), rootDirectory: root, selected,
-      port: options.port ?? 18129, probeJar: options.probeJar, actorPlan: planAmisP3Actors()})
+      port: options.port ?? 18139, probeJar: options.probeJar, actorPlan: planAmisP3Actors()})
     await environment.startPostgres()
     const {runAmisP3BrowserDriver, createP3PeerBrowser} = await import('./amis-apps-p3-browser-driver.mjs')
     for (const mode of ['A', 'B']) {

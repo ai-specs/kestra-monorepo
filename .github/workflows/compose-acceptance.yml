@@ -456,18 +456,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          export UPGRADE_PG_CONTAINER="upgrade-ci-pg-${GITHUB_RUN_ID}"
-          export UPGRADE_PG_NETWORK="upgrade-ci-net-${GITHUB_RUN_ID}"
+          export UPGRADE_RUN_ID="${GITHUB_RUN_ID}-$(openssl rand -hex 8)"
+          export UPGRADE_PG_CONTAINER="upgrade-ci-pg-${UPGRADE_RUN_ID}"
+          export UPGRADE_PG_NETWORK="upgrade-ci-net-${UPGRADE_RUN_ID}"
           export UPGRADE_PG_ADMIN=postgres
-          owner="upgrade-ci-${GITHUB_RUN_ID}"
-          area="$RUNNER_TEMP/upstream-upgrade-${GITHUB_RUN_ID}"
+          owner="upgrade-ci-${UPGRADE_RUN_ID}"
+          area="$RUNNER_TEMP/upstream-upgrade-${UPGRADE_RUN_ID}"
           mkdir -m 700 "$area"
           network_created=false
           cleanup_upgrade() {
             for mode in a b; do
-              ids=$(docker ps -aq --filter "label=io.kestra.upgrade.owner=upgrade-ci-${mode}-${GITHUB_RUN_ID}")
+              ids=$(docker ps -aq --filter "label=io.kestra.upgrade.owner=upgrade-ci-${mode}-${UPGRADE_RUN_ID}")
               if [ -n "$ids" ]; then docker rm -f $ids; fi
-              volumes=$(docker volume ls -q --filter "label=io.kestra.upgrade.owner=upgrade-ci-${mode}-${GITHUB_RUN_ID}")
+              volumes=$(docker volume ls -q --filter "label=io.kestra.upgrade.owner=upgrade-ci-${mode}-${UPGRADE_RUN_ID}")
               if [ -n "$volumes" ]; then docker volume rm $volumes; fi
               if [ -f "$area/report-${mode}/report.json" ]; then
                 mkdir -p .work/ci/upstream-upgrade
@@ -491,8 +492,6 @@ jobs:
             fi
           }
           trap cleanup_upgrade EXIT
-          # The preceding production acceptance has removed its own PG before this serial stage.
-          test -z "$(docker ps -q)"
           docker network create --label "io.kestra.upgrade.ci=$owner" "$UPGRADE_PG_NETWORK"
           network_created=true
           export POSTGRES_PASSWORD
@@ -602,7 +601,7 @@ jobs:
           }
           const playwrightModule = realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'));
           const options = {
-            rootDirectory: root, directory: join(root, '.work/amis-p0-run'), port: 18129,
+            rootDirectory: root, directory: join(root, '.work/amis-p0-run'), port: 18139,
             selected: prepared.selected, probeJar: prepared.probeJar,
             expected, zeroGrantDenialText: expected.zeroGrantDenialText,
             browser: {driver: 'playwright', playwrightModule}
@@ -626,7 +625,7 @@ jobs:
           assert(['P0', 'P1', 'P2', 'P3'].includes(prepared.selected.stage));
           if (['P1','P2','P3'].includes(prepared.selected.stage)) {
             const options = {
-              directory: join(process.cwd(), '.work/amis-p1-run'), port: 18129,
+              directory: join(process.cwd(), '.work/amis-p1-run'), port: 18139,
               selected: prepared.selected, probeJar: prepared.probeJar,
               browser: {driver: 'playwright', playwrightModule: realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}
             };
@@ -667,7 +666,7 @@ jobs:
           assert(['P0', 'P1', 'P2', 'P3'].includes(prepared.selected.stage));
           if (['P2','P3'].includes(prepared.selected.stage)) {
             const options = {
-              directory: join(process.cwd(), '.work/amis-p2-run'), port: 18129,
+              directory: join(process.cwd(), '.work/amis-p2-run'), port: 18139,
               selected: prepared.selected, probeJar: prepared.probeJar,
               browser: {driver: 'playwright', playwrightModule: realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}
             };
@@ -702,7 +701,7 @@ jobs:
           import {resolve,join} from 'node:path';
           const prepared=JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
           if(prepared.selected.stage==='P3') {
-            const options={directory:join(process.cwd(),'.work/amis-p3-run'),port:18129,
+            const options={directory:join(process.cwd(),'.work/amis-p3-run'),port:18139,
               selected:prepared.selected,probeJar:prepared.probeJar,
               browser:{driver:'playwright',playwrightModule:realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}};
             writeFileSync('.work/amis-p3-run-options.json',JSON.stringify(options),{mode:0o600,flag:'wx'});
@@ -735,7 +734,7 @@ jobs:
           expected.invalidConfigStatus=500;
           expected.invalidConfigContentType='application/problem+json';
           writeFileSync('.work/amis-p4-run-options.json',JSON.stringify({
-            directory:resolve('.work/amis-p4-run'),port:18129,selected:prepared.selected,
+            directory:resolve('.work/amis-p4-run'),port:18139,selected:prepared.selected,
             probeJar:prepared.probeJar,expected,
             browser:{driver:'playwright',playwrightModule:realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}
           }),{mode:0o600,flag:'wx'});

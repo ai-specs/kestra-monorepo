@@ -141,13 +141,12 @@ export async function runAmisP4(options, {managementBrowser}={}) {
     assert.equal(compile.sourceHash,sourceHash);assert.equal(compile.probeJarSha256,selected.probeJarSha256)
     assert.equal(compile.hostSha256,selected.hostExecutableSha256)
     report.probe={sourceHashes:probeSourceHashes,sourceHash,jarSha256:hash(readFileSync(options.probeJar)),compile}
-    const containers=execFileSync('docker',['ps','--format','{{.Names}}'],{encoding:'utf8'}).trim();assert.equal(containers,'','Exclusive single-PG run requires no running containers')
     const expected=options.expected;assert(expected?.nativeCases&&expected.faultNativeCases&&expected.editorFaultCases,'Explicit audited expectations required')
     assert.equal(expected.invalidConfigStatus,500,'Only invalid deployment configuration permits exact 500')
     assert.equal(expected.invalidConfigContentType,'application/problem+json')
     const examples=loadAmisP3Examples(selected.amisReleaseDirectory,{'company.p3.team':'company.amis.a'});assert.equal(examples.scenarios.length,1)
     const scenario=examples.scenarios[0],requestPlan=p4EditorRequests(scenario,selected.amisJar)
-    env=createAmisProductionEnvironment({directory:join(area,'environment'),rootDirectory:root,selected,port:options.port??18129,probeJar:options.probeJar,actorPlan:planAmisP4Actors()})
+    env=createAmisProductionEnvironment({directory:join(area,'environment'),rootDirectory:root,selected,port:options.port??18139,probeJar:options.probeJar,actorPlan:planAmisP4Actors()})
     await env.startPostgres()
     for(const mode of ['A','B']) {
       await env.useMode(mode)

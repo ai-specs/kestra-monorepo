@@ -64,7 +64,7 @@ try{
   const inputs=realpathSync(process.env.LOCAL_INPUTS||'.work/local-ci-inputs')
   if(existsSync('.work/local-ci-archives'))process.env.LOCAL_ARCHIVES??=resolve('.work/local-ci-archives')
   const queue=jobs.filter(n=>mode==='all'||mode===n||(mode==='resume'&&!reusable(n)))
-  const count=Number(process.env.LOCAL_JOBS??2)
+  const count=Number(process.env.LOCAL_JOBS??3)
   assert([1,2,3].includes(count))
   for(const n of queue)results[n]={verified:false,status:null}
   save()

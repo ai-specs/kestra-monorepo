@@ -38,13 +38,24 @@ function evidence(t){
 }
 const files=directory=>readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?files(join(directory,entry.name)).map(path=>entry.name+'/'+path):[entry.name]).sort()
 
+test('parallel jobs reserve distinct loopback ports including secondary Compose instances',()=>{
+  const compose=readFileSync('scripts/blackbox-application-projects.mjs','utf8')
+  const upgrade=readFileSync('scripts/prepare-upstream-upgrade-config.mjs','utf8')
+  const base=Number(compose.match(/options\['--port'\]\?\?(\d+)/)[1])
+  const ports=[...job.matchAll(/port:\s*(\d+)/g)].map(m=>Number(m[1]))
+  assert.deepEqual(ports,Array(5).fill(18139))
+  assert.equal(new Set([base,base+1,base+2,ports[0],Number(upgrade.match(/appPort:(\d+)/)[1])]).size,5)
+  assert(!workflow.includes('test -z "$(docker ps -q)"'))
+  assert(workflow.includes('UPGRADE_RUN_ID="${GITHUB_RUN_ID}-$(openssl rand -hex 8)"'))
+})
+
 test('existing jobs retain their exact baseline apart from the explicit pinned YAML reader install',()=>{
   assert(start>0)
   const install='      - name: Install pinned composition YAML reader\n        run: npm ci --ignore-scripts --no-audit --no-fund\n'
   const baseline=workflow.slice(0,start)
   assert.equal(baseline.split(install).length-1,2)
   assert.equal(job.split(install).length-1,1)
-  assert.equal(hash(baseline.replaceAll(install,'')),'160ce0ac95ddc839854e06e8e1f3f1c073a3da1bc834826402294e680c27733e')
+  assert.equal(hash(baseline.replaceAll(install,'')),'57f609c68b56ed8bfaec44f2bfaf49e27606bf36af4bafb0c8a43bc27cd9f3b7')
   assert.equal((job.match(/^  [a-z][a-z0-9-]+:\s*$/gm)??[]).length,1)
 })
 test('AMIS CI uses root-only checkout, fixed JDK/Node/Playwright and read-only formal artifact inputs',()=>{
@@ -75,7 +86,7 @@ test('executable options block preserves selected release paths and exact expect
   assert.deepEqual(value.selected,selected);assert.equal(value.probeJar,probeJar);assert.deepEqual(value.expected,expected)
   assert.equal(value.zeroGrantDenialText,expected.zeroGrantDenialText)
   assert.deepEqual(value.browser,{driver:'playwright',playwrightModule:module})
-  assert.equal(value.port,18129);assert.equal(value.directory,join(f.area,'.work/amis-p0-run'));assert.equal(value.rootDirectory,f.area)
+  assert.equal(value.port,18139);assert.equal(value.directory,join(f.area,'.work/amis-p0-run'));assert.equal(value.rootDirectory,f.area)
 })
 test('prepare options use formal consumer file and new area with 0600 mode',t=>{
   const f=fixture(t);f.execute('node','AMIS_PREPARE_JS')

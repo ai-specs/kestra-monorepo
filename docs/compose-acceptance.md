@@ -31,7 +31,7 @@ JAR_SHA256=$(python3 -c 'import json; print(json.load(open(".work/compose-releas
 ```
 
 此入口要求三仓干净，使用正式镜像与实际下载的正式 jar；只运行一套验收 Compose。
-开始前停止已有本地测试 Compose，保留其卷；不要同时运行另一套 PostgreSQL。
+每个作业使用自己的 PostgreSQL 和存储卷。可与其他项目并行，不要停止或清理其他项目。Compose 默认保留 18128–18130，AMIS 使用 18139，升级演练使用 18199。
 macOS 长时间本地验收时，在验收命令前加 `caffeinate -dimsu`，使防睡眠只持续到该命令结束。
 本机睡眠会暂停浏览器和 Docker，恢复后产生的传输超时不能作为授权通过或失败的证据。
 `.work/compose-release` 已有下载时，改用新目录并相应替换上述路径，不删除旧证据。
@@ -50,7 +50,7 @@ AI 撤权门区分入口与进行中的模型回复。模式 B 先验证测试�
 ## AMIS P0–P4 组合验收
 
 `scripts/run-amis-apps-p0.mjs` 消费 0600 options JSON：从预备器结果取得 `selected`、
-`probeJar` 和 `rootDirectory`，另指定新的 `.work` 输出目录、端口 `18129`、
+`probeJar` 和 `rootDirectory`，另指定新的 `.work` 输出目录、端口 `18139`、
 正式 `scripts/amis-apps-expected-http.json` 的 `expected`，以及真实浏览器适配参数。
 CI 使用 Playwright 1.61.1 的绝对 module 路径，零授权拒绝文案取
 `expected.zeroGrantDenialText`。expected 文件以宿主公开行为和独立基线调查固定预期，
