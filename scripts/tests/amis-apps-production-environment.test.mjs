@@ -43,7 +43,7 @@ function setup(t, config = {}) {
       const id=(++count).toString(16).padStart(64,'0'),s=raw.services[service]
       containers.set(id,{Id:id,Config:{Image:s.image,Labels:{owner,'com.docker.compose.project':owner,'com.docker.compose.service':service},
         Env:Object.entries(s.environment).map(([k,v])=>k+'='+String(v).split('$$').join('$'))},State:{Running:true,Health:{Status:'healthy'}},
-        NetworkSettings:{Ports:service==='kestra'?{'8080/tcp':[{HostIp:'127.0.0.1',HostPort:'18129'}]}:{}},
+        NetworkSettings:{Ports:service==='kestra'?{'8080/tcp':[{HostIp:'127.0.0.1',HostPort:'18139'}]}:{}},
         Mounts:s.volumes.map(v=>({Type:v.type,Source:v.source,Name:v.type==='volume'?v.source:undefined,Destination:v.target,RW:!v.read_only}))})
       return {stdout:''}
     }
@@ -53,7 +53,7 @@ function setup(t, config = {}) {
   const execFileSync=(command,args,options)=>{
     assert.equal(command,'docker')
     if(args[0]==='compose') {
-      owner=args[args.indexOf('-p')+1];base='http://127.0.0.1:18129'
+      owner=args[args.indexOf('-p')+1];base='http://127.0.0.1:18139'
       const password=options.env.POSTGRES_PASSWORD
       const raw={services:{postgres:{image:'postgres:18',environment:{POSTGRES_DB:'kestra',POSTGRES_USER:'kestra',POSTGRES_PASSWORD:password},volumes:[]},
         kestra:{environment:{KESTRA_CONFIGURATION:`datasources:\n  postgres:\n    url: jdbc:postgresql://postgres:5432/kestra\n    password: ${password}\nkestra:\n  rbac:\n    enabled: false\n    evaluation:\n      enabled: false\n    application-groups:\n      enabled: false\n  oidc:\n    issuer: http://localhost:8080\nmicronaut:\n  security:\n    oauth2:\n      clients:\n        kestra:\n          scopes: [openid, profile, email]\n`},volumes:[]}}}
