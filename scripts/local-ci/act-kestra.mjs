@@ -1,0 +1,113 @@
+// Run reviewed Kestra workflow bodies with act's host executor, not on arbitrary PRs.
+import {execFileSync,spawnSync} from 'node:child_process'
+import {mkdirSync,mkdtempSync,readFileSync,writeFileSync,realpathSync,cpSync,openSync,closeSync,chmodSync,symlinkSync,existsSync} from 'node:fs'
+import {join} from 'node:path'
+import {createHash} from 'node:crypto'
+import {createRequire} from 'node:module'
+import assert from 'node:assert/strict'
+import {verify} from './act-results.mjs'
+const [checkout,cache,approved,...jobs]=process.argv.slice(2)
+assert(approved?.match(/^[a-f0-9]{40}$/),'Supply the reviewed full commit SHA')
+const repo=realpathSync(checkout), inputs=realpathSync(cache)
+process.umask(0o077)
+const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim()
+const json=file=>JSON.parse(readFileSync(file))
+const hash=data=>createHash('sha256').update(data).digest('hex')
+const wf='.github/workflows/compose-acceptance.yml'
+const source=execFileSync('git',['show',approved+':'+wf],{cwd:repo,encoding:'utf8'})
+assert.equal(hash(source),'6661a755169455db48f5de881889d21fd86aff9e0f127d931999f1ad00160706','Review changed workflow before host execution')
+assert.equal(git(repo,'rev-parse','HEAD'),approved,'Use the reviewed checkout')
+assert.equal(git(repo,'status','--porcelain'),'','Clean checkout required')
+const {parse,stringify}=createRequire(join(repo,'package.json'))('yaml')
+const plan=parse(source)
+const base=mkdtempSync(join(repo,'.work/act-local-'))
+console.log(base)
+const prepared=json(join(inputs,'runner-options.json'))
+const s=prepared.selected
+const lock=JSON.parse(git(repo,'show',approved+':deployment/amis-apps-release.json'))
+for(const key of Object.keys(lock))assert.deepEqual(s[key],lock[key],key)
+assert.equal(git(repo,'diff','--name-only',s.rootCommit,approved,'--','scripts/amis-apps-probe','scripts/prepare-amis-apps-acceptance.mjs','deployment/amis-apps-release.json'),'','Rebuild changed inputs')
+for(const k of ['hostExecutable','amisJar','rbacJar','probeJar']) {
+  assert(realpathSync(s[k]).startsWith(inputs+'/'))
+  assert.equal(hash(readFileSync(s[k])),s[k+'Sha256'],k)
+}
+assert.equal(s.probeJar,prepared.probeJar)
+assert.equal(json(join(repo,'.work/amis-ci-browser/node_modules/playwright/package.json')).version,'1.61.1')
+assert.equal(process.versions.node.split('.')[0],'24')
+assert(prepared.prepared && prepared.rootDirectory===repo)
+assert.equal(realpathSync(s.amisReleaseDirectory),join(inputs,'amis-release/release'))
+const names=jobs.length?jobs:['upgrade','amis-p0','compose']
+assert(names.length===new Set(names).size)
+const results={}
+const workflowSha256=hash(source)
+assert(!git(repo,'ls-tree','--name-only',approved,'--','.actrc','.env','.secrets','.vars','.input'),'No local act overrides in source')
+for(const name of names){
+ assert(['upgrade','amis-p0','compose'].includes(name))
+ const job=structuredClone(plan.jobs[name]),dir=join(base,name)
+ const clone=(from,to,sha)=>{
+   git(repo,'clone','--quiet','--local','--no-hardlinks','--no-checkout',from,to)
+   git(to,'checkout','-q','--detach',sha)
+   git(to,'remote','set-url','origin',`https://github.com/ai-specs/${from.split('/').at(-1)}.git`)
+   assert.equal(git(to,'rev-parse','HEAD'),sha)
+ }
+ clone(repo,dir,approved)
+ if(name!=='amis-p0')for(const [sub,key]of [['kestra-overlay','hostCommit'],['kestra-plugin-rbac','rbacCommit']]){
+   assert.equal(git(dir,'rev-parse','HEAD:'+sub),s[key]);clone(join(repo,sub),join(dir,sub),s[key])
+ }
+ const work=join(dir,'.work');mkdirSync(work,{recursive:true})
+ if(name==='amis-p0'){
+   mkdirSync(join(work,'amis-p0-inputs'))
+   writeFileSync(join(work,'amis-p0-inputs/runner-options.json'),JSON.stringify({...prepared,rootDirectory:dir,selected:{...s,rootCommit:approved}}),{mode:0o600})
+   cpSync(join(repo,'.work/amis-ci-browser'),join(work,'amis-ci-browser'),{recursive:true})
+ }else{
+   cpSync(join(inputs,'public-release'),join(work,'ci'),{recursive:true})
+   assert.equal(hash(readFileSync(join(work,'ci/plugin-artifact/build/libs/kestra-rbac-authorizer.jar'))),lock.rbacJarSha256)
+ }
+ const cacheEnv=[]
+ if(name!=='amis-p0'){
+   const dir=join(base,'bin');mkdirSync(dir,{recursive:true})
+   cpSync(new URL('./act-download.py',import.meta.url),join(dir,'gh'));chmodSync(join(dir,'gh'),0o700)
+   cpSync(new URL('./act-docker.py',import.meta.url),join(dir,'docker'));chmodSync(join(dir,'docker'),0o700)
+   if(!existsSync(join(dir,'docker-native')))symlinkSync(execFileSync('which',['docker'],{encoding:'utf8'}).trim(),join(dir,'docker-native'))
+   cacheEnv.push('--env','LOCAL_INPUTS='+inputs,'--env','LOCAL_ARCHIVES='+realpathSync(process.env.LOCAL_ARCHIVES || base),'--env','LOCAL_GH='+execFileSync('which',['gh'],{encoding:'utf8'}).trim(),'--env','LOCAL_BIN='+dir)
+ }
+ const remoteOnly=[], adapted=[]
+ const steps=[]
+ for(const step of job.steps){
+  const title=step.name||step.uses
+  if(step.uses)assert(/^actions\/(checkout|setup-java|setup-node|upload-artifact)@v4$/.test(step.uses))
+  if(step.uses==='actions/upload-artifact@v4' || /^(Checkout private|Authenticate )/.test(title)){
+   remoteOnly.push(title);continue
+  }
+  if(step.uses || /^(Install fixed Chromium driver|Select and download independently|Prepare formal plugin Actions)/.test(title)){
+   adapted.push(title);continue
+  }
+  if(title==='Install CI headless browser'){
+   step.run=`echo "NODE_PATH=$LOCAL_REPO/.work/amis-ci-browser/node_modules" >> "$GITHUB_ENV"`;adapted.push(title)
+  }
+  if(title==='Install pinned composition YAML reader'){step.run='npm ci --offline --ignore-scripts --no-audit --no-fund';adapted.push(title)}
+  if(title.startsWith('Collect diagnostics')){step.run=step.run.replace('docker logout ghcr.io','');remoteOnly.push('docker logout ghcr.io')}
+  delete step.env?.GH_TOKEN
+  step.run='cd "$LOCAL_DIR"\nexport GITHUB_WORKSPACE="$LOCAL_DIR"\n'+step.run
+  if(name!=='amis-p0')step.run='export PATH="$LOCAL_BIN:$PATH"\n'+step.run
+  step.run='export TMPDIR="$LOCAL_DIR/.work"\n'+step.run
+  steps.push(step)
+ }
+ if(job.env){delete job.env.GH_TOKEN;if(job.env.ADMIN_UI_REPORT_DIR)job.env.ADMIN_UI_REPORT_DIR=join(work,'admin-ui')}
+ job.steps=steps
+ const yaml=join(base,name+'.yml');writeFileSync(yaml,stringify({name:'Local '+name,on:'push',jobs:{[name]:job}},{lineWidth:0}))
+ assert(steps.some(step=>step.run.includes({compose:'blackbox-application-projects.mjs --run',upgrade:'upstream-upgrade-rehearsal.mjs --run','amis-p0':'run-amis-apps-p0.mjs'}[name])))
+ const fd=openSync(join(base,name+'.log'),'wx',0o600)
+ const [runner,...args]=process.platform==='darwin'?['/usr/bin/caffeinate','-i','act']:['act']
+ const proc=spawnSync(runner,[...args,'push','-W',yaml,'-P','ubuntu-24.04=-self-hosted','--no-cache-server','--secret-file','/dev/null','--env-file','/dev/null','--var-file','/dev/null',...cacheEnv,'--env','LOCAL_DIR='+dir,'--env','LOCAL_REPO='+repo,'--rm'],{cwd:dir,stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,HOME:process.env.HOME,LANG:'en_US.UTF-8'}})
+ closeSync(fd)
+ let verified=false
+ if(proc.status===0){
+   try {verify(dir,name,approved,lock); verified=true}
+   catch {console.error(name,'report verification failed; check local artifacts')}
+ }
+ results[name]={status:proc.status,remoteOnly,adapted,verified}
+ console.log(name,verified?'已通过':'未取得通过证据', '远端专属（不计分）:',remoteOnly.length)
+ writeFileSync(join(base,'results.json'),JSON.stringify({approved,workflowSha256,results},null,2))
+ if(!verified)process.exitCode=1
+}

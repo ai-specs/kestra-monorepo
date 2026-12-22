@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+
+// Works on retained reports as well as newly generated ones. No secret data in results.
+export function verify(dir, name, approved, lock) {
+  const git=(...args)=>execFileSync('git',args,{cwd:dir,encoding:'utf8'}).trim()
+  assert.equal(git('rev-parse','HEAD'),approved)
+  assert.equal(git('status','--porcelain'),'')
+  const work=join(dir,'.work')
+  const read=file=>JSON.parse(readFileSync(join(work,file)))
+  if(name==='upgrade') {
+    for(const mode of ['a','b'])execFileSync('node',['scripts/check-upstream-upgrade-report.mjs',
+      join(work,'ci/upstream-upgrade/mode-'+mode+'-report.json'),mode.toUpperCase(),lock.hostImage],{cwd:dir})
+  } else if(name==='compose') {
+    execFileSync('node',['scripts/check-application-project-report.mjs',join(work,'ci/application-projects/report.json'),
+      lock.hostImage,lock.rbacJarSha256,approved,lock.hostCommit,lock.rbacCommit],{cwd:dir})
+  } else {
+    assert.equal(name,'amis-p0')
+    for(const [i,passed] of [44,24,24,19,14].entries()) {
+      const r=read(`amis-p${i}-run/report.json`)
+      assert.equal(r.completed,true);assert.equal(r.synthetic,false);assert.equal(r.stage,'P'+i)
+      assert.equal(r.inputs.rootCommit,approved)
+      for(const k of ['hostCommit','amisCommit','rbacCommit','hostImage','amisJarSha256','rbacJarSha256'])assert.equal(r.inputs[k],lock[k])
+      assert.deepEqual(r.summary,{passed,failed:0,skipped:0,notRun:0})
+      assert.equal(r.cases.length,passed);assert(r.cases.every(c=>c.status==='passed'))
+    }
+  }
+}

@@ -2,6 +2,19 @@
   "name": "kestra-composition-tools",
   "private": true,
   "version": "0.0.0",
-  "engines": {"node": ">=24"},
-  "dependencies": {"yaml": "2.8.2"}
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "yaml": "2.8.2"
+  },
+  "scripts": {
+    "ci:local": "node scripts/local-ci/run.mjs all",
+    "ci:local:amis": "node scripts/local-ci/run.mjs amis-p0",
+    "ci:local:upgrade": "node scripts/local-ci/run.mjs upgrade",
+    "ci:local:compose": "node scripts/local-ci/run.mjs compose",
+    "ci:local:status": "node scripts/local-ci/run.mjs status",
+    "ci:local:resume": "node scripts/local-ci/run.mjs resume",
+    "ci:local:push": "node scripts/local-ci/run.mjs push"
+  }
 }
