@@ -269,6 +269,34 @@ async function login(adapter,options,account,verifyIdentity){
 }
 async function click(adapter,text,kind){return adapter.click(await adapter.evaluate(p3Control,{text,kind}))}
 const parsedFileReads=new WeakMap()
+// Diagnostics and body capture use separate CDP sessions. Headers in the
+// former do not imply loadingFinished in the latter. Never replay the GET.
+export function captureP3Bodies(session,base,timeout=45000){
+ const tracked=new Set(),bodies=new Map(),waiting=new Map()
+ session.on('Network.responseReceived',({requestId,response})=>{
+  if(response.status!==200||!response.url.startsWith(base+'/'))return
+  if(/\/editor-api\/(file|tree)$/.test(new URL(response.url).pathname))tracked.add(requestId)
+ })
+ function complete(id,promise){
+  promise.catch(()=>{})
+  bodies.set(id,promise)
+  waiting.get(id)?.(promise)
+  waiting.delete(id)
+ }
+ session.on('Network.loadingFinished',({requestId})=>{
+  if(tracked.delete(requestId))complete(requestId,session.send('Network.getResponseBody',{requestId}))
+ })
+ session.on('Network.loadingFailed',({requestId})=>{
+  if(tracked.delete(requestId)||waiting.has(requestId))complete(requestId,Promise.reject(Error('Editor response failed before completion')))
+ })
+ return id=>{
+  if(!bodies.has(id))bodies.set(id,new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>{waiting.delete(id);reject(Error('Missing editor response completion: '+id))},timeout)
+   waiting.set(id,value=>{clearTimeout(timer);resolve(value)})
+  }))
+  return bodies.get(id)
+ }
+}
 export async function readP3UiResponse(adapter,event,base){
  assert(event.kind==='http-response'&&event.method==='GET'&&event.status===200&&event.requestId&&event.documentId)
  const url=new URL(event.url);assert.equal(url.origin,base)
@@ -485,13 +513,8 @@ export async function runAmisP3OnPage(page,options,kind,control){
   responseSession=kind==='playwright'?await page.context().newCDPSession(page):null
   const responseSend=(method,params)=>responseSession?responseSession.send(method,params):page.cdp(method,params)
   await responseSend('Network.enable',{maxTotalBufferSize:32*1024*1024,maxResourceBufferSize:2*1024*1024})
-  const responseBodies=new Map()
-  if(responseSession)responseSession.on('Network.loadingFinished',event=>{
-   const pending=responseSend('Network.getResponseBody',{requestId:event.requestId})
-   responseBodies.set(event.requestId,pending)
-   pending.catch(()=>{})
-  })
-  adapter.responseBody=requestId=>responseBodies.get(requestId)??responseSend('Network.getResponseBody',{requestId})
+  adapter.responseBody=responseSession?captureP3Bodies(responseSession,options.base):
+   requestId=>responseSend('Network.getResponseBody',{requestId})
   adapter.waitUntilIdle=async()=>{
    const end=Date.now()+45000
    while(Date.now()<end){
