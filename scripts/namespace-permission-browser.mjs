@@ -294,6 +294,24 @@ export async function runNamespacePermissionBrowser(page,{base,account,controls,
     assert.equal(readBack,value)
     const stored=await controls.readNamespaceResource({namespace:ns,kind,id})
     assert.notDeepEqual(stored,before,'UI save did not change owned storage')
+    if(kind==='flow') {
+      // Saving may trigger a debounced graph refresh. Do not navigate to KV
+      // while the editor still owns pending POSTs; failures remain visible.
+      const deadline=Date.now()+15000
+      let quietSince=Date.now(),seen=0
+      for(;;) {
+        const rows=(await page.diagnostics()).events.filter(e=>!events.has(e.id)&&e.url===base+api+'/flows/graph')
+        const pending=new Set()
+        for(const e of rows) {
+          if(e.kind==='request'&&e.method==='POST')pending.add(e.requestId)
+          if(['http-response','http-error','request-failed'].includes(e.kind))pending.delete(e.requestId)
+        }
+        if(rows.length!==seen){seen=rows.length;quietSince=Date.now()}
+        if(!pending.size&&Date.now()-quietSince>=1000)break
+        assert(Date.now()<deadline,'Flow graph did not settle before leaving the editor')
+        await new Promise(resolve=>setTimeout(resolve,100))
+      }
+    }
     return {transport:'native-ui',before:kind==='flow'?before.at(-1)?.description:before.at(-1)?.value,value,readBack,response,stored}
   }
   async function deny(ns,kind,action) {
