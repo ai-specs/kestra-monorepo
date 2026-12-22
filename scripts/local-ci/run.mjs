@@ -12,15 +12,19 @@ assert([...jobs,'all','resume','status','push'].includes(mode))
 const root=resolve('.work/local-ci',head), file=join(root,'results.json')
 const json=p=>JSON.parse(readFileSync(p))
 const workflowSha256=createHash('sha256').update(readFileSync('.github/workflows/compose-acceptance.yml')).digest('hex')
-const state=existsSync(file)?json(file):{approved:head,workflowSha256,results:{}}
-assert(state.approved===head && workflowSha256===state.workflowSha256)
-const {results}=state
+let state,results
+function load(){
+ state=existsSync(file)?json(file):{approved:head,workflowSha256,results:{}}
+ assert(state.approved===head && workflowSha256===state.workflowSha256)
+ results=state.results
+}
 const save=()=>{writeFileSync(file+'.tmp',JSON.stringify(state,null,2));renameSync(file+'.tmp',file)}
-const lock=join(root,'active')
+const lock=resolve('.work/local-ci/active')
 if(mode==='status'){
+ load()
  console.log(file,existsSync(lock)?'执行锁存在':'未锁定')
  for(const name of jobs) console.log(name,results[name]??'未运行')
- process.exit(jobs.every(n=>results[n]?.verified)?0:1)
+ process.exit(!existsSync(lock)&&jobs.every(reusable)?0:1)
 }
 assert.equal(git('status','--porcelain'),'','需要干净的候选提交')
 mkdirSync(root,{recursive:true})
@@ -36,7 +40,10 @@ async function run(name,inputs){
  save()
  const child=spawn(process.execPath,[fileURLToPath(new URL('act-kestra.mjs',import.meta.url)),repo,inputs,head,name],{stdio:['ignore','pipe','inherit']})
  let output=''
- child.stdout.on('data',chunk=>{output+=chunk; process.stdout.write(chunk)})
+ child.stdout.on('data',chunk=>{
+  output+=chunk; process.stdout.write(chunk)
+  if(!r.dir && output.includes('\n')){r.dir=output.split('\n')[0];save()}
+ })
  const status=await new Promise(resolve=>{child.on('error',()=>resolve(null));child.on('close',resolve)})
  r.dir=output.split('\n')[0];r.status=status;r.finished=new Date().toISOString()
  r.seconds=(Date.parse(r.finished)-Date.parse(r.started))/1000
@@ -49,6 +56,7 @@ async function run(name,inputs){
  if(!r.verified)process.exitCode=1
 }
 try{
+ load()
  if(mode==='push'){
   assert(jobs.every(reusable),'必须先通过三项验收')
   execFileSync('python3',['scripts/local-ci/push_kestra.py',repo,'--local',file,'--push'],{stdio:'inherit'})
