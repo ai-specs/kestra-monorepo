@@ -731,6 +731,14 @@ export async function runAccessControlV3Ui(page,base,fixture,record) {
     assert(Array.isArray(steps)&&steps.length,'host preference actions required')
     await page.goto(base+fixture.preferences.path)
     for(const step of steps){if(step.action==='click')await page.click(step.selector);else if(step.action==='fill')await page.fill(step.selector,step.value);else throw new Error('unsupported native preference action')}
+    // Do not unload Preferences during its lazy editor/worker startup. Keep all
+    // request-failure diagnostics, including blocked YAML workers, actionable.
+    await page.waitForFunction(()=>{
+      if(document.readyState!=='complete')return false
+      const last=performance.getEntriesByType('resource').reduce((end,r)=>
+        r.initiatorType==='script'||r.name.includes('.worker-')?Math.max(end,r.responseEnd):end,0)
+      return performance.now()-Math.max(last,performance.getEntriesByType('navigation')[0].loadEventEnd)>=500
+    })
   }
   async function openNativeAdvanced(shadow=true) {
     await dismissNativeInstallPrompt()
@@ -2038,9 +2046,9 @@ export async function runAccessControlV3Ui(page,base,fixture,record) {
     await run('ui-secret-maintenance',async()=>{
       const path='/'+app+'/credentials',before=await read(path),effects=await fixture.targetRuntime.effects.snapshot()
       assert.equal(before.rotationMode,'deployment-maintenance')
-      await open(app)
+      await open(app,'[data-test="credential-maintenance-help"]')
       assert(!await page.evaluate(()=>Boolean(document.querySelector('[data-test="extension-container"]').shadowRoot.querySelector('[data-test="credential-rotate"]'))),'login client exposed online rotation')
-      await page.evaluate(()=>document.querySelector('[data-test="extension-container"]').shadowRoot.querySelector('[data-test="credential-maintenance-help"]').click())
+      await page.click('[data-test="credential-maintenance-help"]')
       await page.waitForFunction(()=>Boolean(document.querySelector('[data-test="extension-container"]').shadowRoot.querySelector('[data-test="credential-maintenance-note"]')))
       assert(/CLI|maintenance|维护/.test(await page.evaluate(()=>document.querySelector('[data-test="extension-container"]').shadowRoot.querySelector('[data-test="credential-maintenance-note"]').textContent)),'maintenance note must open on help click')
       const refused=await request(path+'/rotate','POST',undefined,before.credentialRevision,[409]);assert.equal(refused.body?.code,'maintenance_required')
