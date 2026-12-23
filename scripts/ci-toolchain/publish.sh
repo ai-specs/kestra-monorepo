@@ -32,7 +32,8 @@ if [[ ${GITHUB_EVENT_NAME:-} != workflow_dispatch ]]; then
   (cd "$root/../.." && sha256sum -c "$work/extracted/root-lock.sha256")
   "$work/extracted/jdk/bin/javac" -version
   PATH="$work/extracted/node/bin:$PATH" "$work/extracted/node/bin/npm" --version
-  PLAYWRIGHT_BROWSERS_PATH="$work/extracted/browsers" "$work/extracted/node/bin/node" - "$work/extracted/browser-client/playwright" <<'JS'
+  mv "$work/extracted/browser-client" "$work/extracted/node_modules"
+  PLAYWRIGHT_BROWSERS_PATH="$work/extracted/browsers" "$work/extracted/node/bin/node" - "$work/extracted/node_modules/playwright" <<'JS'
 const assert = require('node:assert/strict');
 const {chromium} = require(process.argv[2]);
 (async () => {
