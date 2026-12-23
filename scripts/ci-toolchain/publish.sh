@@ -5,12 +5,17 @@ work=$(mktemp -d)
 trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$work"' EXIT
 mkdir "$work/root-npm" "$work/context" "$work/context/node" "$work/context/jdk" "$work/auth"
 export DOCKER_CONFIG="$work/auth"
-curl -fsSL --retry 2 --max-time 180 'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz' -o "$work/jdk.tar.gz"
-printf '%s  %s\n' 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0 "$work/jdk.tar.gz" | sha256sum -c -
+case $(uname -m) in
+  x86_64) arch=amd64; node_arch=x64; java_arch=x64; java_sha=760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0; node_sha=2f2c0da162318f0de47665410c7c8c2ed3d36c8f3105de4bbc61176c70a7cbf2 ;;
+  aarch64) arch=arm64; node_arch=arm64; java_arch=aarch64; java_sha=c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984; node_sha=5f4ddab610c1ab2016b3c227cebdbf6d9495161487e4739c7b90090595f465f7 ;;
+  *) echo 'Unsupported Linux toolchain build architecture' >&2; exit 2 ;;
+esac
+curl -fsSL --retry 2 --max-time 180 "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_${java_arch}_linux_hotspot_25.0.5.1_2.tar.gz" -o "$work/jdk.tar.gz"
+printf '%s  %s\n' "$java_sha" "$work/jdk.tar.gz" | sha256sum -c -
 bash "$root/../amis-apps-probe/download-compiler.sh" "$work/context/compiler.jar"
 tar -xf "$work/jdk.tar.gz" -C "$work/context/jdk" --strip-components=1
-curl -fsSL --retry 2 --max-time 180 'https://nodejs.org/dist/v24.20.0/node-v24.20.0-linux-x64.tar.xz' -o "$work/node.tar.xz"
-printf '%s  %s\n' 2f2c0da162318f0de47665410c7c8c2ed3d36c8f3105de4bbc61176c70a7cbf2 "$work/node.tar.xz" | sha256sum -c -
+curl -fsSL --retry 2 --max-time 180 "https://nodejs.org/dist/v24.20.0/node-v24.20.0-linux-${node_arch}.tar.xz" -o "$work/node.tar.xz"
+printf '%s  %s\n' "$node_sha" "$work/node.tar.xz" | sha256sum -c -
 tar -xf "$work/node.tar.xz" -C "$work/context/node" --strip-components=1
 export PATH="$work/context/node/bin:$PATH"
 cp "$root/../../package.json" "$root/../../package-lock.json" "$work/root-npm/"
@@ -20,12 +25,11 @@ mv "$work/root-npm/node_modules" "$work/context/root-node-modules"
 cp "$root/stage-browser-libs.sh" "$work/context/"
 npm ci --prefix "$root/browser-client" --ignore-scripts --no-audit --no-fund
 mv "$root/browser-client/node_modules" "$work/context/browser-client"
-printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 image=ghcr.io/ai-specs/kestra-amis-ci-tools
-DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f "$root/Tools.Dockerfile" -t "$image:$GITHUB_SHA" "$work/context"
-if [[ ${GITHUB_EVENT_NAME:-} != workflow_dispatch ]]; then
-  container=$(docker create "$image:$GITHUB_SHA")
-  trap 'docker rm "$container" >/dev/null; python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$work"' EXIT
+DOCKER_BUILDKIT=1 docker build --platform "linux/$arch" -f "$root/Tools.Dockerfile" -t "$image:$GITHUB_SHA-$arch" "$work/context"
+(
+  container=$(docker create "$image:$GITHUB_SHA-$arch")
+  trap 'docker rm "$container" >/dev/null' EXIT
   mkdir "$work/extracted"
   docker cp "$container:/tools/." "$work/extracted"
   cmp "$work/context/compiler.jar" "$work/extracted/compiler.jar"
@@ -45,7 +49,8 @@ const {chromium} = require(process.argv[2]);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 JS
-  exit 0
-fi
-docker push "$image:$GITHUB_SHA"
-docker image inspect "$image:$GITHUB_SHA" --format '{{index .RepoDigests 0}}' | tee -a "$GITHUB_STEP_SUMMARY"
+)
+[[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]] || exit 0
+printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+docker push "$image:$GITHUB_SHA-$arch"
+docker image inspect "$image:$GITHUB_SHA-$arch" --format '{{index .RepoDigests 0}}' | tee -a "$GITHUB_STEP_SUMMARY"

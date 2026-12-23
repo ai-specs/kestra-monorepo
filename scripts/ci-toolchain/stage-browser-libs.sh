@@ -2,7 +2,7 @@
 set -euo pipefail
 mkdir -p /browser-libs
 shopt -s nullglob
-binaries=(/ms-playwright/chromium-*/chrome-linux64/chrome /ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell)
+binaries=(/ms-playwright/chromium-*/chrome-linux*/chrome /ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell)
 [[ ${#binaries[@]} == 2 ]]
 for binary in "${binaries[@]}"; do
   deps=$(ldd "$binary")

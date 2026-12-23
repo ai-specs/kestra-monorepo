@@ -9,7 +9,11 @@ permissions:
   packages: write
 jobs:
   publish:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -22,3 +26,18 @@ jobs:
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: bash scripts/ci-toolchain/publish.sh
+  index:
+    if: github.event_name == 'workflow_dispatch'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Publish one OCI index after both native smoke tests
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image=ghcr.io/ai-specs/kestra-amis-ci-tools
+          docker buildx imagetools create -t "$image:$GITHUB_SHA" "$image:$GITHUB_SHA-amd64" "$image:$GITHUB_SHA-arm64"
+          docker buildx imagetools inspect "$image:$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
