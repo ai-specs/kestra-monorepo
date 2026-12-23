@@ -14,7 +14,9 @@
  * from a different denial. record receives a complete partial fragment after each step.
  */
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
+import {execFile,execFileSync} from 'node:child_process'
+import {promisify} from 'node:util'
+import {auditBatch} from './application-project-audit.mjs'
 import {createHash,randomBytes} from 'node:crypto'
 import {readFileSync,readdirSync} from 'node:fs'
 import {ProductionOAuthClient} from './production-oauth-client.mjs'
@@ -89,19 +91,24 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
   }
   const manager=()=>login(planned.admin,'manager')
   const sql=query=>execFileSync('docker',['exec',observer.postgresContainer,'psql','-X','-U','kestra','-d','kestra','-v','ON_ERROR_STOP=1','-Atc',query],{encoding:'utf8',timeout:20_000,maxBuffer:1024*1024}).trim()
-  function securitySnapshot() {
+
     // Published table layouts are read only. Session/token tables are deliberately
     // excluded: production login changes them; group state and policy must not.
-    const state=sql(`SELECT json_build_object(
+  const securityQuery=`SELECT json_build_object(
       'invalidation',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY group_id),'')) FROM rbac_application_group_invalidation t),
       'directory',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY group_id),'')) FROM rbac_application_group_state t),
       'directoryBootstrap',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY singleton_id),'')) FROM rbac_application_group_bootstrap t),
       'retiredGroups',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY group_id),'')) FROM rbac_application_group_retired t),
       'accounts',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY username),'')) FROM (SELECT username,name,email,email_verified,user_state,password_change_required,roles,directory_revision,authentication_version FROM oidc_user) t),
-      'authenticationMethods',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY id),'')) FROM (SELECT id,user_id,type,state,credential,name FROM oidc_user_auth_method) t))::text`)
-    const business=effects.snapshot()
+      'authenticationMethods',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY id),'')) FROM (SELECT id,user_id,type,state,credential,name FROM oidc_user_auth_method) t))::text`
+  function mergeSecuritySnapshot(state,business) {
     const sources={security:hash(state),business:business.hash,...business.sources}
     return {hash:hash(sources),sources}
+  }
+  function securitySnapshot() {return mergeSecuritySnapshot(sql(securityQuery),effects.snapshot())}
+  async function securitySnapshotAsync() {
+    const {stdout}=await promisify(execFile)('docker',['exec',observer.postgresContainer,'psql','-X','-U','kestra','-d','kestra','-v','ON_ERROR_STOP=1','-Atc',securityQuery],{encoding:'utf8',timeout:20000,maxBuffer:1024*1024})
+    return mergeSecuritySnapshot(stdout.trim(),await effects.snapshotAsync())
   }
   async function deny(client,path,method,body,revision,{statuses=[403],code,invalidTenant=false,windowMs=fixture.effectsWindowMs??5000,contentType='application/json'}={}) {
     assert(windowMs>=5000&&windowMs<=60000,'bounded delayed-effect window required')
@@ -1092,7 +1099,7 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
     }
     inspectRoutes(sourceRoot)
     await step('legacy-route-registration-source-evidence',{sourceOnly:true,notRuntimeRouteIntrospection:true,contract:'retired routes are unregistered; unmapped requests may be rejected by the earlier authorization gate',sources})
-    for(const [method,path,body]of [
+    const probes=[
       ['POST',api+'/roles',{id:'removed-role',name:'Removed role',grants:[]}],
       ['PUT',api+'/roles/removed-role',{id:'removed-role',name:'Removed role',grants:[]}],
       ['DELETE',api+'/roles/removed-role',undefined],
@@ -1107,7 +1114,29 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
           ['GET',root+'/'+scopeNames.readA,undefined],['POST',root+'/'+scopeNames.readA,{}],['PUT',root+'/'+scopeNames.readA,{}],['DELETE',root+'/'+scopeNames.readA,undefined],
           ...(resource==='runtime-permissions'?['GET','POST','PUT','DELETE'].map(method=>[method,root+'/scopes/'+scopeNames.readA,['POST','PUT'].includes(method)?{}:undefined]):[])]
       }),
-    ])await deny(client,path,method,body,undefined,{statuses:[403,404]})
+    ].map(([method,path,body],id)=>({id,method,path,body}))
+    assert.equal(probes.length,28)
+    const windowMs=fixture.effectsWindowMs??5000
+    assert(windowMs>=5000&&windowMs<=60000,'bounded delayed-effect window required')
+    const started=performance.now()
+    const recordAudit=async evidence=>{
+      if(evidence.error)evidence.error=safe(evidence.error)
+      for(const row of evidence.rows)if(row.error)row.error=safe(row.error)
+      await step('legacy-denial-continuous-audit',{...evidence,windowMs,concurrency:1,expectedStatuses:[403,404],elapsedMs:Math.ceil(performance.now()-started)})
+    }
+    let evidence
+    try {
+      evidence=await auditBatch(probes,{
+        concurrency:1,windowMs,intervalMs:250,maxGapMs:2000,
+        snapshot:securitySnapshotAsync,
+        send:({method,path,body})=>request(client,path,method,body),
+        verify:(_,response)=>assert([403,404].includes(response.status),'unexpected denial HTTP '+response.status),
+      })
+    } catch(error) {
+      if(error.evidence)await recordAudit(error.evidence)
+      throw error.cause??error
+    }
+    await recordAudit(evidence)
   })
   await dependencyFault('directory-unavailable','rbac_application_group_state')
   await dependencyFault('policy-unavailable','rbac_application_group_state')

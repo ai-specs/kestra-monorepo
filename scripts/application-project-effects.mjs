@@ -1,7 +1,9 @@
-import {execFileSync} from 'node:child_process'
+import {promisify} from 'node:util'
+import {execFile,execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 
+const execAsync = promisify(execFile)
 const hash = value => createHash('sha256').update(value).digest('hex')
 const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
 
@@ -29,20 +31,44 @@ export class ProjectSideEffects {
   #sql(query) {
     return execFileSync('docker', ['exec', this.#postgres, 'psql', '-X', '-U', 'kestra', '-d', this.#database, '-v', 'ON_ERROR_STOP=1', '-Atc', query], {encoding: 'utf8', timeout: 20000, maxBuffer: 16 * 1024 * 1024}).trim()
   }
-  snapshot() {
+  *#snapshotCommands() {
     // Each source is hashed independently. No database row contents, storage bytes,
     // tokens or installation receipt are emitted in the acceptance report.
     const pattern = this.#prefix + '%'
-    const database = this.#sql(`SELECT json_build_object(
+    const database = yield [this.#postgres, `SELECT json_build_object(
       'flows',(SELECT md5(coalesce(string_agg(value::text,'|' ORDER BY value::text),'')) FROM flows WHERE value->>'namespace' LIKE '${pattern}'),
       'executions',(SELECT md5(coalesce(string_agg(value::text,'|' ORDER BY value::text),'')) FROM executions WHERE value->>'namespace' LIKE '${pattern}'),
       'pending',(SELECT md5(coalesce(string_agg(value::text,'|' ORDER BY value::text),'')) FROM execution_queued WHERE value::text LIKE '%${this.#prefix}%')
-    )::text`)
-    const queue = this.#sql(`SELECT md5(coalesce(string_agg(value::text,'|' ORDER BY value::text),'')) FROM queues WHERE value::text LIKE '%${this.#prefix}%'`)
-    const storage = execFileSync('docker', ['exec', this.#kestra, 'sh', '-c',
-      "set -eu; listing=$(find /app/storage -mindepth 1 ! -name .oidc-installation -print); printf '%s\\n' \"$listing\" | LC_ALL=C sort; sums=$(find /app/storage -type f ! -name .oidc-installation -exec sha256sum {} +); printf '%s\\n' \"$sums\" | LC_ALL=C sort"], {encoding: 'utf8', timeout: 20000, maxBuffer: 32 * 1024 * 1024})
+    )::text`]
+    const queue = yield [this.#postgres, `SELECT md5(coalesce(string_agg(value::text,'|' ORDER BY value::text),'')) FROM queues WHERE value::text LIKE '%${this.#prefix}%'`]
+    const storage = yield [this.#kestra, null,
+      "set -eu; listing=$(find /app/storage -mindepth 1 ! -name .oidc-installation -print); printf '%s\\n' \"$listing\" | LC_ALL=C sort; sums=$(find /app/storage -type f ! -name .oidc-installation -exec sha256sum {} +); printf '%s\\n' \"$sums\" | LC_ALL=C sort"]
     const sources = {database: hash(database), queue: hash(queue), storage: hash(storage)}
     return {hash: hash(JSON.stringify(sources)), sources}
+  }
+  #snapshotInvocation([container,query,script]) {
+    const args = query === null ? ['sh','-c',script] : ['psql','-X','-U','kestra','-d',this.#database,'-v','ON_ERROR_STOP=1','-Atc',query]
+    return {args:['exec',container,...args],options:{encoding:'utf8',timeout:20000,maxBuffer:(query===null?32:16)*1024*1024},trim:query!==null}
+  }
+  snapshot() {
+    const commands = this.#snapshotCommands()
+    let result = commands.next()
+    while (!result.done) {
+      const {args,options,trim}=this.#snapshotInvocation(result.value)
+      const stdout=execFileSync('docker',args,options)
+      result = commands.next(trim ? stdout.trim() : stdout)
+    }
+    return result.value
+  }
+  async snapshotAsync() {
+    const commands = this.#snapshotCommands()
+    let result = commands.next()
+    while (!result.done) {
+      const {args,options,trim}=this.#snapshotInvocation(result.value)
+      const {stdout}=await execAsync('docker',args,options)
+      result = commands.next(trim ? stdout.trim() : stdout)
+    }
+    return result.value
   }
   async waitForIdle({timeoutMs = 90000, intervalMs = 250} = {}) {
     assert(timeoutMs >= 5000 && timeoutMs <= 120000 && intervalMs > 0 && intervalMs <= 1000)
