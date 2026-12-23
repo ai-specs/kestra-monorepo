@@ -9,6 +9,8 @@ case $(docker info --format '{{.Architecture}}') in
   amd64|x86_64) arch=amd64 ;;
   *) echo 'Unsupported Docker host architecture' >&2; exit 2 ;;
 esac
+arch=${AMIS_SMOKE_ARCH:-$arch}
+[[ "$arch" == arm64 || "$arch" == amd64 ]]
 export SMOKE_PLATFORM=linux/$arch
 host_sha=$(node -p 'require("./deployment/amis-apps-release.json").hostExecutableSha256')
 image=$(cat scripts/ci-toolchain/image.lock)
@@ -38,7 +40,7 @@ trap 'exit 143' TERM
 mkdir -p "$work/tools" "$work/src/scripts" "$work/src/.work"
 cp -R scripts/amis-apps-probe "$work/src/scripts/"
 cp "$host" "$work/host.jar"
-docker pull --platform "$SMOKE_PLATFORM" "$image"
+docker image inspect --platform "$SMOKE_PLATFORM" "$image" >/dev/null 2>&1 || docker pull --platform "$SMOKE_PLATFORM" "$image"
 container=$(docker create --platform "$SMOKE_PLATFORM" "$image")
 docker cp "$container:/tools/." "$work/tools"
 docker rm "$container" >/dev/null
@@ -55,8 +57,9 @@ services:
       timeout: 2s
       retries: 40
   smoke:
-    image: catthehacker/ubuntu:act-24.04
+    image: ${AMIS_SMOKE_RUNNER_IMAGE:-catthehacker/ubuntu:act-24.04}
     platform: ${SMOKE_PLATFORM:?}
+    pull_policy: never
     depends_on:
       database:
         condition: service_healthy
@@ -75,8 +78,10 @@ export PATH="$JAVA_HOME/bin:/smoke/tools/node/bin:$PATH"
 node --version
 export AMIS_PROBE_HOST_JAR=/smoke/host.jar AMIS_PROBE_COMPILER_JAR=/smoke/tools/compiler.jar AMIS_PROBE_OUT=/smoke/src/.work/probe
 bash scripts/amis-apps-probe/compile.sh
+test -f /smoke/tools/browser-libs/libnspr4.so
+test -f /smoke/tools/browser-libs/libnss3.so
 mv /smoke/tools/browser-client /smoke/tools/node_modules
-node - <<'JS'
+LD_LIBRARY_PATH="/smoke/tools/browser-libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" node - <<'JS'
 const {chromium} = require('/smoke/tools/node_modules/playwright');
 const assert = require('node:assert/strict');
 const net = require('node:net');

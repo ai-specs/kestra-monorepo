@@ -21,7 +21,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 java -version
 javac -version
 .work/amis-ci-browser/node_modules/.bin/playwright install-deps chromium
-node --input-type=module <<'JS'
+LD_LIBRARY_PATH="$work/browser-libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" node --input-type=module <<'JS'
 import {chromium} from './.work/amis-ci-browser/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 const browser=await chromium.launch();
@@ -29,4 +29,5 @@ try {const page=await browser.newPage();await page.goto('data:text/html,<title>t
 finally {await browser.close();}
 JS
 printf '%s\n' "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+printf 'LD_LIBRARY_PATH=%s\n' "$work/browser-libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 printf 'JAVA_HOME=%s\nPLAYWRIGHT_BROWSERS_PATH=%s\nAMIS_PROBE_COMPILER_JAR=%s\n' "$JAVA_HOME" "$PLAYWRIGHT_BROWSERS_PATH" "$work/compiler.jar" >> "$GITHUB_ENV"
