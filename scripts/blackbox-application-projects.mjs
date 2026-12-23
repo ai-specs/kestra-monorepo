@@ -72,6 +72,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
     else {assert(['--image','--jar','--sha256','--root','--overlay','--plugin','--release-evidence','--port','--browser','--migration-releases'].includes(arg),'unknown option '+arg);assert(argv[i+1]&&!argv[i+1].startsWith('--'),'missing value '+arg);assert(options[arg]===undefined,'duplicate '+arg);options[arg]=argv[++i]}
   }
   assert(mode,'choose --static, --config-check or --run')
+  if(runtime.legacyAuditDiagnostic)assert(mode==='run'&&options['--allow-dirty-root']===true&&!runtime.retainOnFailure,'legacy audit comparison requires non-final mode and cleanup')
   if(runtime.retainOnFailure)assert(options['--allow-dirty-root']===true,'diagnostic resource retention requires explicit non-final development mode')
   assert(!options['--browser']||options['--browser']==='ci','only --browser ci is accepted; local Ego passes a caller-owned runtime.uiAdapter')
   const repository=resolve(dirname(fileURLToPath(import.meta.url)),'..')
@@ -151,7 +152,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       }
       assert.equal(realpathSync(roots.root),realpathSync(repository),'root commit must bind the repository containing the running entry point')
       if(mode==='run')assertApplicationProjectSources(report.sources,{allowDirtyRoot:options['--allow-dirty-root']===true})
-      report.executionSources=Object.fromEntries(['application-group-artifact-contract.mjs','blackbox-application-projects.sh','blackbox-application-projects.mjs','application-project-fixture.mjs','application-project-integration-cases.mjs','application-project-ui-fixture.mjs','application-project-browser-ci.cjs','application-project-migration-cases.mjs','application-project-security-cases.mjs','application-project-oauth-cases.mjs','application-project-aggregate-cases.mjs','application-project-target-ui.mjs'].map(name=>[name,hash(readFileSync(join(repository,'scripts',name)))]))
+      report.executionSources=Object.fromEntries(['application-group-artifact-contract.mjs','blackbox-application-projects.sh','blackbox-application-projects.mjs','application-project-fixture.mjs','application-project-integration-cases.mjs','application-project-ui-fixture.mjs','application-project-browser-ci.cjs','application-project-migration-cases.mjs','application-project-security-cases.mjs','application-project-audit.mjs','application-project-effects.mjs','application-project-oauth-cases.mjs','application-project-aggregate-cases.mjs','application-project-target-ui.mjs'].map(name=>[name,hash(readFileSync(join(repository,'scripts',name)))]))
       for(const name of ['ui-client-ownership-evidence.mjs','browser-diagnostic-evidence.mjs','access-control-browser-diagnostics.mjs','access-control-translation-coverage.mjs','check-access-control-prototype.py','access-control-v3-ui.mjs','access-control-v3-rest-cases.mjs','access-control-v3-maintenance.mjs','access-control-v3-frozen.mjs','access-control-v3-dependency.mjs','access-control-v3-gates.mjs','access-control-v3-transactions.mjs','access-control-v3-ui-controls.mjs','access-control-v3-browser-runtime.mjs','application-project-policy.mjs','application-project-browser-adapters.mjs','production-oauth-client.mjs'])report.executionSources[name]=hash(readFileSync(join(repository,'scripts',name)))
       for(const name of ['application-project-ai-report.mjs','namespace-permission-browser.mjs','namespace-permission-evidence.mjs','namespace-flow-detail-browser.mjs','published-native-flow-evidence.mjs','published-native-flow-detail-evidence.mjs','first-account-execution-browser.mjs','rbac-onboarding-browser.mjs','rbac-onboarding-deployment.mjs','rbac-onboarding-published-evidence.mjs','owned-browser-session.mjs'])report.executionSources[name]=hash(readFileSync(join(repository,'scripts',name)))
       report.executionSources['owned-service-log.mjs']=hash(readFileSync(join(repository,'scripts/owned-service-log.mjs')))
@@ -938,6 +939,26 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
     await stage('public-accounts-and-real-rest-seeds',async()=>{
       let effects=new ProjectSideEffects({composeProject:project,postgresContainer:report.resources.containerIds.postgres,kestraContainer:report.resources.containerIds.kestra})
       fixture=await provisionFixture({planned,effects,preparedAccounts:preparedFrozen.preparedAccounts,observer:{postgresContainer:report.resources.containerIds.postgres,composeProject:project},record:async fragment=>{report.fragments.provisioning=fragment;await persist()}})
+      if(runtime.legacyAuditDiagnostic){
+        const {runApplicationProjectSecurity}=await import('./application-project-security-cases.mjs')
+        report.fragments.legacyAuditComparison={nonFinal:true,variants:{}}
+        for(const variant of ['serial','continuous']){
+          const fragment=await runApplicationProjectSecurity(planned.base,{
+            planned, management:fixture.management, effects, observer:{composeProject:project,
+              postgresContainer:report.resources.containerIds.postgres,kestraContainer:report.resources.containerIds.kestra},
+            release:{pluginPublished:report.stages.some(row=>row.id==='publication-gate'&&row.status==='passed')},
+            legacyAuditDiagnostic:variant,
+          },async value=>{report.fragments.legacyAuditComparison.variants[variant]=value;await persist()})
+          const check=fragment.checks.find(row=>row.id==='legacy-write-api-removed')
+          assert.equal(check?.status,'passed',`${variant} legacy audit did not pass`)
+        }
+        const {serial,continuous}=report.fragments.legacyAuditComparison.variants
+        const requests=fragment=>fragment.requests.map(({method,path,status})=>({method,path,status}))
+        assert.equal(serial.requests.length,28)
+        assert.deepEqual(requests(continuous),requests(serial),'comparison HTTP probes differ')
+        report.fragments.legacyAuditComparison.passed=true
+        return {legacyAuditComparison:true}
+      }
       fixture.frozenUiBaseline=report.fragments.frozenUiBaseline
       fixture.observeSessionCleanup=async rows=>{
         const hashes=rows.map(row=>row.sessionSha256)
@@ -1191,6 +1212,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       }
       return {seededFlows:report.fragments.provisioning.seededFlows,accounts:Object.keys(fixture.rest.accounts).length,observerSources:['database','queue','storage']}
     })
+    if(runtime.legacyAuditDiagnostic){report.development.outcome='legacy-audit-comparison-only';await persist();return {exitCode:2,reportPath,nonFinal:true}}
     await stage('shared-rest-mcp-ui-fragments',async()=>{
       if(runtime.inspectFixture){assert.equal(report.nonFinal,true,'fixture inspection is development only');await runtime.inspectFixture({base:planned.base,fixture,planned,report})}
       await runIntegration(report.resources.base,fixture,null,report,persist)

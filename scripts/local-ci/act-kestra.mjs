@@ -15,7 +15,7 @@ const json=file=>JSON.parse(readFileSync(file))
 const hash=data=>createHash('sha256').update(data).digest('hex')
 const wf='.github/workflows/compose-acceptance.yml'
 const source=execFileSync('git',['show',approved+':'+wf],{cwd:repo,encoding:'utf8'})
-assert.equal(hash(source),'4c314c48e2361475c49852f6c4d1aa11ead99a94e0080e1674e2c0c2f6285d36','Review changed workflow before host execution')
+assert.equal(hash(source),'11f7231745b3a05eca37de1e13418931eda94d0a8138614a9ea39d4a5a4e6c62','Review changed workflow before host execution')
 assert.equal(git(repo,'rev-parse','HEAD'),approved,'Use the reviewed checkout')
 assert.equal(git(repo,'status','--porcelain'),'','Clean checkout required')
 const {parse,stringify}=createRequire(join(repo,'package.json'))('yaml')
@@ -79,7 +79,7 @@ for(const name of names){
   if(['actions/upload-artifact@v4','actions/cache/restore@v4','actions/cache/save@v4'].includes(step.uses) || /^(Checkout private|Authenticate )/.test(title)){
    remoteOnly.push(title);continue
   }
-  if(step.uses || /^(Install fixed Chromium driver|Select and download independently|Prepare formal plugin Actions)/.test(title)){
+  if(step.uses || /^(Install fixed Chromium driver|Restore locked AMIS JDK and Chromium tools|Select and download independently|Prepare formal plugin Actions)/.test(title)){
    adapted.push(title);continue
   }
   if(title==='Install CI headless browser'){

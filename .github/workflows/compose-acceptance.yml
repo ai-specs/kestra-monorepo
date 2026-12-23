@@ -532,10 +532,6 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -547,16 +543,13 @@ jobs:
           test -f deployment/amis-apps-release.json
           test -f scripts/amis-apps-expected-http.json
           node --test scripts/tests/prepare-amis-apps-acceptance.test.mjs scripts/tests/amis-p0-workflow.test.mjs
-      - name: Install fixed Chromium driver
-        run: |
-          set -euo pipefail
-          npm install --prefix .work/amis-ci-browser --no-audit --no-fund playwright@1.61.1
-          "$PWD/.work/amis-ci-browser/node_modules/.bin/playwright" install --with-deps chromium
       - name: Authenticate read-only artifact pulls
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Restore locked AMIS JDK and Chromium tools
+        run: bash scripts/ci-toolchain/restore.sh
       - name: Restore locked AMIS probe compiler cache
         id: amis-probe-compiler-cache
         uses: actions/cache/restore@v4

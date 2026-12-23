@@ -224,6 +224,80 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
     securitySnapshot()
   }catch(error){for(const row of report.checks)row.evidence.reason=safe(error);report.preconditionFailure=error instanceof Unavailable?null:safe(error);await persist();return report}
 
+  async function auditDenials(client,probes,statuses,verifyBody,label='denial-continuous-audit') {
+    const windowMs=fixture.effectsWindowMs??5000
+    assert(windowMs>=5000&&windowMs<=60000,'bounded delayed-effect window required')
+    const started=performance.now()
+    const recordAudit=async evidence=>{
+      if(evidence.error)evidence.error=safe(evidence.error)
+      for(const row of evidence.rows)if(row.error)row.error=safe(row.error)
+      await step(label,{...evidence,windowMs,concurrency:1,expectedStatuses:statuses,elapsedMs:Math.ceil(performance.now()-started)})
+    }
+    let evidence
+    try {
+      evidence=await auditBatch(probes,{
+        concurrency:1,windowMs,intervalMs:250,maxGapMs:2000,
+        snapshot:securitySnapshotAsync,
+        send:({method,path,body})=>request(client,path,method,body),
+        verify:(probe,response)=>{assert(statuses.includes(response.status),'unexpected denial HTTP '+response.status);verifyBody?.(response.value,probe.path)},
+      })
+    } catch(error) {
+      if(error.evidence)await recordAudit(error.evidence)
+      throw error.cause??error
+    }
+    await recordAudit(evidence)
+  }
+  const auditDeniedReads=(client,paths,verifyBody)=>auditDenials(client,paths.map((path,id)=>({id,method:'GET',path})),[403],verifyBody)
+  const legacyRoutes=(serial=false)=>check('legacy-write-api-removed',async()=>{
+    const client=await manager()
+    await quiesceBusiness('legacy-write-api-removed')
+    const sourceRoot=new URL('../kestra-plugin-rbac/src/main/java/',import.meta.url),sources=[]
+    function inspectRoutes(directory) {
+      for(const entry of readdirSync(directory,{withFileTypes:true})) {
+        const location=new URL(entry.name+(entry.isDirectory()?'/':''),directory)
+        if(entry.isDirectory())inspectRoutes(location)
+        else if(entry.name.endsWith('.java')) {
+          const source=readFileSync(location,'utf8')
+          if(!/@Controller\s*(?:\(|(?:\r?\n|\s)*public\s)/.test(source))continue
+          for(const match of source.matchAll(/@(Controller|Get|Post|Put|Delete|Patch)\s*\(\s*"([^"]*)"/g))
+            assert(!/(?:scope-declarations|runtime-permissions)(?:\/|$)/.test(match[2]),'retired route remains registered in source: '+location.pathname)
+          sources.push({path:location.pathname.slice(sourceRoot.pathname.length),sha256:hash(source)})
+        }
+      }
+    }
+    inspectRoutes(sourceRoot)
+    await step('legacy-route-registration-source-evidence',{sourceOnly:true,notRuntimeRouteIntrospection:true,contract:'retired routes are unregistered; unmapped requests may be rejected by the earlier authorization gate',sources})
+    const probes=[
+      ['POST',api+'/roles',{id:'removed-role',name:'Removed role',grants:[]}],
+      ['PUT',api+'/roles/removed-role',{id:'removed-role',name:'Removed role',grants:[]}],
+      ['DELETE',api+'/roles/removed-role',undefined],
+      ['PUT',api+'/bindings',{subject:planned.admin.subject,roles:['removed-role']}],
+      ['PUT',api+'/role-mappings',{trustedRole:'admin',roles:['removed-role']}],
+      ['GET',api+'/policy',undefined],
+      ['GET',api+'/projects',undefined],
+      ['GET',api+'/identity/projects',undefined],
+      ...['scope-declarations','runtime-permissions'].flatMap(resource=>{
+        const root=groupPath+'/applications/'+key('kestra-ui')+'/'+resource
+        return [['GET',root,undefined],['POST',root,{}],['PUT',root,{}],['DELETE',root,undefined],
+          ['GET',root+'/'+scopeNames.readA,undefined],['POST',root+'/'+scopeNames.readA,{}],['PUT',root+'/'+scopeNames.readA,{}],['DELETE',root+'/'+scopeNames.readA,undefined],
+          ...(resource==='runtime-permissions'?['GET','POST','PUT','DELETE'].map(method=>[method,root+'/scopes/'+scopeNames.readA,['POST','PUT'].includes(method)?{}:undefined]):[])]
+      }),
+    ].map(([method,path,body],id)=>({id,method,path,body}))
+    assert.equal(probes.length,28)
+    const windowMs=fixture.effectsWindowMs??5000
+    assert(windowMs>=5000&&windowMs<=60000,'bounded delayed-effect window required')
+    if(serial){
+      for(const {method,path,body} of probes)await deny(client,path,method,body,undefined,{statuses:[403,404],windowMs})
+      return
+    }
+    await auditDenials(client,probes,[403,404],undefined,'legacy-denial-continuous-audit')
+  })
+  if(fixture.legacyAuditDiagnostic!==undefined){
+    assert(['serial','continuous'].includes(fixture.legacyAuditDiagnostic),'unknown legacy audit diagnostic')
+    await legacyRoutes(fixture.legacyAuditDiagnostic==='serial')
+    return report // Deliberately incomplete, never a security fragment pass.
+  }
+
   await check('last-application-group-administrator',async()=>{
     let client=await manager()
     // Prove an actual identity-directory write is allowed, then restore its field.
@@ -1080,64 +1154,7 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
       finally{await restore(id+'-recovered-flow-source',async()=>{await write(original.source);assert.equal((await get(client,path+'?source=true')).source,original.source);await quiesceBusiness(id+'-after-recovery')})}
     })
   }
-  await check('legacy-write-api-removed',async()=>{
-    const client=await manager()
-    await quiesceBusiness('legacy-write-api-removed')
-    const sourceRoot=new URL('../kestra-plugin-rbac/src/main/java/',import.meta.url),sources=[]
-    function inspectRoutes(directory) {
-      for(const entry of readdirSync(directory,{withFileTypes:true})) {
-        const location=new URL(entry.name+(entry.isDirectory()?'/':''),directory)
-        if(entry.isDirectory())inspectRoutes(location)
-        else if(entry.name.endsWith('.java')) {
-          const source=readFileSync(location,'utf8')
-          if(!/@Controller\s*(?:\(|(?:\r?\n|\s)*public\s)/.test(source))continue
-          for(const match of source.matchAll(/@(Controller|Get|Post|Put|Delete|Patch)\s*\(\s*"([^"]*)"/g))
-            assert(!/(?:scope-declarations|runtime-permissions)(?:\/|$)/.test(match[2]),'retired route remains registered in source: '+location.pathname)
-          sources.push({path:location.pathname.slice(sourceRoot.pathname.length),sha256:hash(source)})
-        }
-      }
-    }
-    inspectRoutes(sourceRoot)
-    await step('legacy-route-registration-source-evidence',{sourceOnly:true,notRuntimeRouteIntrospection:true,contract:'retired routes are unregistered; unmapped requests may be rejected by the earlier authorization gate',sources})
-    const probes=[
-      ['POST',api+'/roles',{id:'removed-role',name:'Removed role',grants:[]}],
-      ['PUT',api+'/roles/removed-role',{id:'removed-role',name:'Removed role',grants:[]}],
-      ['DELETE',api+'/roles/removed-role',undefined],
-      ['PUT',api+'/bindings',{subject:planned.admin.subject,roles:['removed-role']}],
-      ['PUT',api+'/role-mappings',{trustedRole:'admin',roles:['removed-role']}],
-      ['GET',api+'/policy',undefined],
-      ['GET',api+'/projects',undefined],
-      ['GET',api+'/identity/projects',undefined],
-      ...['scope-declarations','runtime-permissions'].flatMap(resource=>{
-        const root=groupPath+'/applications/'+key('kestra-ui')+'/'+resource
-        return [['GET',root,undefined],['POST',root,{}],['PUT',root,{}],['DELETE',root,undefined],
-          ['GET',root+'/'+scopeNames.readA,undefined],['POST',root+'/'+scopeNames.readA,{}],['PUT',root+'/'+scopeNames.readA,{}],['DELETE',root+'/'+scopeNames.readA,undefined],
-          ...(resource==='runtime-permissions'?['GET','POST','PUT','DELETE'].map(method=>[method,root+'/scopes/'+scopeNames.readA,['POST','PUT'].includes(method)?{}:undefined]):[])]
-      }),
-    ].map(([method,path,body],id)=>({id,method,path,body}))
-    assert.equal(probes.length,28)
-    const windowMs=fixture.effectsWindowMs??5000
-    assert(windowMs>=5000&&windowMs<=60000,'bounded delayed-effect window required')
-    const started=performance.now()
-    const recordAudit=async evidence=>{
-      if(evidence.error)evidence.error=safe(evidence.error)
-      for(const row of evidence.rows)if(row.error)row.error=safe(row.error)
-      await step('legacy-denial-continuous-audit',{...evidence,windowMs,concurrency:1,expectedStatuses:[403,404],elapsedMs:Math.ceil(performance.now()-started)})
-    }
-    let evidence
-    try {
-      evidence=await auditBatch(probes,{
-        concurrency:1,windowMs,intervalMs:250,maxGapMs:2000,
-        snapshot:securitySnapshotAsync,
-        send:({method,path,body})=>request(client,path,method,body),
-        verify:(_,response)=>assert([403,404].includes(response.status),'unexpected denial HTTP '+response.status),
-      })
-    } catch(error) {
-      if(error.evidence)await recordAudit(error.evidence)
-      throw error.cause??error
-    }
-    await recordAudit(evidence)
-  })
+  await legacyRoutes()
   await dependencyFault('directory-unavailable','rbac_application_group_state')
   await dependencyFault('policy-unavailable','rbac_application_group_state')
 
@@ -1164,7 +1181,7 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
 
   await runApplicationProjectOauth(base,{planned,snapshot:securitySnapshot},async fragment=>{report.oauth=fragment;for(const row of fragment.checks){const index=report.checks.findIndex(item=>item.id===row.id);report.checks[index]=row}await persist()})
   try {
-    report.accessControlV3Rest=await runAccessControlV3RestCases(base,{check,step,request,get,deny,login,manager,restore,quiesceBusiness,management,planned,passwords,Unavailable})
+    report.accessControlV3Rest=await runAccessControlV3RestCases(base,{check,step,request,get,deny,auditDeniedReads,login,manager,restore,quiesceBusiness,management,planned,passwords,Unavailable})
     report.accessControlV3Rest.completed=accessControlV3RestCheckIds.every(id=>report.checks.find(row=>row.id===id)?.passed)
     report.accessControlV3Rest.gateEvidence=Object.fromEntries(['T3','T9'].map(gate=>{
       const checkIds=accessControlV3RestCheckIds.filter(id=>id.includes('-'+gate+'-'))

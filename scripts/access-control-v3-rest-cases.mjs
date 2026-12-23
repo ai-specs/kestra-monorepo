@@ -53,7 +53,7 @@ export async function readPermissionPages(get,client,path,size=25) {
 }
 
 export async function runAccessControlV3RestCases(base,context) {
-  const {check,step,request,get,deny,login,manager,restore,quiesceBusiness,management,planned,passwords,Unavailable}=context
+  const {check,step,request,get,deny,auditDeniedReads,login,manager,restore,quiesceBusiness,management,planned,passwords,Unavailable}=context
   const api='/api/v1/main/extensions/rbac',group=api+'/application-groups/'+encodeURIComponent(applicationProject)
   const application=management.applicationPath(applicationProject),permissions=management.permissionsPath(applicationProject)
   const suffix=randomBytes(5).toString('hex'),prefix='v3-'+suffix+'-'
@@ -287,13 +287,13 @@ export async function runAccessControlV3RestCases(base,context) {
       const policyPaths=[permissions+'?page=1&size=25',permissions+'/'+firstKey]
       for(const name of ['identityRead','identityManage','policyRead','policyManage','bothManage','zero']) {
         const client=await actor(name),identityRead=name==='identityRead',policyRead=name==='policyRead'
-        for(const path of identityPaths) {
-          if(identityRead){const result=await request(client,path);assert.equal(result.status,200);assert.deepEqual(result.value,await get(await manager(),path),'IDENTITY.READ list/count/enum differs from its authorized snapshot')}
-          else {const result=await deny(client,path,'GET',undefined,undefined,{statuses:[403]});deniedBody(result.responseValue,path)}
+        if(identityRead)for(const path of identityPaths){
+          const result=await request(client,path);assert.equal(result.status,200);assert.deepEqual(result.value,await get(await manager(),path),'IDENTITY.READ list/count/enum differs from its authorized snapshot')
         }
-        for(const path of policyPaths) {
-          if(policyRead){const result=await request(client,path);assert.equal(result.status,200);assert.deepEqual(result.value,await get(await manager(),path),'LOCAL_POLICY.READ differs from its exact target snapshot')}
-          else {const result=await deny(client,path,'GET',undefined,undefined,{statuses:[403]});deniedBody(result.responseValue,path)}
+        if(!identityRead)await auditDeniedReads(client,policyRead?identityPaths:[...identityPaths,...policyPaths],deniedBody)
+        else await auditDeniedReads(client,policyPaths,deniedBody)
+        if(policyRead)for(const path of policyPaths){
+          const result=await request(client,path);assert.equal(result.status,200);assert.deepEqual(result.value,await get(await manager(),path),'LOCAL_POLICY.READ differs from its exact target snapshot')
         }
         const capabilityPath=api+'/capabilities?applicationGroupId='+applicationProject
         if(name==='zero') {
