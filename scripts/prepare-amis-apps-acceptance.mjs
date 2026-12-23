@@ -86,7 +86,14 @@ export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,do
   const save=()=>{write('preparation-report.json',report);write('commands.json',commands)}
   const run=async(command,args,extra={})=>{
     commands.push({command,args:[...args],...(extra.cwd?{cwd:extra.cwd}:{})})
-    const value=await runner(command,args,extra)
+    let value
+    try {value=await runner(command,args,extra)} catch(error){value=error;throw error}
+    finally {
+      if(extra.env?.AMIS_PROBE_COMPILER_JAR){
+        const lines=String(value?.stderr??'').split('\n')
+        report.compilerDownloads=lines.filter(line=>/^compiler-download attempt=[123] host=(repo\.maven\.apache\.org|repo1\.maven\.org) status=\d{3} curl=\d{1,3} wait=\d{1,2} reason=(done|failed|jitter|retry-after|budget-exhausted)$/.test(line)).slice(0,3)
+      }
+    }
     assert(value&&(typeof value.stdout==='string'||Buffer.isBuffer(value.stdout)),'Runner stdout required')
     return String(value.stdout).trim()
   }
