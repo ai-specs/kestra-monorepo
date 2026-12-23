@@ -12,6 +12,17 @@ case $(uname -m) in
 esac
 curl -fsSL --retry 2 --max-time 180 "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_${java_arch}_linux_hotspot_25.0.5.1_2.tar.gz" -o "$work/jdk.tar.gz"
 printf '%s  %s\n' "$java_sha" "$work/jdk.tar.gz" | sha256sum -c -
+# Reuse the verified processor from the previous tools release, independent of build architecture.
+# The existing seed is amd64; extraction does not start or emulate it.
+printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+seed=$(cat "$root/image.lock")
+[[ "$seed" =~ ^ghcr\.io/ai-specs/kestra-amis-ci-tools@sha256:[a-f0-9]{64}$ ]]
+docker pull --platform linux/amd64 "$seed"
+(
+  source_container=$(docker create --platform linux/amd64 "$seed")
+  trap 'docker rm "$source_container" >/dev/null' EXIT
+  docker cp "$source_container:/tools/compiler.jar" "$work/context/compiler.jar"
+)
 bash "$root/../amis-apps-probe/download-compiler.sh" "$work/context/compiler.jar"
 tar -xf "$work/jdk.tar.gz" -C "$work/context/jdk" --strip-components=1
 curl -fsSL --retry 2 --max-time 180 "https://nodejs.org/dist/v24.20.0/node-v24.20.0-linux-${node_arch}.tar.xz" -o "$work/node.tar.xz"
