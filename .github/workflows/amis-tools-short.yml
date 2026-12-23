@@ -1,0 +1,30 @@
+name: AMIS tools short regression
+on:
+  push:
+    branches: [ci/amis-tools-short]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: amis-tools-short-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate read-only image pull
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Restore locked tools and smoke-test Chromium
+        run: bash scripts/ci-toolchain/restore.sh
+      - name: Run the same targeted regressions as local act
+        run: |
+          set -euo pipefail
+          test -f "$AMIS_PROBE_COMPILER_JAR"
+          node --test scripts/tests/prepare-amis-apps-acceptance.test.mjs scripts/tests/amis-p0-workflow.test.mjs

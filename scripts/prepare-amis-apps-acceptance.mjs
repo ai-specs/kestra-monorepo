@@ -71,7 +71,7 @@ function selectionValue(value) {
  * Actions and OCI remain for explicit historical selections, without fallback.
  * runner(command,argv,{cwd?,env?}) receives argv, never shell command text.
  */
-export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,downloadAmis}={}) {
+export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,downloadAmis,compilerJar=runner===defaultRunner ? process.env.AMIS_PROBE_COMPILER_JAR : undefined}={}) {
   assert(options&&typeof options.directory==='string','New output directory required')
   assert(!options.selection||!options.selectionFile,'Choose selection or selectionFile')
   const selection=selectionValue(options.selection??json(resolve(options.selectionFile??join(repository,'deployment/amis-apps-release.json'))))
@@ -223,7 +223,7 @@ export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,do
       const out=join(area,'probe-build')
       try {
       await run('bash',[join(repository,'scripts/amis-apps-probe/compile.sh')],{cwd:repository,env:{AMIS_PROBE_HOST_JAR:hostPath,AMIS_PROBE_HOST_SHA256:selection.hostExecutableSha256,AMIS_PROBE_OUT:out,
-        AMIS_PROBE_COMPILER_JAR:process.env.AMIS_PROBE_COMPILER_JAR || join(area,'micronaut-inject-java-4.10.33.jar')}})
+        AMIS_PROBE_COMPILER_JAR:compilerJar || join(area,'micronaut-inject-java-4.10.33.jar')}})
       const compile=json(join(out,'compile-report.json')),probeJar=join(out,'amis-apps-probe.jar')
       assert.equal(compile.hostSha256,selection.hostExecutableSha256)
       assert.equal(compile.jdk,'25');assert.equal(compile.runtimeHost,false)

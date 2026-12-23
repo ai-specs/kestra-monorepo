@@ -89,7 +89,7 @@ function fixture(t,fault={}) {
     assert.equal(extra.env.AMIS_PROBE_HOST_JAR,join(options.directory,'host-executable.jar'))
     assert.equal(extra.env.AMIS_PROBE_HOST_SHA256,selection.hostExecutableSha256)
     assert.equal(hash(readFileSync(extra.env.AMIS_PROBE_HOST_JAR)),selection.hostExecutableSha256)
-    assert.equal(extra.env.AMIS_PROBE_COMPILER_JAR,join(options.directory,'micronaut-inject-java-4.10.33.jar'))
+    assert.equal(extra.env.AMIS_PROBE_COMPILER_JAR,fault.compilerJar??join(options.directory,'micronaut-inject-java-4.10.33.jar'))
     if(fault.compile){const error=new Error('synthetic compile failure');if(fault.compileDiagnostic)Object.assign(error,fault.compileDiagnostic);throw error}
     const out=extra.env.AMIS_PROBE_OUT
     put(join(out,'amis-apps-probe.jar'),probe)
@@ -308,4 +308,11 @@ printf '%s' 'malicious compiler bytes, not the published artifact' > "$2"
   assert.equal(error.status,2);assert.match(String(error.stderr),/Micronaut compiler jar SHA-256 mismatch/);return true
  })
  assert(!existsSync(cache));assert(!__readdir(parent).some(name=>name.includes('.download.')))
+})
+
+test('explicit compiler input is forwarded independently of the ambient runner environment',async t=>{
+ const compilerJar=join(root,'.work','synthetic-locked-compiler.jar')
+ const f=fixture(t,{compilerJar})
+ const result=await prepareAmisAppsAcceptance(f.options,{...f.dependencies,compilerJar})
+ assert.equal(result.prepared,true)
 })
