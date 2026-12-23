@@ -269,39 +269,50 @@ async function login(adapter,options,account,verifyIdentity){
 }
 async function click(adapter,text,kind){return adapter.click(await adapter.evaluate(p3Control,{text,kind}))}
 const parsedFileReads=new WeakMap()
-// Diagnostics and body capture use separate CDP sessions. Headers in the
-// former do not imply loadingFinished in the latter. Never replay the GET.
-export function captureP3Bodies(session,base,timeout=45000){
- const tracked=new Set(),bodies=new Map(),waiting=new Map()
- session.on('Network.responseReceived',({requestId,response})=>{
-  if(response.status!==200||!response.url.startsWith(base+'/'))return
-  if(/\/editor-api\/(file|tree)$/.test(new URL(response.url).pathname))tracked.add(requestId)
- })
- function complete(id,promise){
-  promise.catch(()=>{})
-  bodies.set(id,promise)
-  waiting.get(id)?.(promise)
-  waiting.delete(id)
+// Subscribe before login/navigation. Capture at response time, not after a
+// later document may have replaced the editor. Never issue a replacement GET.
+export function captureP3Bodies(page,base){
+ const requests=new Map(),bodies=new Map()
+ const onRequest=request=>{
+  if(request.method()!=='GET'||!request.url().startsWith(base+'/'))return
+  if(!/\/editor-api\/(file|tree)$/.test(new URL(request.url()).pathname))return
+  if(request.frame()!==page.mainFrame())return
+  const rows=requests.get(request.url())??[]
+  rows.push(request);requests.set(request.url(),rows)
  }
- session.on('Network.loadingFinished',({requestId})=>{
-  if(tracked.delete(requestId))complete(requestId,session.send('Network.getResponseBody',{requestId}))
- })
- session.on('Network.loadingFailed',({requestId})=>{
-  if(tracked.delete(requestId)||waiting.has(requestId))complete(requestId,Promise.reject(Error('Editor response failed before completion')))
- })
- return id=>{
-  if(!bodies.has(id))bodies.set(id,new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>{waiting.delete(id);reject(Error('Missing editor response completion: '+id))},timeout)
-   waiting.set(id,value=>{clearTimeout(timer);resolve(value)})
-  }))
-  return bodies.get(id)
+ const onResponse=response=>{
+  const request=response.request()
+  if(!requests.get(response.url())?.includes(request)||response.status()!==200)return
+  const pending=(async()=>{
+   const failure=await response.finished()
+   if(failure)throw failure
+   return (await response.body()).toString('utf8')
+  })()
+  pending.catch(()=>{})
+  bodies.set(request,pending)
+ }
+ page.on('request',onRequest);page.on('response',onResponse)
+ return {
+  async read(event,events){
+   const rows=events.filter(r=>r.kind==='request'&&r.method==='GET'&&r.url===event.url)
+   const matches=rows.filter(r=>r.documentId===event.documentId&&r.requestId===event.requestId)
+   assert.equal(matches.length,1,'Unique original UI request required')
+   const candidates=requests.get(event.url)??[]
+   assert.equal(candidates.length,rows.length,'Ambiguous editor request history')
+   const request=candidates[rows.indexOf(matches[0])]
+   assert(bodies.has(request),'Missing original Playwright response')
+   return bodies.get(request)
+  },
+  dispose(){page.off('request',onRequest);page.off('response',onResponse);requests.clear();bodies.clear()}
  }
 }
 export async function readP3UiResponse(adapter,event,base){
  assert(event.kind==='http-response'&&event.method==='GET'&&event.status===200&&event.requestId&&event.documentId)
  const url=new URL(event.url);assert.equal(url.origin,base)
- const response=await adapter.responseBody(event.requestId)
- assert(typeof response.body==='string'&&typeof response.base64Encoded==='boolean','Actual CDP response body required')
+ const response=adapter.playwrightBodies?
+  {body:await adapter.playwrightBodies.read(event,(await adapter.diagnostics()).events),base64Encoded:false}:
+  await adapter.responseBody(event.requestId)
+ assert(typeof response.body==='string'&&typeof response.base64Encoded==='boolean','Actual UI response body required')
  const responseText=response.base64Encoded?Buffer.from(response.body,'base64').toString('utf8'):response.body
  const body=JSON.parse(responseText)
  return {method:'GET',path:url.pathname+url.search,status:event.status,requestId:event.requestId,documentId:event.documentId,
@@ -340,7 +351,7 @@ async function openFile(adapter,scenario,path=scenario.namespaceFile){
   const diagnostics=await adapter.diagnostics(),urlPath=`/${scenario.namespace}/${scenario.flowId}/editor-api/file?`+new URLSearchParams({namespace:scenario.namespace,path})
   const responses=diagnostics.events.filter(event=>event.kind==='http-response'&&event.method==='GET'&&new URL(event.url).pathname+new URL(event.url).search===urlPath&&event.status===200)
   assert(responses.length>0,'Actual file read response required')
-  const response=responses.at(-1),file=await adapter.evaluate(p3FileRequest,{namespace:scenario.namespace,targetNamespace:scenario.namespace,flowId:scenario.flowId,path})
+  const response=responses.at(-1),file=adapter.playwrightBodies?await readP3UiResponse(adapter,response,new URL(response.url).origin):await adapter.evaluate(p3FileRequest,{namespace:scenario.namespace,targetNamespace:scenario.namespace,flowId:scenario.flowId,path})
   assert.equal(file.status,200);assertP3NativeCodeContent(opened.observation.draft,file.body.text)
   const readRequest={method:'GET',path:urlPath,status:200,expectedStatuses:[200],requestId:response.requestId,documentId:response.documentId,body:file.body}
   parsedFileReads.set(adapter,{...readRequest,draft:opened.observation.draft,etag:file.body.etag,completedAt})
@@ -506,15 +517,14 @@ export async function runAmisP3OnPage(page,options,kind,control){
  const factory=kind==='ego'?createEgoApplicationProjectAdapter:createPlaywrightApplicationProjectAdapter
  const adapter=await factory(page,{artifactDirectory:join(options.outputDirectory,'screenshots'),diagnosticDirectory:join(options.outputDirectory,'diagnostics'),timeoutMs:45000,secrets:[privateValue.account.password,privateValue.switchAccount?.password].filter(Boolean)})
  adapter.p3TreeReads=[]
- let responseSession
  let report={schemaVersion:1,scope:'root-production-browser',synthetic:false,id:options.id,completed:false,checks:[],requests:[],identities:[]},failure
  const save=value=>{report=value;writeFileSync(join(options.outputDirectory,'report.json'),JSON.stringify(retainP3Evidence(value,options.outputDirectory),null,2),{mode:0o600})}
  try{
-  responseSession=kind==='playwright'?await page.context().newCDPSession(page):null
-  const responseSend=(method,params)=>responseSession?responseSession.send(method,params):page.cdp(method,params)
-  await responseSend('Network.enable',{maxTotalBufferSize:32*1024*1024,maxResourceBufferSize:2*1024*1024})
-  adapter.responseBody=responseSession?captureP3Bodies(responseSession,options.base):
-   requestId=>responseSend('Network.getResponseBody',{requestId})
+  if(kind==='playwright')adapter.playwrightBodies=captureP3Bodies(page,options.base)
+  else {
+   await page.cdp('Network.enable',{maxTotalBufferSize:32*1024*1024,maxResourceBufferSize:2*1024*1024})
+   adapter.responseBody=requestId=>page.cdp('Network.getResponseBody',{requestId})
+  }
   adapter.waitUntilIdle=async()=>{
    const end=Date.now()+45000
    while(Date.now()<end){
@@ -552,7 +562,7 @@ export async function runAmisP3OnPage(page,options,kind,control){
   assert.deepEqual(report.diagnostics.errors,[],'Unexpected P3 browser errors retained')
  }catch(error){failure??=error;report.completed=false;report.failure??={phase:'diagnostics',message:String(error.message)}
   try{report.collector=await adapter.diagnosticEvidenceReference()}catch(capture){report.collectorFailure=String(capture.message)}
- }finally{try{save(report)}finally{try{await adapter.dispose()}finally{if(responseSession)await responseSession.detach()}}}
+ }finally{try{save(report)}finally{adapter.playwrightBodies?.dispose();await adapter.dispose()}}
  if(failure){failure.report=JSON.parse(readFileSync(join(options.outputDirectory,'report.json')));throw failure}
  return JSON.parse(readFileSync(join(options.outputDirectory,'report.json')))
 }
@@ -610,7 +620,7 @@ export function createP3PeerSession(adapter,options,account,onIdentity){
    const responses=openingDiagnostics.events.filter(event=>event.kind==='http-response'&&event.method==='GET'&&event.url===options.base+path&&event.status===200)
    const openingResponse=responses.find(event=>event.requestId===parsedFileReads.get(adapter).requestId)
    assert(openingResponse,'Exact actual UI file read required before peer preparation')
-   const file=await adapter.evaluate(p3FileRequest,{namespace:args.namespace,targetNamespace:args.namespace,flowId:options.scenario.flowId,path:args.path})
+   const file=adapter.playwrightBodies?parsedFileReads.get(adapter):await adapter.evaluate(p3FileRequest,{namespace:args.namespace,targetNamespace:args.namespace,flowId:options.scenario.flowId,path:args.path})
    assert.equal(file.status,200);assert.equal(file.body.etag,args.etag)
    assertP3PeerDrafts(opened.observation.draft,args.draft,file.body.text)
    const readRequest={method:'GET',path,status:200,expectedStatuses:[200],requestId:openingResponse.requestId,documentId:openingResponse.documentId,body:file.body}
@@ -647,8 +657,9 @@ export async function createP3PeerBrowser(options){
   const {chromium}=await import(pathToFileURL(options.playwrightModule).href),browser=await chromium.launch({headless:true})
   const context=await browser.newContext({locale:'en-US'}),page=await context.newPage()
   const adapter=await createPlaywrightApplicationProjectAdapter(page,{artifactDirectory:join(options.outputDirectory,'screenshots'),diagnosticDirectory:join(options.outputDirectory,'diagnostics'),timeoutMs:45000,secrets:[value.account.password]})
+  adapter.playwrightBodies=captureP3Bodies(page,options.base)
   const peer=createP3PeerSession(adapter,options,value.account,subject=>signedIdentity(page,'playwright',options,subject))
-  return {control:peer.control,async close(){try{await peer.close()}finally{await context.close();await browser.close()}}}
+  return {control:peer.control,async close(){try{adapter.playwrightBodies.dispose();await peer.close()}finally{await context.close();await browser.close()}}}
  }
  assert(Number.isSafeInteger(options.spaceId)&&/^p[1-9][0-9]*$/.test(options.peerPageLabel??''),'Ego peer requires a separately allocated owned peerPageLabel')
  let prepared
