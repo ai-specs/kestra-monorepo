@@ -28,3 +28,5 @@ jobs:
           set -euo pipefail
           test -f "$AMIS_PROBE_COMPILER_JAR"
           node --test scripts/tests/prepare-amis-apps-acceptance.test.mjs scripts/tests/amis-p0-workflow.test.mjs
+      - name: Compile and self-test current probe against the locked host executable
+        run: bash scripts/ci-toolchain/probe-smoke.sh

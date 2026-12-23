@@ -12,7 +12,7 @@ else
   bash "$root/extract.sh" "$image" "linux/$arch" "$work"
 fi
 printf '%s  %s\n' 01e63084f1b466f5202aee78f3b7a7a19a1900c1bc8b35985284a21e741784f0 "$work/compiler.jar" | sha256sum -c -
-sha256sum -c "$work/root-lock.sha256"
+"$work/node/bin/node" "$root/npm-inputs.mjs" verify "$work" "$image"
 [[ ! -e node_modules && ! -L node_modules ]]
 mv "$work/root-node-modules" node_modules
 mkdir -p .work/amis-ci-browser

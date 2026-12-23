@@ -7,7 +7,7 @@ COPY --from=chromium /ms-playwright /tools/browsers
 COPY --from=chromium /browser-libs /tools/browser-libs
 COPY node /tools/node
 COPY root-node-modules /tools/root-node-modules
-COPY root-lock.sha256 /tools/root-lock.sha256
+COPY npm-inputs.sha256 /tools/npm-inputs.sha256
 COPY jdk /tools/jdk
 COPY browser-client /tools/browser-client
 COPY compiler.jar /tools/compiler.jar

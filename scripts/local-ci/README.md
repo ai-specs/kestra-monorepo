@@ -16,3 +16,9 @@ node scripts/prepare-amis-apps-acceptance.mjs .work/local-prepare.json
 `npm run ci:local:amis`、`:upgrade`、`:compose` 只复查对应作业。`npm run ci:local:resume` 重新验报告，补跑未通过项。仅在授权推送时运行 `npm run ci:local:push`，检查本地报告和远端前序作业后推送 main；它不拦截直接 git push。正式结果按主仓接续规则核对。用 `python3 scripts/local-ci/iterations.py --help` 查看相邻成功间隔统计方法。
 
 AMIS 正式本地入口仍为 `npm run ci:local:amis`（全量入口 `npm run ci:local` 同样生效）。AMIS 使用 Linux act 容器，按 Docker 服务端架构选择 amd64/arm64，从和远端相同的 digest 提取工具；Compose、upgrade 保持 host executor。仅对已审查的干净提交运行：AMIS 容器由 act 接入 Docker socket，以便管理验收专用 Compose，不应用于不可信 PR。它使用 host 网络保留原有 loopback URL，并将验证后的输入以只读、同绝对路径挂载。Docker Desktop 平台需保证 Linux 作业的 loopback 能访问同引擎发布的验收端口。`ci:local:amis:linux-smoke` 是非正式的短验证，不计作 AMIS P0–P4 通过。
+
+## AMIS 工具镜像生命周期
+
+- `npm run ci:tools:check [-- <image@digest>]` 只读检查 OCI index 两个平台及其提取的 npm 输入、编译器和工具文件。不改消费锁、不启动 CI；需要 Docker Buildx、Node 24 和私有包读取权限。两端 npm 安装都使用 `--ignore-scripts`，命令脚本改动无需重发。
+- `npm run ci:tools:publish` 只从与远端一致的干净 `main` 派发专用发布 workflow。需要可派发 workflow 的 `gh` 和临时 GHCR Actions 写权限；两平台原生构建和 Chromium 冒烟后才发布 index。记录 run、核对发布 SHA 和索引摘要，完成后恢复 Actions Read。命令不推送、不切锁、不触发业务验收。
+- `npm run ci:tools:pin -- <image@digest>` 在核对发布成功及摘要后显式运行；双平台检查通过才替换本地 `image.lock`。review 锁改动并以同 SHA 做两端短验。`pin` 不自动提交、推送或触发测试；短验不算正式通过。

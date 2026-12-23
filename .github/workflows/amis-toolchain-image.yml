@@ -1,9 +1,11 @@
 name: AMIS CI toolchain image
 on:
-  push:
-    branches: [ci/amis-toolchain-image]
-    paths: ['scripts/ci-toolchain/**', '.github/workflows/amis-toolchain-image.yml']
   workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Reviewed main commit to publish
+        required: true
+        type: string
 permissions:
   contents: read
   packages: write
@@ -16,6 +18,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
     steps:
+      - name: Verify reviewed main commit
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: test "$GITHUB_REF" = refs/heads/main && test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -27,7 +33,6 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
         run: bash scripts/ci-toolchain/publish.sh
   index:
-    if: github.event_name == 'workflow_dispatch'
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -32,7 +32,7 @@ export PATH="$work/context/node/bin:$PATH"
 cp "$root/../../package.json" "$root/../../package-lock.json" "$work/root-npm/"
 npm ci --prefix "$work/root-npm" --ignore-scripts --no-audit --no-fund
 mv "$work/root-npm/node_modules" "$work/context/root-node-modules"
-( cd "$work/root-npm" && sha256sum package.json package-lock.json ) > "$work/context/root-lock.sha256"
+node "$root/npm-inputs.mjs" fingerprint > "$work/context/npm-inputs.sha256"
 cp "$root/stage-browser-libs.sh" "$work/context/"
 npm ci --prefix "$root/browser-client" --ignore-scripts --no-audit --no-fund
 mv "$root/browser-client/node_modules" "$work/context/browser-client"
@@ -44,11 +44,11 @@ DOCKER_BUILDKIT=1 docker build --platform "linux/$arch" -f "$root/Tools.Dockerfi
   mkdir "$work/extracted"
   docker cp "$container:/tools/." "$work/extracted"
   cmp "$work/context/compiler.jar" "$work/extracted/compiler.jar"
-  (cd "$root/../.." && sha256sum -c "$work/extracted/root-lock.sha256")
+  "$work/extracted/node/bin/node" "$root/npm-inputs.mjs" verify "$work/extracted"
   "$work/extracted/jdk/bin/javac" -version
   PATH="$work/extracted/node/bin:$PATH" "$work/extracted/node/bin/npm" --version
   mv "$work/extracted/browser-client" "$work/extracted/node_modules"
-  PLAYWRIGHT_BROWSERS_PATH="$work/extracted/browsers" "$work/extracted/node/bin/node" - "$work/extracted/node_modules/playwright" <<'JS'
+  LD_LIBRARY_PATH="$work/extracted/browser-libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" PLAYWRIGHT_BROWSERS_PATH="$work/extracted/browsers" "$work/extracted/node/bin/node" - "$work/extracted/node_modules/playwright" <<'JS'
 const assert = require('node:assert/strict');
 const {chromium} = require(process.argv[2]);
 (async () => {
