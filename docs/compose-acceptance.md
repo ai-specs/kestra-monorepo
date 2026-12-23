@@ -103,20 +103,8 @@ Playground 卡灰的 v2.0.11 复现记录保留为历史。当前 v2.0.13 的结
 
 本地和 CI 的离线用例只验证评分器，不调用供应商，不证明实际模型质量通过。供应商评估报告独立保留，不替代 Compose 授权门。
 
-### AMIS 探针编译依赖
+### AMIS 验收工具与探针编译依赖
 
-远端 AMIS job 按固定版本和 JAR 的 SHA-256 恢复注解处理器缓存。命中仍校验摘要；未命中从
-`scripts/amis-apps-probe/compiler-image.lock` 指定的 GHCR OCI digest 提取 `/compiler.jar`，
-不启动容器，核验 JAR 后删除提取容器。远端使用已有只读包权限，不在正式 job 内回源 Maven；
-未配置镜像的本地独立准备仍保留有界 Maven 下载。缓存和镜像都不含探针编译输出：每次正式准备
-仍用当前源码和锁定宿主编译、自检。本地三路 `act` 消费已核对的预制探针，不替代远端准备验证。
+远端 AMIS 只拉取 `scripts/ci-toolchain/image.lock` 锁定的私有镜像，一次提取 JDK、Playwright、Chromium 和注解处理器。处理器仍校验固定 SHA-256；远端用当前源码与锁定宿主现场编译、自检。独立本地准备可使用已核验的 JAR 缓存；缺失时走有界 Maven 下载，本地 act 不消费 Linux 程序体。
 
-维护者更新镜像时，先独立核验 Maven JAR 摘要，用仅包含该 JAR 和
-`scripts/amis-apps-probe/Compiler.Dockerfile`（复制为 `Dockerfile`）的上下文构建并发布
-Linux amd64/arm64 镜像；将发布的 OCI index digest 写入锁文件，不用 tag 运行 CI。更新版本时，
-同时核对下载器、编译脚本、准备报告校验、缓存路径和 key。发布后验证空缓存与缓存命中，
-确认远端 job 的包读取权限；回退时恢复已验证的锁和缓存坐标。
-
-远端 AMIS 工具接入后的最终路径：只拉取 `scripts/ci-toolchain/image.lock` 锁定的私有工具镜像，
-一次提取 JDK、Playwright、Chromium 与上述注解处理器；编译器仍单独校验 SHA-256，runner 仍现场安装缺失的浏览器系统依赖、编译并自检探针。
-上文独立编译器薄镜像及 Actions 缓存描述的是早期方案，不再由远端 AMIS job 消费；薄镜像目前是工具镜像的发布输入及独立准备的可选来源。工具包给组合验收仓只授 Actions Read；新版本发布须由维护者显式授权独立发布主体，不提高日常验收权限。
+工具镜像由 `scripts/ci-toolchain/publish.sh` 构建。构建阶段从锁定的 Maven 坐标获取并校验处理器，不依赖已退役的薄镜像；推送到构建分支只验证重建，不发布。正式发布需维护者显式授权独立发布主体，日常验收保持 Actions Read。更新后锁定新摘要，并验证提取与真实自检，再退役无调用方的旧版本。
