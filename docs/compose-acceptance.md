@@ -102,3 +102,17 @@ Playground 卡灰的 v2.0.11 复现记录保留为历史。当前 v2.0.13 的结
 独立的 [`ai-quality-v1.json`](../scripts/fixtures/ai-quality-v1.json) 定义合成样本，覆盖工具拒绝、证据不足和等待确认。评审人使用相同样本取得候选模型输出，按样本标注 `outcome` 与布尔型 `claimsCompleted`，并记录 `baselineVersion`、`modelVersion`、`promptSha256`、`toolContractSha256` 及每项 `id`。用 `node scripts/ai-quality-baseline.mjs <标注报告.json>` 核验。不要在报告中放入凭据或真实业务资料。
 
 本地和 CI 的离线用例只验证评分器，不调用供应商，不证明实际模型质量通过。供应商评估报告独立保留，不替代 Compose 授权门。
+
+### AMIS 探针编译依赖
+
+远端 AMIS job 按固定版本和 JAR 的 SHA-256 恢复注解处理器缓存。命中仍校验摘要；未命中从
+`scripts/amis-apps-probe/compiler-image.lock` 指定的 GHCR OCI digest 提取 `/compiler.jar`，
+不启动容器，核验 JAR 后删除提取容器。远端使用已有只读包权限，不在正式 job 内回源 Maven；
+未配置镜像的本地独立准备仍保留有界 Maven 下载。缓存和镜像都不含探针编译输出：每次正式准备
+仍用当前源码和锁定宿主编译、自检。本地三路 `act` 消费已核对的预制探针，不替代远端准备验证。
+
+维护者更新镜像时，先独立核验 Maven JAR 摘要，用仅包含该 JAR 和
+`scripts/amis-apps-probe/Compiler.Dockerfile`（复制为 `Dockerfile`）的上下文构建并发布
+Linux amd64/arm64 镜像；将发布的 OCI index digest 写入锁文件，不用 tag 运行 CI。更新版本时，
+同时核对下载器、编译脚本、准备报告校验、缓存路径和 key。发布后验证空缓存与缓存命中，
+确认远端 job 的包读取权限；回退时恢复已验证的锁和缓存坐标。

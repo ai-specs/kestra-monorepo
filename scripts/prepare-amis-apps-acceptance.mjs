@@ -91,6 +91,7 @@ export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,do
     finally {
       if(extra.env?.AMIS_PROBE_COMPILER_JAR){
         const lines=String(value?.stderr??'').split('\n')
+        report.compilerSource=lines.find(line=>/^compiler-source=(cache|ghcr)$/.test(line))?.split('=')[1] ?? 'maven-or-unavailable'
         report.compilerDownloads=lines.filter(line=>/^compiler-download attempt=[123] host=(repo\.maven\.apache\.org|repo1\.maven\.org) status=\d{3} curl=\d{1,3} wait=\d{1,2} reason=(done|failed|jitter|retry-after|budget-exhausted)$/.test(line)).slice(0,3)
       }
     }
@@ -222,7 +223,7 @@ export async function prepareAmisAppsAcceptance(options,{runner=defaultRunner,do
       const out=join(area,'probe-build')
       try {
       await run('bash',[join(repository,'scripts/amis-apps-probe/compile.sh')],{cwd:repository,env:{AMIS_PROBE_HOST_JAR:hostPath,AMIS_PROBE_HOST_SHA256:selection.hostExecutableSha256,AMIS_PROBE_OUT:out,
-        AMIS_PROBE_COMPILER_JAR:join(area,'micronaut-inject-java-4.10.33.jar')}})
+        AMIS_PROBE_COMPILER_JAR:process.env.AMIS_PROBE_COMPILER_JAR || join(area,'micronaut-inject-java-4.10.33.jar')}})
       const compile=json(join(out,'compile-report.json')),probeJar=join(out,'amis-apps-probe.jar')
       assert.equal(compile.hostSha256,selection.hostExecutableSha256)
       assert.equal(compile.jdk,'25');assert.equal(compile.runtimeHost,false)

@@ -8,12 +8,33 @@ MIRROR=https://repo1.maven.org/maven2/io/micronaut/micronaut-inject-java/4.10.33
 if [[ -e "$CACHE" || -L "$CACHE" ]]; then
   [[ -f "$CACHE" && ! -L "$CACHE" ]] || { echo 'Unsafe compiler cache' >&2; exit 2; }
   [[ "$(sha256sum "$CACHE" | awk '{print $1}')" = "$EXPECTED" ]] || { echo 'Micronaut compiler jar SHA-256 mismatch' >&2; exit 2; }
+  echo 'compiler-source=cache' >&2
   exit 0
 fi
 mkdir -p "$(dirname "$CACHE")"
 TEMP="$(mktemp "${CACHE}.download.XXXXXX")"
 HEADERS="${TEMP}.headers"
-trap 'rm -f "$TEMP" "$HEADERS"' EXIT
+container=''
+cleanup() {
+  local status=$?
+  if [[ -n "$container" ]]; then docker rm "$container" >/dev/null || status=1; fi
+  rm -f "$TEMP" "$HEADERS" || status=1
+  exit "$status"
+}
+trap cleanup EXIT
+if [[ -n ${AMIS_PROBE_COMPILER_IMAGE:-} ]]; then
+  image=$AMIS_PROBE_COMPILER_IMAGE
+  [[ "$image" =~ ^ghcr\.io/ai-specs/kestra-amis-probe-compiler@sha256:[a-f0-9]{64}$ ]] || { echo 'Invalid locked compiler image' >&2; exit 2; }
+  docker pull "$image" >&2
+  container=$(docker create --label io.kestra.amis-probe-compiler=true "$image")
+  docker cp "$container:/compiler.jar" "$TEMP"
+  [[ "$(sha256sum "$TEMP" | awk '{print $1}')" = "$EXPECTED" ]] || { echo 'Micronaut compiler jar SHA-256 mismatch' >&2; exit 2; }
+  docker rm "$container" >/dev/null
+  container=''
+  mv "$TEMP" "$CACHE"
+  echo 'compiler-source=ghcr' >&2
+  exit 0
+fi
 remaining=90
 for attempt in 1 2 3; do
   SOURCE="$URL"

@@ -15,7 +15,7 @@ const json=file=>JSON.parse(readFileSync(file))
 const hash=data=>createHash('sha256').update(data).digest('hex')
 const wf='.github/workflows/compose-acceptance.yml'
 const source=execFileSync('git',['show',approved+':'+wf],{cwd:repo,encoding:'utf8'})
-assert.equal(hash(source),'562b21bfaab66d03d73c65524dafac886fdf9eab3f03b741f8e67fce51f743f1','Review changed workflow before host execution')
+assert.equal(hash(source),'4c314c48e2361475c49852f6c4d1aa11ead99a94e0080e1674e2c0c2f6285d36','Review changed workflow before host execution')
 assert.equal(git(repo,'rev-parse','HEAD'),approved,'Use the reviewed checkout')
 assert.equal(git(repo,'status','--porcelain'),'','Clean checkout required')
 const {parse,stringify}=createRequire(join(repo,'package.json'))('yaml')
@@ -75,8 +75,8 @@ for(const name of names){
  const steps=[]
  for(const step of job.steps){
   const title=step.name||step.uses
-  if(step.uses)assert(/^actions\/(checkout|setup-java|setup-node|upload-artifact)@v4$/.test(step.uses))
-  if(step.uses==='actions/upload-artifact@v4' || /^(Checkout private|Authenticate )/.test(title)){
+  if(step.uses)assert(/^actions\/(checkout|setup-java|setup-node|cache\/(?:restore|save)|upload-artifact)@v4$/.test(step.uses))
+  if(['actions/upload-artifact@v4','actions/cache/restore@v4','actions/cache/save@v4'].includes(step.uses) || /^(Checkout private|Authenticate )/.test(title)){
    remoteOnly.push(title);continue
   }
   if(step.uses || /^(Install fixed Chromium driver|Select and download independently|Prepare formal plugin Actions)/.test(title)){

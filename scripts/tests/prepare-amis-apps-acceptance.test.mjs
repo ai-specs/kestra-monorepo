@@ -309,3 +309,26 @@ printf '%s' 'malicious compiler bytes, not the published artifact' > "$2"
  })
  assert(!existsSync(cache));assert(!__readdir(parent).some(name=>name.includes('.download.')))
 })
+
+test('OFFLINE locked compiler image rejects corrupt contents and removes extraction container',t=>{
+ const parent=mkdtempSync(join(root,'.work/compiler-image-test-'));t.after(()=>rmSync(parent,{recursive:true,force:true}))
+ const cache=join(parent,'compiler.jar'),docker=join(parent,'docker'),calls=join(parent,'calls')
+ const image=readFileSync(join(root,'scripts/amis-apps-probe/compiler-image.lock'),'utf8').trim()
+ writeFileSync(docker,`#!/usr/bin/env bash
+set -eu
+printf '%s\n' "$1" >> "$CALLS"
+case "$1" in
+ pull) [[ "$2" == "$AMIS_PROBE_COMPILER_IMAGE" ]] ;;
+ create) printf 'owned-test-container\n' ;;
+ cp) [[ "$2" == 'owned-test-container:/compiler.jar' ]]; printf bad > "$3" ;;
+ rm) [[ "$2" == 'owned-test-container' ]] ;;
+ *) exit 90 ;;
+esac
+`);chmodSync(docker,0o700)
+ const run=value=>runFile('bash',[join(root,'scripts/amis-apps-probe/download-compiler.sh'),cache],{env:{...process.env,PATH:parent+':'+process.env.PATH,CALLS:calls,AMIS_PROBE_COMPILER_IMAGE:value},stdio:'pipe',timeout:10000})
+ assert.throws(()=>run(image.replace(/@sha256:.+$/,':latest')),error=>{assert.match(String(error.stderr),/Invalid locked compiler image/);return true})
+ assert(!existsSync(calls))
+ assert.throws(()=>run(image),error=>{assert.match(String(error.stderr),/SHA-256 mismatch/);return true})
+ assert.equal(readFileSync(calls,'utf8'),'pull\ncreate\ncp\nrm\n')
+ assert(!existsSync(cache));assert(!__readdir(parent).some(name=>name.includes('.download.')))
+})
