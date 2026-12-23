@@ -14,3 +14,5 @@ node scripts/prepare-amis-apps-acceptance.mjs .work/local-prepare.json
 `npm run ci:local` 默认三项并行。Compose 使用 18128–18130（含辅助实例），AMIS 使用 18139，Upgrade 使用 18199。各作业只操作自己的数据库、网络、容器和卷。外部容器不必停止；端口被占用时不要清理其他项目。可设 LOCAL_COMPOSE_PORT 指定另外三个连续端口的起点。资源不足可设 LOCAL_JOBS=2 或 1。各作业独立克隆和日志；远端专属检出鉴权、上传不计分，环境安装及产物获取使用本机工具和校验过的输入。保留正式验收命令。`npm run ci:local:status` 查看各项时间和路径。异常中断后先确认无遗留进程，再移除`.work/local-ci/active` 空目录。
 
 `npm run ci:local:amis`、`:upgrade`、`:compose` 只复查对应作业。`npm run ci:local:resume` 重新验报告，补跑未通过项。仅在授权推送时运行 `npm run ci:local:push`，检查本地报告和远端前序作业后推送 main；它不拦截直接 git push。正式结果按主仓接续规则核对。用 `python3 scripts/local-ci/iterations.py --help` 查看相邻成功间隔统计方法。
+
+AMIS 正式本地入口仍为 `npm run ci:local:amis`（全量入口 `npm run ci:local` 同样生效）。AMIS 使用 Linux act 容器，按 Docker 服务端架构选择 amd64/arm64，从和远端相同的 digest 提取工具；Compose、upgrade 保持 host executor。仅对已审查的干净提交运行：AMIS 容器由 act 接入 Docker socket，以便管理验收专用 Compose，不应用于不可信 PR。它使用 host 网络保留原有 loopback URL，并将验证后的输入以只读、同绝对路径挂载。Docker Desktop 平台需保证 Linux 作业的 loopback 能访问同引擎发布的验收端口。`ci:local:amis:linux-smoke` 是非正式的短验证，不计作 AMIS P0–P4 通过。

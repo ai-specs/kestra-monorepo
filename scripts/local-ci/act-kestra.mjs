@@ -1,4 +1,4 @@
-// Run reviewed Kestra workflow bodies with act's host executor, not on arbitrary PRs.
+// Run only reviewed Kestra workflow bodies: AMIS uses Linux, Compose/upgrade use the host.
 import {execFileSync,spawnSync} from 'node:child_process'
 import {mkdirSync,mkdtempSync,readFileSync,writeFileSync,realpathSync,cpSync,openSync,closeSync,chmodSync,symlinkSync,existsSync} from 'node:fs'
 import {join} from 'node:path'
@@ -15,7 +15,7 @@ const json=file=>JSON.parse(readFileSync(file))
 const hash=data=>createHash('sha256').update(data).digest('hex')
 const wf='.github/workflows/compose-acceptance.yml'
 const source=execFileSync('git',['show',approved+':'+wf],{cwd:repo,encoding:'utf8'})
-assert.equal(hash(source),'57d45e4c88f6144b2a4787b3fb43f68d2f97654473c90fd9321216d69b6bb0c1','Review changed workflow before host execution')
+assert.equal(hash(source),'c63e108cbe2f75fb472982ec28e37694f7351bf6dc658d27afc0cdefc21e5d02','Review changed workflow before host execution')
 assert.equal(git(repo,'rev-parse','HEAD'),approved,'Use the reviewed checkout')
 assert.equal(git(repo,'status','--porcelain'),'','Clean checkout required')
 const {parse,stringify}=createRequire(join(repo,'package.json'))('yaml')
@@ -32,7 +32,7 @@ for(const k of ['hostExecutable','amisJar','rbacJar','probeJar']) {
   assert.equal(hash(readFileSync(s[k])),s[k+'Sha256'],k)
 }
 assert.equal(s.probeJar,prepared.probeJar)
-assert.equal(json(join(repo,'.work/amis-ci-browser/node_modules/playwright/package.json')).version,'1.61.1')
+if(jobs.some(job=>job!=='amis-p0')||!jobs.length)assert.equal(json(join(repo,'.work/amis-ci-browser/node_modules/playwright/package.json')).version,'1.61.1')
 assert.equal(process.versions.node.split('.')[0],'24')
 assert(prepared.prepared && prepared.rootDirectory===repo)
 assert.equal(realpathSync(s.amisReleaseDirectory),join(inputs,'amis-release/release'))
@@ -58,12 +58,23 @@ for(const name of names){
  if(name==='amis-p0'){
    mkdirSync(join(work,'amis-p0-inputs'))
    writeFileSync(join(work,'amis-p0-inputs/runner-options.json'),JSON.stringify({...prepared,rootDirectory:dir,selected:{...s,rootCommit:approved}}),{mode:0o600})
-   cpSync(join(repo,'.work/amis-ci-browser'),join(work,'amis-ci-browser'),{recursive:true})
+
  }else{
    cpSync(join(inputs,'public-release'),join(work,'ci'),{recursive:true})
    assert.equal(hash(readFileSync(join(work,'ci/plugin-artifact/build/libs/kestra-rbac-authorizer.jar'))),lock.rbacJarSha256)
  }
  const cacheEnv=[]
+ const linux=name==='amis-p0'
+ let platform,runnerImage
+ if(linux){
+   const arch=execFileSync('docker',['info','--format','{{.Architecture}}'],{encoding:'utf8'}).trim()
+   platform={aarch64:'linux/arm64',arm64:'linux/arm64',x86_64:'linux/amd64',amd64:'linux/amd64'}[arch]
+   assert(platform,'Unsupported Docker architecture')
+   runnerImage='catthehacker/ubuntu:act-24.04'
+   const tools=join(work,'locked-tools')
+   execFileSync('bash',[join(dir,'scripts/ci-toolchain/extract.sh'),readFileSync(join(dir,'scripts/ci-toolchain/image.lock'),'utf8').trim(),platform,tools],{stdio:['ignore','stderr','stderr']})
+   cacheEnv.push('--env','AMIS_LOCAL_TOOLS='+tools)
+ }
  if(name!=='amis-p0'){
    const dir=join(base,'bin');mkdirSync(dir,{recursive:true})
    cpSync(new URL('./act-download.py',import.meta.url),join(dir,'gh'));chmodSync(join(dir,'gh'),0o700)
@@ -79,7 +90,7 @@ for(const name of names){
   if(['actions/upload-artifact@v4','actions/cache/restore@v4','actions/cache/save@v4'].includes(step.uses) || /^(Checkout private|Authenticate )/.test(title)){
    remoteOnly.push(title);continue
   }
-  if(step.uses || /^(Install fixed Chromium driver|Restore locked AMIS JDK and Chromium tools|Select and download independently|Prepare formal plugin Actions)/.test(title)){
+  if(step.uses || /^(Install fixed Chromium driver|Select and download independently|Prepare formal plugin Actions)/.test(title)){
    adapted.push(title);continue
   }
   if(title==='Install CI headless browser'){
@@ -107,7 +118,9 @@ for(const name of names){
  assert(steps.some(step=>step.run.includes({compose:'blackbox-application-projects.mjs --run',upgrade:'upstream-upgrade-rehearsal.mjs --run','amis-p0':'run-amis-apps-p0.mjs'}[name])))
  const fd=openSync(join(base,name+'.log'),'wx',0o600)
  const [runner,...args]=process.platform==='darwin'?['/usr/bin/caffeinate','-i','act']:['act']
- const proc=spawnSync(runner,[...args,'push','-W',yaml,'-P','ubuntu-24.04=-self-hosted','--no-cache-server','--secret-file','/dev/null','--env-file','/dev/null','--var-file','/dev/null',...cacheEnv,'--env','LOCAL_DIR='+dir,'--env','LOCAL_REPO='+repo,'--rm'],{cwd:dir,stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,HOME:process.env.HOME,LANG:'en_US.UTF-8'}})
+ const executor=linux?['-P','ubuntu-24.04='+runnerImage,'--container-architecture',platform,'--network','host','--pull=false',
+   '--container-options',`--mount type=bind,source=${dir},target=${dir} --mount type=bind,source=${inputs},target=${inputs},readonly`]:['-P','ubuntu-24.04=-self-hosted']
+ const proc=spawnSync(runner,[...args,'push','-W',yaml,...executor,'--no-cache-server','--secret-file','/dev/null','--env-file','/dev/null','--var-file','/dev/null',...cacheEnv,'--env','LOCAL_DIR='+dir,'--env','LOCAL_REPO='+repo,'--rm'],{cwd:dir,stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,HOME:process.env.HOME,LANG:'en_US.UTF-8'}})
  closeSync(fd)
  let verified=false
  if(proc.status===0){

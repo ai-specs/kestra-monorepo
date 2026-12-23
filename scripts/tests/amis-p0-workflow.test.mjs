@@ -54,13 +54,13 @@ test('existing jobs retain their exact baseline apart from the explicit pinned Y
   const install='      - name: Install pinned composition YAML reader\n        run: npm ci --ignore-scripts --no-audit --no-fund\n'
   const baseline=workflow.slice(0,start)
   assert.equal(baseline.split(install).length-1,2)
-  assert.equal(job.split(install).length-1,1)
+  assert.equal(job.split(install).length-1,0)
   assert.equal(hash(baseline.replaceAll(install,'')),'57f609c68b56ed8bfaec44f2bfaf49e27606bf36af4bafb0c8a43bc27cd9f3b7')
   assert.equal((job.match(/^  [a-z][a-z0-9-]+:\s*$/gm)??[]).length,1)
 })
 test('AMIS CI uses root-only checkout, fixed JDK/Node/Playwright and read-only formal artifact inputs',()=>{
   assert.equal((job.match(/uses: actions\/checkout@/g)??[]).length,1)
-  for(const text of ['submodules: false','persist-credentials: false',"node-version: '24'",'bash scripts/ci-toolchain/restore.sh','packages: read','actions: read','GH_TOKEN: ${{ github.token }}','--password-stdin','timeout-minutes: 125'])assert(job.includes(text),text)
+  for(const text of ['submodules: false','persist-credentials: false','bash scripts/ci-toolchain/restore.sh','packages: read','actions: read','GH_TOKEN: ${{ github.token }}','--password-stdin','timeout-minutes: 125'])assert(job.includes(text),text)
   assert(!/submodule update|kestra-plugin-amis-apps\.git|select-amis-apps-release\.py|OVERLAY_READ_DEPLOY_KEY|RBAC_READ_DEPLOY_KEY/.test(job))
   assert(!/^\s+services:|docker compose|docker run|pg_isready|docker exec/m.test(job),'No independent PostgreSQL/start/cleanup path')
   assert(job.includes('node scripts/run-amis-apps-p0.mjs "$GITHUB_WORKSPACE/.work/amis-p0-run-options.json"'))

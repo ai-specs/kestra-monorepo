@@ -532,17 +532,6 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Install pinned composition YAML reader
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Check AMIS formal consumer inputs and workflow regression
-        run: |
-          set -euo pipefail
-          test -f deployment/amis-apps-release.json
-          test -f scripts/amis-apps-expected-http.json
-          node --test scripts/tests/prepare-amis-apps-acceptance.test.mjs scripts/tests/amis-p0-workflow.test.mjs
       - name: Authenticate read-only artifact pulls
         run: |
           set -euo pipefail
@@ -550,6 +539,12 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Restore locked AMIS JDK and Chromium tools
         run: bash scripts/ci-toolchain/restore.sh
+      - name: Check AMIS formal consumer inputs and workflow regression
+        run: |
+          set -euo pipefail
+          test -f deployment/amis-apps-release.json
+          test -f scripts/amis-apps-expected-http.json
+          node --test scripts/tests/prepare-amis-apps-acceptance.test.mjs scripts/tests/amis-p0-workflow.test.mjs
       - name: Prepare formal plugin Actions artifacts and public host inputs
         run: |
           set -euo pipefail
