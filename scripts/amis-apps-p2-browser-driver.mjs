@@ -1,3 +1,4 @@
+import {launchChromium} from './ci-toolchain/launch-chromium.mjs'
 import assert from 'node:assert/strict'
 import {readFileSync,writeFileSync,mkdirSync,realpathSync,lstatSync} from 'node:fs'
 import {resolve,join,isAbsolute} from 'node:path'
@@ -132,7 +133,7 @@ export async function runAmisP2BrowserDriver(options,control) {
  await verifyAmisBrowserRuntime(options,async(command,args)=>{try{return{code:0,stdout:execFileSync(command,args,{encoding:'utf8',timeout:30000,maxBuffer:8_000_000})}}catch{return{code:1,stdout:''}}})
  if(options.driver==='playwright'){
   assert(isAbsolute(options.playwrightModule));const {chromium}=await import(pathToFileURL(options.playwrightModule).href)
-  const browser=await chromium.launch({headless:true,args:['--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding','--disable-features=CalculateNativeWinOcclusion']});let context
+  const browser=await launchChromium(chromium, {headless:true,args:['--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding','--disable-features=CalculateNativeWinOcclusion']});let context
   try{context=await browser.newContext({locale:'en-US'});return await runAmisP2OnPage(await context.newPage(),options,'playwright',control)}finally{await context?.close();await browser.close()}
  }
  // Ego's process is separate. A loopback broker keeps credentials in private memory

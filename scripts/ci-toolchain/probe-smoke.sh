@@ -23,5 +23,6 @@ if [[ $# == 0 ]]; then
   docker rm "$container" >/dev/null
   container=''
 fi
+python3 -c 'import pyexpat; pyexpat.ParserCreate().Parse("<smoke/>", True)'
 bash scripts/amis-apps-probe/compile.sh
 cat "$AMIS_PROBE_OUT/self-test.log"

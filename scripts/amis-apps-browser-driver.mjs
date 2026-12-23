@@ -1,3 +1,4 @@
+import {launchChromium} from './ci-toolchain/launch-chromium.mjs'
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {realpath, lstat, readFile, mkdir, writeFile} from 'node:fs/promises'
@@ -99,7 +100,7 @@ export async function runAmisBrowserDriver(options, dependencies = {}) {
   const module = await (dependencies.importModule ?? (path => import(path)))(pathToFileURL(options.playwrightModule).href)
   let browser, context
   try {
-    browser = await module.chromium.launch({headless: true})
+    browser = await launchChromium(module.chromium, {headless: true})
     context = await browser.newContext()
     return await runAmisBrowserOnPage(options, await context.newPage(), 'playwright', dependencies)
   } finally { try { await context?.close() } finally { await browser?.close() } }

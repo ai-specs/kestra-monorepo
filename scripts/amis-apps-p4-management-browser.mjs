@@ -1,3 +1,4 @@
+import {launchChromium} from './ci-toolchain/launch-chromium.mjs'
 import assert from 'node:assert/strict'
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {resolve,join} from 'node:path'
@@ -17,7 +18,7 @@ export function canonicalP4Policy(value,key=''){
 export async function runP4ManagementBrowser({environment,browser,outputDirectory}){
  assert.equal(environment.current.mode,'B');assert.equal(browser.driver,'playwright')
  const directory=resolve(outputDirectory);assert(directory.startsWith(resolve('.work')+'/'));mkdirSync(directory,{recursive:true,mode:0o700})
- const module=await import(pathToFileURL(browser.playwrightModule)),instance=await module.chromium.launch({headless:true}),context=await instance.newContext({viewport:{width:1280,height:900}}),page=await context.newPage()
+ const module=await import(pathToFileURL(browser.playwrightModule)),instance=await launchChromium(module.chromium, {headless:true}),context=await instance.newContext({viewport:{width:1280,height:900}}),page=await context.newPage()
  const base=environment.base,account=environment.current.admin,group='/api/v1/main/extensions/rbac/application-groups/main',app=group+'/applications/~a2VzdHJhLXVp'
  const adapter=await createPlaywrightApplicationProjectAdapter(page,{artifactDirectory:join(directory,'screenshots'),diagnosticDirectory:join(directory,'diagnostics'),secrets:[account.password],timeoutMs:45000})
  let report={completed:false,synthetic:false,checks:[]}

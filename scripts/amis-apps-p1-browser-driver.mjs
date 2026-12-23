@@ -1,3 +1,4 @@
+import {launchChromium} from './ci-toolchain/launch-chromium.mjs'
 import assert from 'node:assert/strict'
 import {readFileSync,mkdirSync,writeFileSync,realpathSync,lstatSync} from 'node:fs'
 import {resolve,join,isAbsolute,relative,dirname} from 'node:path'
@@ -132,7 +133,7 @@ export async function runAmisP1BrowserDriver(options) {
  assert(realpathSync(options.outputDirectory).startsWith(realpathSync(join(root,'.work'))+'/'))
  if(options.driver==='playwright') {
   assert(isAbsolute(options.playwrightModule));const {chromium}=await import(pathToFileURL(options.playwrightModule).href)
-  const browser=await chromium.launch({headless:true});let context
+  const browser=await launchChromium(chromium, {headless:true});let context
   try{context=await browser.newContext({locale:'en-US'});return await runAmisP1OnPage(await context.newPage(),options,'playwright')}
   finally{await context?.close();await browser.close()}
  }

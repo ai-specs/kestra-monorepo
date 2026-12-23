@@ -1,3 +1,4 @@
+import {launchChromium} from './ci-toolchain/launch-chromium.mjs'
 import assert from 'node:assert/strict'
 import {classifyAccessControlDiagnostics} from './access-control-browser-diagnostics.mjs'
 import {readFileSync,writeFileSync,mkdirSync,lstatSync,realpathSync,copyFileSync} from 'node:fs'
@@ -574,7 +575,7 @@ export async function runAmisP3BrowserDriver(options,control){
  await runtimeCheck(options);assert.equal(typeof control,'function')
  if(options.driver==='playwright'){
   assert(isAbsolute(options.playwrightModule));const {chromium}=await import(pathToFileURL(options.playwrightModule).href)
-  const browser=await chromium.launch({headless:true});let context
+  const browser=await launchChromium(chromium, {headless:true});let context
   try{context=await browser.newContext({locale:'en-US'});return await runAmisP3OnPage(await context.newPage(),options,'playwright',control)}
   finally{await context?.close();await browser.close()}
  }
@@ -654,7 +655,7 @@ export function createP3PeerSession(adapter,options,account,onIdentity){
 export async function createP3PeerBrowser(options){
  await runtimeCheck(options);const value=p2PrivateOptions(options.privateFile)
  if(options.driver==='playwright'){
-  const {chromium}=await import(pathToFileURL(options.playwrightModule).href),browser=await chromium.launch({headless:true})
+  const {chromium}=await import(pathToFileURL(options.playwrightModule).href),browser=await launchChromium(chromium, {headless:true})
   const context=await browser.newContext({locale:'en-US'}),page=await context.newPage()
   const adapter=await createPlaywrightApplicationProjectAdapter(page,{artifactDirectory:join(options.outputDirectory,'screenshots'),diagnosticDirectory:join(options.outputDirectory,'diagnostics'),timeoutMs:45000,secrets:[value.account.password]})
   adapter.playwrightBodies=captureP3Bodies(page,options.base)

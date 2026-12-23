@@ -22,13 +22,14 @@ export PATH="$JAVA_HOME/bin:$work/node/bin:$PATH"
 node --version
 java -version
 javac -version
-LD_LIBRARY_PATH="$work/browser-libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" node --input-type=module <<'JS'
+AMIS_CHROMIUM_LIBRARY_PATH="$work/browser-libs" node --input-type=module <<'JS'
 import {chromium} from './.work/amis-ci-browser/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
-const browser=await chromium.launch();
+import {launchChromium} from './scripts/ci-toolchain/launch-chromium.mjs';
+const browser=await launchChromium(chromium);
 try {const page=await browser.newPage();await page.goto('data:text/html,<title>toolchain-ok</title>');assert.equal(await page.title(),'toolchain-ok');}
 finally {await browser.close();}
 JS
 printf '%s\n' "$JAVA_HOME/bin" "$work/node/bin" >> "$GITHUB_PATH"
-printf 'LD_LIBRARY_PATH=%s\n' "$work/browser-libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+printf 'AMIS_CHROMIUM_LIBRARY_PATH=%s\n' "$work/browser-libs" >> "$GITHUB_ENV"
 printf 'JAVA_HOME=%s\nPLAYWRIGHT_BROWSERS_PATH=%s\nAMIS_PROBE_COMPILER_JAR=%s\n' "$JAVA_HOME" "$PLAYWRIGHT_BROWSERS_PATH" "$work/compiler.jar" >> "$GITHUB_ENV"
