@@ -1,0 +1,24 @@
+name: AMIS CI toolchain image
+on:
+  push:
+    branches: [ci/amis-toolchain-image]
+    paths: ['scripts/ci-toolchain/**', '.github/workflows/amis-toolchain-image.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Stage pinned tools and publish
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-toolchain/publish.sh
