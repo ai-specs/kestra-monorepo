@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p /browser-libs
-shopt -s nullglob
-binaries=(/ms-playwright/chromium-*/chrome-linux*/chrome /ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell)
-[[ ${#binaries[@]} == 2 ]]
+mapfile -t binaries < <(find /ms-playwright -type f \( -name chrome -o -name chrome-headless-shell \) | sort)
+if [[ ${#binaries[@]} != 2 || ${binaries[0]} != */chrome || ${binaries[1]} != */chrome-headless-shell ]]; then
+  printf 'Expected one Chromium executable and one headless shell; found: %s\n' "${binaries[@]}" >&2
+  exit 1
+fi
 for binary in "${binaries[@]}"; do
   deps=$(ldd "$binary")
   [[ "$deps" != *'not found'* ]]
