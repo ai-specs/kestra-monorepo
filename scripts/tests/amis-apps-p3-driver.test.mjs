@@ -343,3 +343,18 @@ test('reopened tree retains exact cancelled-stream limitation without issuing an
  assert.throws(()=>classifyP3Diagnostics({integrity:['lost'],events:input.events},{base,browser:result}))
  assert.equal(classifyP3Diagnostics({integrity:[],events:input.events},{base,browser:result}).errors.length,1)
 })
+
+test('an unfinished original Playwright response fails within the evidence deadline',async()=>{
+ const {EventEmitter}=await import('node:events')
+ const {captureP3Bodies}=await import('../amis-apps-p3-browser-driver.mjs')
+ const page=new EventEmitter(),frame={};page.mainFrame=()=>frame
+ const base='http://127.0.0.1:18139',url=base+'/example/flow/editor-api/file'
+ const request={method:()=> 'GET',url:()=>url,frame:()=>frame}
+ const capture=captureP3Bodies(page,base,{timeoutMs:20})
+ try{
+  page.emit('request',request)
+  page.emit('response',{request:()=>request,url:()=>url,status:()=>200,finished:()=>new Promise(()=>{}),body:()=>assert.fail('unfinished response is not evidence')})
+  const event={kind:'request',method:'GET',url,documentId:'doc',requestId:'request'}
+  await assert.rejects(capture.read(event,[event]),/Original Playwright response body did not complete/)
+ }finally{capture.dispose()}
+})

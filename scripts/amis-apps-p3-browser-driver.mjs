@@ -272,7 +272,7 @@ async function click(adapter,text,kind){return adapter.click(await adapter.evalu
 const parsedFileReads=new WeakMap()
 // Subscribe before login/navigation. Capture at response time, not after a
 // later document may have replaced the editor. Never issue a replacement GET.
-export function captureP3Bodies(page,base){
+export function captureP3Bodies(page,base,{timeoutMs=45000}={}){
  const requests=new Map(),bodies=new Map()
  const onRequest=request=>{
   if(request.method()!=='GET'||!request.url().startsWith(base+'/'))return
@@ -302,7 +302,12 @@ export function captureP3Bodies(page,base){
    assert.equal(candidates.length,rows.length,'Ambiguous editor request history')
    const request=candidates[rows.indexOf(matches[0])]
    assert(bodies.has(request),'Missing original Playwright response')
-   return bodies.get(request)
+   let timer
+   try {
+    return await Promise.race([bodies.get(request),new Promise((_,reject)=>{
+     timer=setTimeout(()=>reject(Error('Original Playwright response body did not complete before the P3 deadline')),timeoutMs)
+    })])
+   }finally{clearTimeout(timer)}
   },
   dispose(){page.off('request',onRequest);page.off('response',onResponse);requests.clear();bodies.clear()}
  }
