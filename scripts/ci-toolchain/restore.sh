@@ -2,7 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
 image=$(cat "$root/image.lock")
-[[ "$image" =~ ^ghcr\.io/ai-specs/kestra-amis-toolchain@sha256:[a-f0-9]{64}$ ]]
+[[ "$image" =~ ^ghcr\.io/ai-specs/kestra-amis-ci-tools@sha256:[a-f0-9]{64}$ ]]
 [[ $(uname -m) == x86_64 && $(uname -s) == Linux ]]
 work=$(mktemp -d "$RUNNER_TEMP/amis-tools.XXXXXX")
 container=''
@@ -11,6 +11,7 @@ trap cleanup EXIT
 docker pull "$image"
 container=$(docker create "$image")
 docker cp "$container:/tools/." "$work"
+printf '%s  %s\n' 01e63084f1b466f5202aee78f3b7a7a19a1900c1bc8b35985284a21e741784f0 "$work/compiler.jar" | sha256sum -c -
 docker rm "$container" >/dev/null
 container=''
 mkdir -p .work/amis-ci-browser
@@ -28,4 +29,4 @@ try {const page=await browser.newPage();await page.goto('data:text/html,<title>t
 finally {await browser.close();}
 JS
 printf '%s\n' "$JAVA_HOME/bin" >> "$GITHUB_PATH"
-printf 'JAVA_HOME=%s\nPLAYWRIGHT_BROWSERS_PATH=%s\n' "$JAVA_HOME" "$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+printf 'JAVA_HOME=%s\nPLAYWRIGHT_BROWSERS_PATH=%s\nAMIS_PROBE_COMPILER_JAR=%s\n' "$JAVA_HOME" "$PLAYWRIGHT_BROWSERS_PATH" "$work/compiler.jar" >> "$GITHUB_ENV"
