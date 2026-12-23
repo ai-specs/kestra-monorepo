@@ -120,7 +120,8 @@ for(const name of names){
  const [runner,...args]=process.platform==='darwin'?['/usr/bin/caffeinate','-i','act']:['act']
  const executor=linux?['-P','ubuntu-24.04='+runnerImage,'--container-architecture',platform,'--network','host','--pull=false',
    '--container-options',`--mount type=bind,source=${dir},target=${dir} --mount type=bind,source=${inputs},target=${inputs},readonly`]:['-P','ubuntu-24.04=-self-hosted']
- const proc=spawnSync(runner,[...args,'push','-W',yaml,...executor,'--no-cache-server','--secret-file','/dev/null','--env-file','/dev/null','--var-file','/dev/null',...cacheEnv,'--env','LOCAL_DIR='+dir,'--env','LOCAL_REPO='+repo,'--rm'],{cwd:dir,stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,HOME:process.env.HOME,LANG:'en_US.UTF-8'}})
+ // act mounts its own cwd. Keep it distinct from the explicit Linux checkout mount.
+ const proc=spawnSync(runner,[...args,'push','-W',yaml,...executor,'--no-cache-server','--secret-file','/dev/null','--env-file','/dev/null','--var-file','/dev/null',...cacheEnv,'--env','LOCAL_DIR='+dir,'--env','LOCAL_REPO='+repo,'--rm'],{cwd:linux?base:dir,stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,HOME:process.env.HOME,LANG:'en_US.UTF-8'}})
  closeSync(fd)
  let verified=false
  if(proc.status===0){
