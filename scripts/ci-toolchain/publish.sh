@@ -11,7 +11,7 @@ tar -xf "$work/jdk.tar.gz" -C "$work/context/jdk" --strip-components=1
 npm ci --prefix "$root/browser-client" --ignore-scripts --no-audit --no-fund
 mv "$root/browser-client/node_modules" "$work/context/browser-client"
 printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-image=ghcr.io/ai-specs/kestra-amis-toolchain
+image=ghcr.io/ai-specs/kestra-amis-ci-tools
 DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f "$root/Tools.Dockerfile" -t "$image:$GITHUB_SHA" "$work/context"
 docker push "$image:$GITHUB_SHA"
 docker image inspect "$image:$GITHUB_SHA" --format '{{index .RepoDigests 0}}' | tee -a "$GITHUB_STEP_SUMMARY"
