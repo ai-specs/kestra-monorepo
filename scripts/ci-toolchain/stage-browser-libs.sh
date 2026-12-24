@@ -25,3 +25,11 @@ exec "$here/$(basename -- "$0").real" "$@"
 WRAP
   chmod +x "$binary"
 done
+
+# NSS loads these modules dynamically on the first HTTPS connection. ldd on
+# Chromium alone cannot find them. Keep the modules with their same-image NSS.
+for module in libsoftokn3.so libfreebl3.so libfreeblpriv3.so libnssckbi.so libnssdbm3.so; do
+  path=$(find /usr/lib -name "$module" -print -quit)
+  test -n "$path"
+  cp -L "$path" "/browser-libs/$module"
+done
