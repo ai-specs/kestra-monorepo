@@ -112,12 +112,13 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
   }
   async function deny(client,path,method,body,revision,{statuses=[403],code,invalidTenant=false,windowMs=fixture.effectsWindowMs??5000,contentType='application/json'}={}) {
     assert(windowMs>=5000&&windowMs<=60000,'bounded delayed-effect window required')
-    const before=securitySnapshot(),started=performance.now()
+    const before=securitySnapshot()
     const evidence={expectedStatuses:statuses,expectedCode:code,before:before.hash,beforeSources:before.sources,windowMs,samples:[]}
     await step('before-denied-request',evidence)
     let result,requestFailure
     try{result=await request(client,path,method,body,revision,{contentType});evidence.status=result.status;evidence.code=result.value?.error??result.value?.code}
     catch(error){requestFailure=error;evidence.requestError=safe(error)}
+    const started=performance.now()
     // Persist response failure AND all delayed hashes rather than throwing early.
     await step('denied-response',evidence)
     const observe=()=>{const current=securitySnapshot();evidence.samples.push({elapsedMs:Math.ceil(performance.now()-started),hash:current.hash,sources:current.sources})}
@@ -247,7 +248,12 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
     }
     await recordAudit(evidence)
   }
-  const auditDeniedReads=(client,paths,verifyBody)=>auditDenials(client,paths.map((path,id)=>({id,method:'GET',path})),[403],verifyBody)
+  const auditDeniedReads=async(client,paths,verifyBody)=>{
+    for(const path of paths){
+      const result=await deny(client,path,'GET',undefined,undefined,{statuses:[403]})
+      verifyBody(result.responseValue,path)
+    }
+  }
   const legacyRoutes=(serial=false)=>check('legacy-write-api-removed',async()=>{
     const client=await manager()
     await quiesceBusiness('legacy-write-api-removed')
@@ -1154,7 +1160,8 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
       finally{await restore(id+'-recovered-flow-source',async()=>{await write(original.source);assert.equal((await get(client,path+'?source=true')).source,original.source);await quiesceBusiness(id+'-after-recovery')})}
     })
   }
-  await legacyRoutes()
+  // The continuous pilot is not equivalent on runners that miss its sample budget.
+  await legacyRoutes(true)
   await dependencyFault('directory-unavailable','rbac_application_group_state')
   await dependencyFault('policy-unavailable','rbac_application_group_state')
 
