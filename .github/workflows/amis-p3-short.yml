@@ -6,7 +6,7 @@ on:
         description: P3 diagnostic case group
         required: true
         type: choice
-        options: [refresh, conflict, cancel]
+        options: [refresh, conflict, cancel, full]
       expected_sha:
         description: Reviewed main commit
         required: true
@@ -19,7 +19,7 @@ jobs:
   p3-short:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: ${{ inputs.profile == 'full' && 35 || 18 }}
     steps:
       - uses: actions/checkout@v4
         with:

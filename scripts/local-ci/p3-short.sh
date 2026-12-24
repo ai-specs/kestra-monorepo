@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-profile=${1:?Use refresh, conflict or cancel}
-case "$profile" in refresh|conflict|cancel) ;; *) exit 2;; esac
+profile=${1:?Use refresh, conflict, cancel or full}
+case "$profile" in refresh|conflict|cancel|full) ;; *) exit 2;; esac
 [[ $(git branch --show-current) == main && -z $(git status --porcelain) ]]
 sha=$(git rev-parse HEAD)
 inputs=$(cd "${LOCAL_INPUTS:-.work/local-ci-inputs}" && pwd -P)
@@ -12,6 +12,7 @@ prepared=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1]))
 case $(docker info --format '{{.Architecture}}') in
   arm64|aarch64) platform=linux/arm64;; amd64|x86_64) platform=linux/amd64;; *) exit 2;;
 esac
+case "${P3_PLATFORM:-$platform}" in linux/amd64|linux/arm64) platform=${P3_PLATFORM:-$platform};; *) exit 2;; esac
 mkdir -p .work
 work=$(mktemp -d "$root/.work/p3-short-act.XXXXXX")
 printf 'sha=%s platform=%s profile=%s evidence=%s\n' "$sha" "$platform" "$profile" "$work"

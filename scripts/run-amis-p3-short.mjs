@@ -10,7 +10,7 @@ const cases = new Map([
   ['conflict', ['B-two-sessions-conflict-preserves-losing-draft']],
   ['cancel', ['A-invalid-schema-save-has-no-delayed-effects', 'B-runtime-only-account-cannot-use-editor', 'B-target-substitution-and-csrf-denied-without-effects']],
 ])
-assert(cases.has(profile), 'Unknown short profile')
+assert(profile === 'full' || cases.has(profile), 'Unknown short profile')
 const prepared = JSON.parse(readFileSync(process.argv[3] ?? '.work/amis-p0-inputs/runner-options.json'))
 const lock = JSON.parse(readFileSync('deployment/amis-apps-release.json'))
 assert.equal(prepared.prepared, true)
@@ -20,5 +20,5 @@ const report = await runAmisP3({
   directory:resolve('.work/p3-short-run'), port:18149, caseIds:cases.get(profile),
   selected:{...prepared.selected,rootCommit}, probeJar:prepared.probeJar,
   browser:{driver:'playwright',playwrightModule:resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs')},
-}, {diagnosticSubset:true})
-console.log(JSON.stringify({rootCommit,profile,scope:'diagnostic-only',summary:report.summary,resources:report.resources}))
+}, {diagnosticSubset:profile !== 'full'})
+console.log(JSON.stringify({rootCommit,profile,scope:profile === 'full' ? 'standalone-p3' : 'diagnostic-only',summary:report.summary,resources:report.resources}))

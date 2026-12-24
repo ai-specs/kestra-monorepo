@@ -24,3 +24,5 @@ AMIS 正式本地入口仍为 `npm run ci:local:amis`（全量入口 `npm run ci
 - `npm run ci:tools:pin -- <image@digest>` 在核对发布成功及摘要后显式运行；双平台检查通过才替换本地 `image.lock`。review 锁改动并以同 SHA 做两端短验。`pin` 不自动提交、推送或触发测试；短验不算正式通过。
 
 P3 定向诊断：在干净且受信任的 `main` 运行 `LOCAL_INPUTS=<已验证准备目录> npm run ci:local:amis:p3-short -- refresh`（或 `conflict`、`cancel`）。远端用 `amis-p3-short.yml` 手动派发 `main`，指定相同 `profile` 与 `expected_sha`。两端执行同一业务用例；本地使用校验过的准备输入，远端按锁重新准备。诊断执行成功不代表正式 P3 报告完成；保留对应证据目录，不用子集替代完整门。
+
+`P3_PLATFORM=linux/amd64` 显式对齐远端架构（本机需已有相应 runner 镜像；默认仍按 Docker 架构选择）。`full` 在两端运行完整 P3 正式报告校验，但不执行 P0–P2、P4，也不替代完整交付门。远端预算上限 35 分钟，覆盖产物准备及 19 项原有用例并保留证据；出现明确失败时不重跑其他阶段。
