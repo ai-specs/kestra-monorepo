@@ -46,7 +46,7 @@ jobs:
         run: node scripts/run-amis-p3-short.mjs "$P3_PROFILE"
       - name: Stage bounded diagnostic evidence
         if: always() && hashFiles('.work/p3-short-run/report.json') != ''
-        run: node scripts/stage-amis-p2-evidence.mjs .work/p3-short-run .work/p3-short-public
+        run: node scripts/stage-amis-p2-evidence.mjs "$PWD/.work/p3-short-run" "$PWD/.work/p3-short-public"
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('.work/p3-short-public/report.json') != ''
         with:
