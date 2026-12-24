@@ -117,7 +117,7 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
   classifications.push({id:event.id,kind:'completed-directory-response-with-rendered-children',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
  }
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
-  const proof=browser?.checks?.filter(row=>['canonical-editor','logout-switch-account','other-file-denied','refresh-canonical-editor','editor-reload-readback'].includes(row.id)&&row.status==='passed').map(row=>row.observation?.initialFile).find(value=>value?.fileRead?.requestId===event.requestId&&value.fileRead.documentId===event.documentId)
+  const proof=browser?.checks?.filter(row=>['canonical-editor','logout-switch-account','other-file-denied','refresh-canonical-editor','editor-reload-readback'].includes(row.id)&&row.status==='passed').flatMap(row=>[row.observation?.initialFile,row.observation?.comparisonFile]).find(value=>value?.fileRead?.requestId===event.requestId&&value.fileRead.documentId===event.documentId)
   const read=proof?.fileRead
   if(!read||read.requestId!==event.requestId||read.documentId!==event.documentId||base+read.path!==event.url)continue
   const response=events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
@@ -395,9 +395,21 @@ async function openFile(adapter,scenario,path=scenario.namespaceFile){
   adapter.p3TreeReads.push(proof)
  }
  await adapter.waitForFunction(target=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>(node.getAttribute('aria-label')??node.textContent.trim())===target),path)
+ const startedAt=Date.now()
  await click(adapter,path,'tree');await adapter.waitForFunction(target=>Boolean(document.querySelector('.toolbar strong')?.textContent.includes(target)&&document.querySelector('input[name="title"]')),path)
  await openP3CodeThroughUi(adapter)
- const state=await readP3EditorThroughUi(adapter);assert(state.draft);return {observation:state,schema:JSON.parse(state.draft)}
+ const state=await readP3EditorThroughUi(adapter);assert(state.draft)
+ let comparisonFile
+ if(adapter.p3Wire){
+  const pathQuery=`/${scenario.namespace}/${scenario.flowId}/editor-api/file?`+new URLSearchParams({namespace:scenario.namespace,path})
+  const {events}=await adapter.diagnostics()
+  const event=events.filter(row=>row.kind==='http-response'&&row.method==='GET'&&row.status===200&&new URL(row.url).pathname+new URL(row.url).search===pathQuery&&atTime(row)>=startedAt).at(-1)
+  assert(event,'Actual comparison file response required')
+  const fileRead=await readP3UiResponse(adapter,event,new URL(event.url).origin)
+  assertP3NativeCodeContent(state.draft,fileRead.body.text)
+  comparisonFile={fileRead,draft:state.draft}
+ }
+ return {observation:state,schema:JSON.parse(state.draft),comparisonFile}
 }
 export async function openP3VisualThroughUi(adapter){
  const selector=await adapter.evaluate(()=>{
@@ -527,7 +539,7 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
     await step('read-only-editor',async()=>{const opened=await openFile(adapter,scenario),file=await request({},200);assert.equal(file.body.canWrite,false);assert(opened.observation.buttons.find(row=>row.text==='Save')?.disabled);return effects('readonly-save',async()=>({denied:await request({method:'PUT',etag:file.body.etag,body:JSON.stringify({...opened.schema,title})},403)}))})
    }else if(name==='exact-file-update-does-not-authorize-other-file'){
     await step('allowed-home-save',async()=>{const opened=await openFile(adapter,scenario);const submitted=await jsonDraft({...opened.schema,title});const response=await actualPut(adapter,options,submitted);report.requests.push(response);assert.equal(response.status,200);return readback(scenario.namespaceFile,title)})
-    await step('other-file-denied',async()=>{await adapter.goto(options.base+editorPath);const initial=adapter.p3Wire?await openFile(adapter,scenario):null;const initialFile=initial?{fileRead:parsedFileReads.get(adapter),draft:initial.observation.draft}:null;await openFile(adapter,scenario,scenario.otherNamespaceFile);const other=await request({path:scenario.otherNamespaceFile},200);assert.equal(other.body.canWrite,false);const denied=await effects('other-file-save',()=>request({path:scenario.otherNamespaceFile,method:'PUT',etag:other.body.etag,body:JSON.stringify({...JSON.parse(other.body.text),title})},403));return initialFile?{...denied,initialFile}:denied})
+    await step('other-file-denied',async()=>{await adapter.goto(options.base+editorPath);const initial=adapter.p3Wire?await openFile(adapter,scenario):null;const initialFile=initial?{fileRead:parsedFileReads.get(adapter),draft:initial.observation.draft}:null;const {comparisonFile}=await openFile(adapter,scenario,scenario.otherNamespaceFile);const other=await request({path:scenario.otherNamespaceFile},200);assert.equal(other.body.canWrite,false);const denied=await effects('other-file-save',()=>request({path:scenario.otherNamespaceFile,method:'PUT',etag:other.body.etag,body:JSON.stringify({...JSON.parse(other.body.text),title})},403));return initialFile?{...denied,initialFile,comparisonFile}:denied})
    }else if(name==='revocation-refresh-logout-and-account-switch'){
     if(adapter.waitUntilIdle)await adapter.waitUntilIdle()
     await step('before-revocation',()=>request({},200));await step('real-revocation',()=>rpc('revoke'))
