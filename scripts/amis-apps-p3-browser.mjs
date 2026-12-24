@@ -41,13 +41,14 @@ export function p3Control({kind, text}) {
   return 'html > ' + parts.join(' > ')
 }
 
-export async function p3FileRequest({namespace, flowId, targetNamespace, path, method = 'GET', body, etag, csrf = true, kind = 'file'}) {
+export async function p3FileRequest({namespace, flowId, targetNamespace, path, method = 'GET', body, etag, csrf = true, kind = 'file', acceptanceRequestId}) {
   if (!['GET', 'PUT'].includes(method)) throw Error('Unsupported editor test operation')
   if (!['file', 'tree'].includes(kind) || kind !== 'file' && method !== 'GET') throw Error('Unsupported editor endpoint operation')
   for (const value of [namespace, targetNamespace]) if (!/^[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*$/.test(value)) throw Error('Explicit namespace required')
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(flowId)) throw Error('Explicit Flow required')
   const url = `/${namespace}/${flowId}/editor-api/${kind}?` + new URLSearchParams({namespace: targetNamespace, path})
   const headers = {}
+  if (acceptanceRequestId) headers['X-Acceptance-Request-Id'] = acceptanceRequestId
   if (method === 'PUT') {
     headers['Content-Type'] = 'application/json'
     if (etag !== undefined) headers['If-Match'] = etag

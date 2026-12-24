@@ -1,3 +1,4 @@
+import {startP3WireCapture} from './amis-apps-p3-wire-body.mjs'
 import {launchChromium} from './ci-toolchain/launch-chromium.mjs'
 import assert from 'node:assert/strict'
 import {classifyAccessControlDiagnostics} from './access-control-browser-diagnostics.mjs'
@@ -34,7 +35,9 @@ export function bindP3Requests(requests,events,base){
  return requests.map(value=>{
   const explicit=value.requestId!==undefined||value.documentId!==undefined
   if(explicit)assert(value.requestId&&value.documentId,'P3 exact browser source changed')
-  const candidates=events.filter(event=>['http-response','http-error'].includes(event.kind)&&event.method===value.method&&event.url===base+value.path&&event.status===value.status&&!used.has(event.requestId+'@'+event.documentId)
+  const tagged=value.acceptanceRequestId&&events.filter(row=>row.kind==='request'&&row.acceptanceRequestId===value.acceptanceRequestId)
+  if(tagged)assert.equal(tagged.length,1,'Unique tagged browser request required')
+  const candidates=events.filter(event=>['http-response','http-error'].includes(event.kind)&&event.method===value.method&&event.url===base+value.path&&event.status===value.status&&(!tagged||event.requestId===tagged[0].requestId&&event.documentId===tagged[0].documentId)&&!used.has(event.requestId+'@'+event.documentId)
    &&(explicit?event.requestId===value.requestId&&event.documentId===value.documentId:!reserved.has(event.requestId+'@'+event.documentId)))
   assert(candidates.length,'P3 exact browser source changed')
   if(explicit)assert.equal(candidates.length,1,'P3 exact browser source changed')
@@ -105,18 +108,27 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
   const response=events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
   if(!response||!events.some(row=>row.kind==='request'&&same(row,event)))continue
   try{
-   const url=new URL(event.url);assert(url.pathname.endsWith('/editor-api/tree'));assert.notEqual(url.searchParams.get('path'),'/')
+   const url=new URL(event.url);assert(url.pathname.endsWith('/editor-api/tree'));assert(url.searchParams.get('path'))
    assert.equal(hash(proof.responseText),proof.responseSha256);assert.deepEqual(JSON.parse(proof.responseText),proof.body)
    assert(Array.isArray(proof.body)&&proof.body.length)
-   assert(proof.tree.some(node=>node.text==='▸ '+url.searchParams.get('path')&&node.expanded==='true'))
+   if(url.searchParams.get('path')!=='/')assert(proof.tree.some(node=>node.text==='▸ '+url.searchParams.get('path')&&node.expanded==='true'))
    for(const entry of proof.body)assert(proof.tree.some(node=>node.text===(entry.directory?'▸ ':'')+entry.path))
   }catch{continue}
   classifications.push({id:event.id,kind:'completed-directory-response-with-rendered-children',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
  }
+ for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
+  const proof=browser?.checks?.filter(row=>['canonical-editor','logout-switch-account','other-file-denied','revoked-relogin'].includes(row.id)&&row.status==='passed').map(row=>row.observation?.initialFile).find(value=>value?.fileRead?.requestId===event.requestId&&value.fileRead.documentId===event.documentId)
+  const read=proof?.fileRead
+  if(!read||read.requestId!==event.requestId||read.documentId!==event.documentId||base+read.path!==event.url)continue
+  const response=events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
+  if(!response||!events.some(row=>row.kind==='request'&&same(row,event)&&row.method==='GET'))continue
+  try{assert.equal(hash(read.responseText),read.responseSha256);assert.deepEqual(JSON.parse(read.responseText),read.body);assertP3NativeCodeContent(proof.draft,read.body.text)}catch{continue}
+  classifications.push({id:event.id,kind:'completed-initial-file-response-with-rendered-draft',requestId:event.requestId,documentId:event.documentId,responseEventId:response.id})
+ }
  const refreshCheck=browser?.checks?.find(row=>row.id==='refresh-canonical-editor'&&row.status==='passed'),refreshProof=refreshCheck?.observation
  for(const event of events.filter(row=>row.kind==='request-failed'&&row.cancelled===true&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
   const proof=refreshProof?.fileRead
-  if(!proof||base+proof.path!==event.url||!Number.isFinite(refreshCheck.startedAt)||!Number.isFinite(refreshCheck.completedAt)||Date.parse(event.observedAt)<=refreshCheck.startedAt||Date.parse(event.observedAt)>=refreshCheck.completedAt)continue
+  if(!proof||proof.requestId!==event.requestId||proof.documentId!==event.documentId||base+proof.path!==event.url||!Number.isFinite(refreshCheck.startedAt)||!Number.isFinite(refreshCheck.completedAt)||Date.parse(event.observedAt)<=refreshCheck.startedAt||Date.parse(event.observedAt)>=refreshCheck.completedAt)continue
   const response=events.find(row=>row.kind==='http-response'&&same(row,event)&&row.status===200)
   const original=events.find(row=>row.kind==='request'&&same(row,event)&&row.method==='GET')
   if(!response||!original||Date.parse(response.observedAt)>Date.parse(event.observedAt))continue
@@ -315,9 +327,12 @@ export function captureP3Bodies(page,base,{timeoutMs=45000}={}){
 export async function readP3UiResponse(adapter,event,base){
  assert(event.kind==='http-response'&&event.method==='GET'&&event.status===200&&event.requestId&&event.documentId)
  const url=new URL(event.url);assert.equal(url.origin,base)
- const response=adapter.playwrightBodies?
-  {body:await adapter.playwrightBodies.read(event,(await adapter.diagnostics()).events),base64Encoded:false}:
-  await adapter.responseBody(event.requestId)
+ let response
+ if(adapter.playwrightBodies){
+  const {events}=await adapter.diagnostics()
+  const original=events.find(row=>row.kind==='request'&&row.method==='GET'&&row.requestId===event.requestId&&row.documentId===event.documentId&&row.url===event.url)
+  response={body:(await adapter.p3Wire?.read(event,original)) ?? await adapter.playwrightBodies.read(event,events),base64Encoded:false}
+ }else response=await adapter.responseBody(event.requestId)
  assert(typeof response.body==='string'&&typeof response.base64Encoded==='boolean','Actual UI response body required')
  const responseText=response.base64Encoded?Buffer.from(response.body,'base64').toString('utf8'):response.body
  const body=JSON.parse(responseText)
@@ -359,7 +374,7 @@ async function openFile(adapter,scenario,path=scenario.namespaceFile){
   assert(responses.length>0,'Actual file read response required')
   const response=responses.at(-1),file=adapter.playwrightBodies?await readP3UiResponse(adapter,response,new URL(response.url).origin):await adapter.evaluate(p3FileRequest,{namespace:scenario.namespace,targetNamespace:scenario.namespace,flowId:scenario.flowId,path})
   assert.equal(file.status,200);assertP3NativeCodeContent(opened.observation.draft,file.body.text)
-  const readRequest={method:'GET',path:urlPath,status:200,expectedStatuses:[200],requestId:response.requestId,documentId:response.documentId,body:file.body}
+  const readRequest={method:'GET',path:urlPath,status:200,expectedStatuses:[200],requestId:response.requestId,documentId:response.documentId,body:file.body,responseText:file.responseText,responseSha256:file.responseSha256}
   parsedFileReads.set(adapter,{...readRequest,draft:opened.observation.draft,etag:file.body.etag,completedAt})
   return opened
  }
@@ -438,8 +453,9 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
   catch(error){row.status='failed';row.error=String(error.message);report.failure={phase:id,message:row.error};throw error}
  }
  const request=async(input,status)=>{
-  const value=await adapter.evaluate(p3FileRequest,{namespace:scenario.namespace,flowId:scenario.flowId,targetNamespace:scenario.namespace,path:scenario.namespaceFile,...input})
-  report.requests.push({...value,expectedStatuses:Array.isArray(status)?status:[status]});assert((Array.isArray(status)?status:[status]).includes(value.status));return value
+  const acceptanceRequestId='root-ui-'+randomBytes(12).toString('hex')
+  const value=await adapter.evaluate(p3FileRequest,{namespace:scenario.namespace,flowId:scenario.flowId,targetNamespace:scenario.namespace,path:scenario.namespaceFile,...input,acceptanceRequestId})
+  report.requests.push({...value,acceptanceRequestId,expectedStatuses:Array.isArray(status)?status:[status]});assert((Array.isArray(status)?status:[status]).includes(value.status));return value
  }
  const effects=async(label,operation)=>{
   const before=await rpc('effects-before',{label});assert(before.observationId)
@@ -467,7 +483,15 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
    await step('runtime-positive',async()=>{await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});const stored=await rpc('read-file',{namespace:scenario.namespace,path:scenario.namespaceFile});return runtime(JSON.parse(stored.text).title)})
    await step('management-denied',async()=>{await adapter.goto(options.base+editorPath);return effects('runtime-only',()=>request({},403))})
   }else{
-   await step('canonical-editor',async()=>{await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});return adapter.evaluate(p3EditorObservation)})
+   await step('canonical-editor',async()=>{
+    await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});
+    const state=await adapter.evaluate(p3EditorObservation)
+    if(adapter.p3Wire&&['target-substitution-and-csrf-denied-without-effects','invalid-schema-save-has-no-delayed-effects','readonly-account-opens-but-cannot-save','revocation-refresh-logout-and-account-switch'].includes(name)){
+     const opened=await openFile(adapter,scenario)
+     state.initialFile={fileRead:parsedFileReads.get(adapter),draft:opened.observation.draft}
+    }
+    return state
+   })
    if(name==='complete-list-filters-exact-file-read-scope'){
     const toggle=await adapter.evaluate(()=>[...document.querySelectorAll('.toolbar button')].find(node=>node.textContent.trim()==='Files'&&node.getAttribute('aria-expanded')==='false')?.textContent.trim()??null)
     if(toggle)await click(adapter,toggle)
@@ -493,19 +517,24 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
      && [...document.querySelectorAll('.toolbar button')].some(node=>node.getAttribute('aria-label')==='Reload'&&!node.disabled));
     await step('invalid-json-root',()=>effects('invalid-schema',async()=>{const opened=await request({},200);return [await request({method:'PUT',etag:opened.body.etag,body:'{"type":'},400),await request({method:'PUT',etag:opened.body.etag,body:'{"type":"form"}'},400)]}))
    }else if(name==='complete-list-filters-exact-file-read-scope'){
-    await step('file-tree-filter',async()=>{const directory=scenario.namespaceFile.slice(0,scenario.namespaceFile.lastIndexOf('/'));const parts=directory.split('/').filter(Boolean);let target='';for(const part of parts){target+='/'+part;await adapter.waitForFunction(path=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>(node.getAttribute('aria-label')??node.textContent.trim())==='▸ '+path),target);await click(adapter,'▸ '+target,'tree')}await adapter.waitForFunction(path=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>(node.getAttribute('aria-label')??node.textContent.trim())===path),scenario.namespaceFile);const state=await adapter.evaluate(p3EditorObservation);assert(state.tree.some(row=>row.text===scenario.namespaceFile));assert(!state.tree.some(row=>row.text===scenario.otherNamespaceFile));return state})
+    await step('file-tree-filter',async()=>{const directory=scenario.namespaceFile.slice(0,scenario.namespaceFile.lastIndexOf('/'));const parts=directory.split('/').filter(Boolean);let target='';for(const part of parts){target+='/'+part;await adapter.waitForFunction(path=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>(node.getAttribute('aria-label')??node.textContent.trim())==='▸ '+path),target);const startedAt=Date.now();await click(adapter,'▸ '+target,'tree');
+     await adapter.waitForFunction(path=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>(node.getAttribute('aria-label')??node.textContent.trim())==='▸ '+path&&node.getAttribute('aria-expanded')==='true'),target);
+     const path=prefix+'/editor-api/tree?'+new URLSearchParams({namespace:scenario.namespace,path:target});
+     const {events}=await adapter.diagnostics();const event=events.filter(row=>row.kind==='http-response'&&row.method==='GET'&&row.url===options.base+path&&row.status===200&&atTime(row)>=startedAt).at(-1);
+     assert(event,'Actual directory expansion response required');
+     const proof=await readP3UiResponse(adapter,event,options.base);proof.tree=(await adapter.evaluate(p3EditorObservation)).tree;adapter.p3TreeReads.push(proof)}await adapter.waitForFunction(path=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>(node.getAttribute('aria-label')??node.textContent.trim())===path),scenario.namespaceFile);const state=await adapter.evaluate(p3EditorObservation);assert(state.tree.some(row=>row.text===scenario.namespaceFile));assert(!state.tree.some(row=>row.text===scenario.otherNamespaceFile));return state})
    }else if(name==='readonly-account-opens-but-cannot-save'){
     await step('read-only-editor',async()=>{const opened=await openFile(adapter,scenario),file=await request({},200);assert.equal(file.body.canWrite,false);assert(opened.observation.buttons.find(row=>row.text==='Save')?.disabled);return effects('readonly-save',async()=>({denied:await request({method:'PUT',etag:file.body.etag,body:JSON.stringify({...opened.schema,title})},403)}))})
    }else if(name==='exact-file-update-does-not-authorize-other-file'){
     await step('allowed-home-save',async()=>{const opened=await openFile(adapter,scenario);const submitted=await jsonDraft({...opened.schema,title});const response=await actualPut(adapter,options,submitted);report.requests.push(response);assert.equal(response.status,200);return readback(scenario.namespaceFile,title)})
-    await step('other-file-denied',async()=>{await adapter.goto(options.base+editorPath);await openFile(adapter,scenario,scenario.otherNamespaceFile);const other=await request({path:scenario.otherNamespaceFile},200);assert.equal(other.body.canWrite,false);return effects('other-file-save',()=>request({path:scenario.otherNamespaceFile,method:'PUT',etag:other.body.etag,body:JSON.stringify({...JSON.parse(other.body.text),title})},403))})
+    await step('other-file-denied',async()=>{await adapter.goto(options.base+editorPath);const initial=adapter.p3Wire?await openFile(adapter,scenario):null;const initialFile=initial?{fileRead:parsedFileReads.get(adapter),draft:initial.observation.draft}:null;await openFile(adapter,scenario,scenario.otherNamespaceFile);const other=await request({path:scenario.otherNamespaceFile},200);assert.equal(other.body.canWrite,false);const denied=await effects('other-file-save',()=>request({path:scenario.otherNamespaceFile,method:'PUT',etag:other.body.etag,body:JSON.stringify({...JSON.parse(other.body.text),title})},403));return initialFile?{...denied,initialFile}:denied})
    }else if(name==='revocation-refresh-logout-and-account-switch'){
     if(adapter.waitUntilIdle)await adapter.waitUntilIdle()
     await step('before-revocation',()=>request({},200));await step('real-revocation',()=>rpc('revoke'))
     await step('revoked-file',()=>effects('revoked-file',()=>request({},[401,403])))
     await step('revoked-relogin',async()=>{const current=await login(adapter,options,account,onIdentity);report.identities.push(current);return request({},403)})
     await step('real-refresh-refusal',async()=>{const receipt=await rpc('refresh');assert.equal(receipt.status,options.expectedRefreshStatus??400);if(receipt.status===400)assert.equal(receipt.error,'invalid_grant');return receipt})
-    await step('logout-switch-account',async()=>{assert(switchAccount,'Private switchAccount is required');const next=await login(adapter,options,switchAccount,onIdentity);assert.notEqual(next.subject,account.username);report.identities.push(next);await adapter.waitForFunction(()=>Boolean(document.querySelector('[role="treeitem"]')));return {identity:next,file:await request({},200)}})
+    await step('logout-switch-account',async()=>{assert(switchAccount,'Private switchAccount is required');const next=await login(adapter,options,switchAccount,onIdentity);assert.notEqual(next.subject,account.username);report.identities.push(next);await adapter.waitForFunction(()=>Boolean(document.querySelector('[role="treeitem"]')));const initialFile=adapter.p3Wire?await openFile(adapter,scenario):null;return {identity:next,file:await request({},200),...(initialFile?{initialFile:{fileRead:parsedFileReads.get(adapter),draft:initialFile.observation.draft}}:{})}})
    }else throw Error('Unimplemented fixed P3 case')
   }
   report.completed=true;await record(report);return report
@@ -516,6 +545,30 @@ function outputDirectory(options){
  mkdirSync(options.outputDirectory,{recursive:true,mode:0o700})
  assert(realpathSync(options.outputDirectory).startsWith(realpathSync(join(root,'.work'))+'/'))
 }
+  // Preserve exact bytes for a cancelled root-tree read before leaving the
+  // document. The rendered nodes, not the HTTP header, corroborate the body.
+async function observeRootTree(adapter,options){
+   if(!adapter.p3Wire)return
+   const {events}=await adapter.diagnostics()
+   const nav=events.filter(row=>row.kind==='document-navigation').at(-1)
+   for(const event of events.filter(row=>row.kind==='request-failed'&&row.documentId===nav?.documentId&&row.cancelled&&row.message==='net::ERR_ABORTED'&&row.method==='GET')){
+    const url=new URL(event.url)
+    if(url.origin!==options.base||!url.pathname.endsWith('/editor-api/tree')||url.searchParams.get('path')!=='/')continue
+    const original=events.find(row=>row.kind==='request'&&row.requestId===event.requestId&&row.documentId===event.documentId&&row.url===event.url)
+    const response=events.find(row=>row.kind==='http-response'&&row.requestId===event.requestId&&row.documentId===event.documentId&&row.url===event.url&&row.status===200)
+    if(!response||await adapter.p3Wire.read(response,original)===null)continue
+    if((adapter.p3TreeReads??=[]).some(row=>row.requestId===event.requestId&&row.documentId===event.documentId))continue
+    const proof=await readP3UiResponse(adapter,response,options.base)
+    const filesVisible=await adapter.evaluate(()=>[...document.querySelectorAll('.toolbar button')].some(node=>node.textContent.trim()==='Files'&&node.getAttribute('aria-expanded')==='true'))
+    if(!filesVisible)await click(adapter,'Files')
+    try{
+     await adapter.waitForFunction(paths=>paths.every(path=>[...document.querySelectorAll('[role="treeitem"]')].some(node=>node.getClientRects().length&&(node.getAttribute('aria-label')??node.textContent.trim())===path)),proof.body.map(entry=>(entry.directory?'▸ ':'')+entry.path))
+     proof.tree=(await adapter.evaluate(p3EditorObservation)).tree
+     adapter.p3TreeReads.push(proof)
+    }finally{if(!filesVisible)await click(adapter,'Files')}
+   }
+  }
+
 export async function runAmisP3OnPage(page,options,kind,control){
  checkedP3Options(options);assert(['ego','playwright'].includes(kind));assert.equal(typeof control,'function')
  const privateValue=p2PrivateOptions(options.privateFile);assert(privateValue.account?.username&&privateValue.account.password)
@@ -526,7 +579,7 @@ export async function runAmisP3OnPage(page,options,kind,control){
  let report={schemaVersion:1,scope:'root-production-browser',synthetic:false,id:options.id,completed:false,checks:[],requests:[],identities:[]},failure
  const save=value=>{report=value;writeFileSync(join(options.outputDirectory,'report.json'),JSON.stringify(retainP3Evidence(value,options.outputDirectory),null,2),{mode:0o600})}
  try{
-  if(kind==='playwright')adapter.playwrightBodies=captureP3Bodies(page,options.base)
+  if(kind==='playwright'){adapter.p3Wire=await startP3WireCapture(page,options.base);adapter.playwrightBodies=captureP3Bodies(page,options.base)}
   else {
    await page.cdp('Network.enable',{maxTotalBufferSize:32*1024*1024,maxResourceBufferSize:2*1024*1024})
    adapter.responseBody=requestId=>page.cdp('Network.getResponseBody',{requestId})
@@ -548,12 +601,14 @@ export async function runAmisP3OnPage(page,options,kind,control){
    if(await adapter.evaluate(()=>Boolean(document.querySelector('#editor-bootstrap')))){
     await adapter.waitForFunction(()=>Boolean(document.querySelector('input[name="title"]'))||[...document.querySelectorAll('main [role="status"]')].some(node=>/40[13]|Forbidden|Unauthorized/.test(node.textContent)))
     await adapter.waitUntilIdle()
+    await observeRootTree(adapter,options)
    }
    return navigate(url)
   }
   report=await runP3AdapterCase(adapter,options,{account:privateValue.account,switchAccount:privateValue.switchAccount,
    onIdentity:subject=>signedIdentity(page,kind,options,subject),control,record:save})
   await adapter.waitUntilIdle()
+  await observeRootTree(adapter,options)
  }catch(error){failure=error;report=error.report??report;report.completed=false;report.failure??={phase:'driver',message:String(error.message)}}
  try{
   const raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
@@ -568,7 +623,7 @@ export async function runAmisP3OnPage(page,options,kind,control){
   assert.deepEqual(report.diagnostics.errors,[],'Unexpected P3 browser errors retained')
  }catch(error){failure??=error;report.completed=false;report.failure??={phase:'diagnostics',message:String(error.message)}
   try{report.collector=await adapter.diagnosticEvidenceReference()}catch(capture){report.collectorFailure=String(capture.message)}
- }finally{try{save(report)}finally{adapter.playwrightBodies?.dispose();await adapter.dispose()}}
+ }finally{try{save(report)}finally{adapter.playwrightBodies?.dispose();try{await adapter.p3Wire?.dispose()}finally{await adapter.dispose()}}}
  if(failure){failure.report=JSON.parse(readFileSync(join(options.outputDirectory,'report.json')));throw failure}
  return JSON.parse(readFileSync(join(options.outputDirectory,'report.json')))
 }
@@ -641,10 +696,11 @@ export function createP3PeerSession(adapter,options,account,onIdentity){
    const node=document.querySelector('[role="status"]');if(status===412)return node?.textContent.includes('412')
    return node?.textContent.includes('Saved and read back')
   },{status:response.status,title:args.title})
+  await observeRootTree(adapter,options)
   const state=await readP3EditorThroughUi(adapter),raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
   if(response.status===200)assert.equal(JSON.parse(state.draft).title,args.title)
   else assert.equal(state.draft,submittedText,'Peer conflict must retain the exact native code draft')
-  const outcome={checks:[{id:'two-browser-save',status:'passed',startedAt:prepared.startedAt,completedAt:Date.now(),observation:{draft:state.draft,opened:prepared.opening,saveStartedAt:startedAt}}]}
+  const outcome={treeReads:adapter.p3TreeReads??[],checks:[{id:'two-browser-save',status:'passed',startedAt:prepared.startedAt,completedAt:Date.now(),observation:{draft:state.draft,opened:prepared.opening,saveStartedAt:startedAt}}]}
   const requests=bindP3Requests([prepared.readRequest,response],diagnostics.events,options.base),classified=classifyP3Diagnostics(diagnostics,{base:options.base,requests,browser:outcome})
   assert.deepEqual(classified.errors,[])
   const result={browser:true,peerId:prepared.peerId,status:response.status,request:requests[1],readRequests:[requests[0]],submittedText,draft:state.draft,identity:prepared.identity,
@@ -663,9 +719,10 @@ export async function createP3PeerBrowser(options){
   const {chromium}=await import(pathToFileURL(options.playwrightModule).href),browser=await launchChromium(chromium, {headless:true})
   const context=await browser.newContext({locale:'en-US'}),page=await context.newPage()
   const adapter=await createPlaywrightApplicationProjectAdapter(page,{artifactDirectory:join(options.outputDirectory,'screenshots'),diagnosticDirectory:join(options.outputDirectory,'diagnostics'),timeoutMs:45000,secrets:[value.account.password]})
+  adapter.p3Wire=await startP3WireCapture(page,options.base)
   adapter.playwrightBodies=captureP3Bodies(page,options.base)
   const peer=createP3PeerSession(adapter,options,value.account,subject=>signedIdentity(page,'playwright',options,subject))
-  return {control:peer.control,async close(){try{adapter.playwrightBodies.dispose();await peer.close()}finally{await context.close();await browser.close()}}}
+  return {control:peer.control,async close(){try{adapter.playwrightBodies.dispose();try{await adapter.p3Wire.dispose()}finally{await peer.close()}}finally{await context.close();await browser.close()}}}
  }
  assert(Number.isSafeInteger(options.spaceId)&&/^p[1-9][0-9]*$/.test(options.peerPageLabel??''),'Ego peer requires a separately allocated owned peerPageLabel')
  let prepared
@@ -692,7 +749,8 @@ export async function runP3EgoPeerCommand(page,{options,args,prepared},action){
    const submittedText=await replaceP3CodeThroughUi(adapter,JSON.stringify({...JSON.parse(current.draft),title:args.title},null,2))
    const response=await actualPut(adapter,options,submittedText,[200,412]);assert([200,412].includes(response.status))
    await adapter.waitForFunction(status=>document.querySelector('[role="status"]')?.textContent.includes(status===200?'Saved and read back':'412'),response.status)
-   const state=await readP3EditorThroughUi(adapter),raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
+   await observeRootTree(adapter,options)
+  const state=await readP3EditorThroughUi(adapter),raw=await adapter.diagnosticEvidenceReference(),diagnostics=JSON.parse(readFileSync(raw.path))
    if(response.status===412)assert.equal(state.draft,submittedText,'Peer conflict must retain the exact native code draft')
    else assert.equal(JSON.parse(state.draft).title,args.title)
    const requests=bindP2Requests([response],diagnostics.events,options.base),classified=classifyP3Diagnostics(diagnostics,{base:options.base,requests});assert.deepEqual(classified.errors,[])
