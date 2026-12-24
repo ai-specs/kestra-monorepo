@@ -1,0 +1,56 @@
+name: AMIS P3 targeted acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: P3 diagnostic case group
+        required: true
+        type: choice
+        options: [refresh, conflict, cancel]
+      expected_sha:
+        description: Reviewed main commit
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  packages: read
+jobs:
+  p3-short:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify reviewed SHA
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Authenticate read-only image pulls
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Restore locked tools
+        run: bash scripts/ci-toolchain/restore.sh
+      - name: Prepare verified published inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node -e 'const fs=require("node:fs");fs.writeFileSync(".work/p3-prepare.json",JSON.stringify({directory:require("node:path").resolve(".work/amis-p0-inputs")}),{mode:0o600,flag:"wx"})'
+          node scripts/prepare-amis-apps-acceptance.mjs .work/p3-prepare.json
+      - name: Run selected P3 cases with production assertions
+        env:
+          P3_PROFILE: ${{ inputs.profile }}
+        run: node scripts/run-amis-p3-short.mjs "$P3_PROFILE"
+      - name: Stage bounded diagnostic evidence
+        if: always() && hashFiles('.work/p3-short-run/report.json') != ''
+        run: node scripts/stage-amis-p2-evidence.mjs .work/p3-short-run .work/p3-short-public
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('.work/p3-short-public/report.json') != ''
+        with:
+          name: amis-p3-short-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .work/p3-short-public/
+          include-hidden-files: true
+          if-no-files-found: error

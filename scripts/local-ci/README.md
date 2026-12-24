@@ -22,3 +22,5 @@ AMIS 正式本地入口仍为 `npm run ci:local:amis`（全量入口 `npm run ci
 - `npm run ci:tools:check [-- <image@digest>]` 只读检查 OCI index 两个平台及其提取的 npm 输入、编译器和工具文件。不改消费锁、不启动 CI；需要 Docker Buildx、Node 24 和私有包读取权限。两端 npm 安装都使用 `--ignore-scripts`，命令脚本改动无需重发。
 - `npm run ci:tools:publish` 只从与远端一致的干净 `main` 派发专用发布 workflow。需要可派发 workflow 的 `gh` 和临时 GHCR Actions 写权限；两平台原生构建和 Chromium 冒烟后才发布 index。记录 run、核对发布 SHA 和索引摘要，完成后恢复 Actions Read。命令不推送、不切锁、不触发业务验收。
 - `npm run ci:tools:pin -- <image@digest>` 在核对发布成功及摘要后显式运行；双平台检查通过才替换本地 `image.lock`。review 锁改动并以同 SHA 做两端短验。`pin` 不自动提交、推送或触发测试；短验不算正式通过。
+
+P3 定向诊断：在干净且受信任的 `main` 运行 `LOCAL_INPUTS=<已验证准备目录> npm run ci:local:amis:p3-short -- refresh`（或 `conflict`、`cancel`）。远端用 `amis-p3-short.yml` 手动派发 `main`，指定相同 `profile` 与 `expected_sha`。两端执行同一业务用例；本地使用校验过的准备输入，远端按锁重新准备。诊断执行成功不代表正式 P3 报告完成；保留对应证据目录，不用子集替代完整门。

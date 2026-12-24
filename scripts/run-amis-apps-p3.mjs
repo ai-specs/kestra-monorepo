@@ -27,14 +27,14 @@ export function p3IntegrationScenario(published, caseId) {
   }
   return scenario
 }
-export async function runAmisP3(options) {
+export async function runAmisP3(options, {diagnosticSubset = false} = {}) {
   const area = resolve(options.directory)
   assert(area.startsWith(join(root, '.work') + '/') && realpathSync(resolve(area, '..')) === resolve(area, '..'))
   assert.equal(options.selected.stage, 'P3')
   const selected = options.selected
   const inputs = Object.fromEntries(['rootCommit', 'hostCommit', 'amisCommit', 'rbacCommit', 'hostImage', 'amisJarSha256', 'rbacJarSha256'].map(key => [key, selected[key]]))
   mkdirSync(area, {mode: 0o700}); mkdirSync(join(area, 'evidence'))
-  if(options.caseIds){assert(!process.env.GITHUB_ACTIONS);assert(options.caseIds.every(id=>amisP3Cases.includes(id)))}
+  if(options.caseIds){assert(diagnosticSubset || !process.env.GITHUB_ACTIONS);assert(options.caseIds.every(id=>amisP3Cases.includes(id)))}
   const report = {schemaVersion: 1, stage: 'P3', completed: false, synthetic: false, identityTransport: 'production-oidc',
     inputs, cases: amisP3Cases.map(id => ({id, status: 'not_run'})), resources: {cleaned: false}}
   const save = () => {
@@ -135,6 +135,15 @@ export async function runAmisP3(options) {
     report.completed = !failure; save()
   }
   if (failure) throw failure
+  if (diagnosticSubset) {
+    assert(options.caseIds?.length && options.caseIds.length < amisP3Cases.length)
+    assert.equal(report.summary.passed, options.caseIds.length)
+    assert.equal(report.resources.cleaned, true)
+    report.completed = false
+    report.diagnosticSubset = true
+    save()
+    return report
+  }
   const {validateAmisP3Report} = await import('./check-amis-apps-p3-report.mjs')
   try { validateAmisP3Report(report, inputs, {directory: area}) }
   catch (error) { report.completed = false; report.failure = {phase: 'final-report-validation', message: String(error.message)}; save(); throw error }
