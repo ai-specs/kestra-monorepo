@@ -28,6 +28,10 @@ export async function startP3WireCapture(page, base) {
   const row=rows.get(e.requestId);if(row)row.terminal=kind==='loadingFinished'?'finished':e.canceled&&e.errorText==='net::ERR_ABORTED'?'aborted':'failed'
  })
  await session.send('Network.enable',{maxTotalBufferSize:32*1024*1024,maxResourceBufferSize:limit})
+ // Request an uncompressed representation in this P3 browser session so
+ // decoded CDP bytes can be checked against the original Content-Length.
+ // This changes compression negotiation only; no response interception.
+ await session.send('Network.setAcceptedEncodings',{encodings:[]})
  return {async read(event,original){
   const row=rows.get(event.requestId)
   if(!row||!original?.frameId||!original?.loaderId||row.frameId!==original.frameId||row.loaderId!==original.loaderId||row.url!==event.url||!['finished','aborted'].includes(row.terminal))return null
