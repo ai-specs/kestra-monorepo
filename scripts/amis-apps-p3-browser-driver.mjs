@@ -486,7 +486,7 @@ export async function runP3AdapterCase(adapter,options,{account,switchAccount,on
    await step('canonical-editor',async()=>{
     await adapter.waitForFunction(p3EditorReady,{path:editorPath,title:'AMIS Editor'});
     const state=await adapter.evaluate(p3EditorObservation)
-    if(adapter.p3Wire&&['target-substitution-and-csrf-denied-without-effects','invalid-schema-save-has-no-delayed-effects','readonly-account-opens-but-cannot-save','revocation-refresh-logout-and-account-switch'].includes(name)){
+    if(adapter.p3Wire&&['target-substitution-and-csrf-denied-without-effects','invalid-schema-save-has-no-delayed-effects','readonly-account-opens-but-cannot-save','revocation-refresh-logout-and-account-switch','complete-list-filters-exact-file-read-scope'].includes(name)){
      const opened=await openFile(adapter,scenario)
      state.initialFile={fileRead:parsedFileReads.get(adapter),draft:opened.observation.draft}
     }
