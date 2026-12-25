@@ -73,6 +73,8 @@ jobs:
         run: |-
           bash scripts/ci-toolchain/restore.sh
           printf "NODE_PATH=%s/.work/amis-ci-browser/node_modules\n" "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+      - name: Prepare verified immutable image input
+        run: node scripts/prepare-compose-ui-auth-image.mjs .work/ci
       - name: Select and download independently published plugin artifact
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync,spawnSync} from 'node:child_process'
-import {readFileSync,mkdirSync,mkdtempSync,cpSync,writeFileSync,symlinkSync,chmodSync,realpathSync} from 'node:fs'
+import {readFileSync,mkdirSync,mkdtempSync,cpSync,writeFileSync,symlinkSync,chmodSync,realpathSync,rmSync} from 'node:fs'
 import {resolve,join} from 'node:path'
 import {parse,stringify} from 'yaml'
 const root=process.cwd(),git=(cwd,...a)=>execFileSync('git',a,{cwd,encoding:'utf8'}).trim()
@@ -13,10 +13,12 @@ const clone=(from,to,commit)=>{git(root,'clone','--quiet','--local','--no-hardli
 clone(root,src,sha)
 for(const name of ['kestra-overlay','kestra-plugin-rbac'])clone(join(root,name),join(src,name),git(src,'rev-parse','HEAD:'+name))
 mkdirSync(join(src,'.work'),{recursive:true});cpSync(join(inputs,'public-release'),join(src,'.work/ci'),{recursive:true});symlinkSync(join(root,'node_modules'),join(src,'node_modules'))
+// Prove this prerequisite is reconstructed, rather than inherited from cached inputs.
+rmSync(join(src,'.work/ci/image'),{force:true})
 mkdirSync(bin);for(const [from,to]of [['act-download.py','gh'],['act-docker.py','docker']]){cpSync(join(root,'scripts/local-ci',from),join(bin,to));chmodSync(join(bin,to),0o700)}
 symlinkSync(execFileSync('which',['docker'],{encoding:'utf8'}).trim(),join(bin,'docker-native'))
 const env={LOCAL_INPUTS:inputs,LOCAL_ARCHIVES:resolve(process.env.LOCAL_ARCHIVES??'.work/local-ci-archives'),LOCAL_GH:execFileSync('which',['gh'],{encoding:'utf8'}).trim(),NODE_PATH:join(root,'.work/amis-ci-browser/node_modules'),PATH:bin+':'+process.env.PATH,TMPDIR:join(src,'.work')}
-const steps=[{name:'Run production UI auth navigation only',run:`cd '${src}'\nnode scripts/run-compose-ui-auth-short.mjs .work/ci`},{name:'Stage bounded diagnostic evidence',if:'always()',run:`cd '${src}'\nnode scripts/stage-compose-ui-auth-short.mjs`}]
+const steps=[{name:'Prepare verified immutable image input',run:`cd '${src}'\nnode scripts/prepare-compose-ui-auth-image.mjs .work/ci`},{name:'Run production UI auth navigation only',run:`cd '${src}'\nnode scripts/run-compose-ui-auth-short.mjs .work/ci`},{name:'Stage bounded diagnostic evidence',if:'always()',run:`cd '${src}'\nnode scripts/stage-compose-ui-auth-short.mjs`}]
 writeFileSync(join(area,'local.yml'),stringify({name:'Local production UI auth short',on:'push',jobs:{diagnostic:{'runs-on':'ubuntu-24.04','timeout-minutes':15,env,steps}}},{lineWidth:0}))
 console.log(JSON.stringify({sha,evidence:area}))
 const run=spawnSync('act',['push','-W',join(area,'local.yml'),'-P','ubuntu-24.04=-self-hosted','--secret-file','/dev/null','--env-file','/dev/null','--var-file','/dev/null','--no-cache-server'],{cwd:src,encoding:'utf8',timeout:15*60*1000,maxBuffer:16*1024*1024})

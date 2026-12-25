@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {main} from '../blackbox-application-projects.mjs'
 import {parse} from 'yaml'
+import {verifyComposeUiAuthImages} from '../prepare-compose-ui-auth-image.mjs'
 for(const [name,args,runtime]of [
  ['formal mode',['--run'],{uiAuthDiagnostic:true}],
  ['static mode',['--static','--allow-dirty-root'],{uiAuthDiagnostic:true}],
@@ -23,4 +24,17 @@ test('production UI short is bounded main-only, and retains original full workfl
  const runner=readFileSync('scripts/run-compose-ui-auth-short.mjs','utf8')
  assert(runner.includes('report.nonFinal,true'));assert(runner.includes('report.completed,false'))
  assert(runner.includes('result.exitCode,2'));assert(runner.includes('report.resources.cleanupInventory'))
+})
+
+const image='ghcr.io/ai-specs/kestra-overlay@sha256:'+'a'.repeat(64)
+test('cold image preparation requires all three public pins to agree',()=>{
+ assert.equal(verifyComposeUiAuthImages({selected:image,deployment:image,plugin:image}),image)
+ for(const key of ['selected','deployment','plugin'])assert.throws(()=>verifyComposeUiAuthImages({...{selected:image,deployment:image,plugin:image},[key]:'wrong'}))
+ const job=parse(readFileSync('.github/workflows/compose-ui-auth-short.yml','utf8')).jobs['ui-auth-short']
+ const prepare=job.steps.findIndex(x=>x.run?.includes('prepare-compose-ui-auth-image.mjs'))
+ const consume=job.steps.findIndex(x=>x.run?.includes('select-application-project-release.py'))
+ assert(prepare>=0&&prepare<consume)
+ const local=readFileSync('scripts/local-ci/compose-ui-auth-short.mjs','utf8')
+ assert(local.includes("rmSync(join(src,'.work/ci/image')"))
+ assert(local.includes('prepare-compose-ui-auth-image.mjs'))
 })
