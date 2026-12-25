@@ -98,3 +98,14 @@ Playwright/Chromium；远端同一测试使用锁定工具镜像，不下载业�
 必须取得唯一原请求、原200响应、实际取消及新文档；记录实际双日志数量，不制造浏览器未输出的事件。
 远端 `browser-diagnostics-short.yml` 的 chromium-unload 作业同时执行，保存原事件和服务/浏览器清理记录。
 这不是生产账号/授权/页面断言，也不能代替真实Compose UI门；通常秒级执行，远端工具准备计入5分钟上限。
+
+## 生产扩展页认证导航定向诊断
+
+`LOCAL_INPUTS=<已验证目录> npm run ci:local:compose:ui-auth-short`
+在干净 main 的独立源码检出内用 act host executor 运行。复用正式 public-release 输入，但仍执行原发布校验、
+摘要核验、隔离Compose启动、目录审批apply、启用RBAC及生产账号身份检查；随后生产浏览器登录kestra-ui应用页，
+导航深链/规范筛选页并核对加载完成、事件归因和退出。不会运行自动首装场景、账号生命周期、完整REST/MCP或完整UI矩阵。
+这些未执行项目不计通过；报告nonFinal=true/completed=false，正式完整workflow保持不变。
+远端 `compose-ui-auth-short.yml` 在 main 指定同SHA；同一runner、同一业务断言，15分钟硬上限。
+本地为Compose既有宿主浏览器；远端用锁定多架构工具镜像。只有发布输入、实际浏览器检查和归属清理均通过才记短验通过。
+保留`.work/compose-ui-auth-act.*/`及远端上传的原报告/事件；失败也保存，不上传私有目录计划或账号密码。

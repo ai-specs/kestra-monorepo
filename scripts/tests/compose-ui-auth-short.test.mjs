@@ -1,0 +1,26 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {main} from '../blackbox-application-projects.mjs'
+import {parse} from 'yaml'
+for(const [name,args,runtime]of [
+ ['formal mode',['--run'],{uiAuthDiagnostic:true}],
+ ['static mode',['--static','--allow-dirty-root'],{uiAuthDiagnostic:true}],
+ ['resource retention',['--run','--allow-dirty-root'],{uiAuthDiagnostic:true,retainOnFailure:true}],
+ ['mixed profiles',['--run','--allow-dirty-root'],{uiAuthDiagnostic:true,legacyAuditDiagnostic:true}],
+])test('production UI diagnostic rejects '+name+' before deployment',async()=>{
+ await assert.rejects(main(args,runtime),/UI auth diagnostic requires/)
+})
+test('production UI short is bounded main-only, and retains original full workflow',()=>{
+ const short=parse(readFileSync('.github/workflows/compose-ui-auth-short.yml','utf8'))
+ const job=short.jobs['ui-auth-short']
+ assert.equal(job.if,"github.ref == 'refs/heads/main'");assert.equal(job['timeout-minutes'],15)
+ assert.equal(short.permissions.packages,'read')
+ assert(job.steps.some(x=>x.run?.includes('run-compose-ui-auth-short.mjs')))
+ assert(job.steps.some(x=>x.if==='always()'&&x.run?.includes('stage-compose-ui-auth-short.mjs')))
+ const full=readFileSync('.github/workflows/compose-acceptance.yml','utf8')
+ assert(!full.includes('run-compose-ui-auth-short'))
+ const runner=readFileSync('scripts/run-compose-ui-auth-short.mjs','utf8')
+ assert(runner.includes('report.nonFinal,true'));assert(runner.includes('report.completed,false'))
+ assert(runner.includes('result.exitCode,2'));assert(runner.includes('report.resources.cleanupInventory'))
+})

@@ -23,6 +23,7 @@
     "ci:tools:check": "bash scripts/ci-toolchain/manage.sh check",
     "ci:tools:publish": "bash scripts/ci-toolchain/manage.sh publish",
     "ci:tools:pin": "bash scripts/ci-toolchain/manage.sh pin",
-    "ci:local:browser-auth-short": "bash scripts/local-ci/browser-auth-short.sh"
+    "ci:local:browser-auth-short": "bash scripts/local-ci/browser-auth-short.sh",
+    "ci:local:compose:ui-auth-short": "node scripts/local-ci/compose-ui-auth-short.mjs"
   }
 }

@@ -72,6 +72,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
     else {assert(['--image','--jar','--sha256','--root','--overlay','--plugin','--release-evidence','--port','--browser','--migration-releases'].includes(arg),'unknown option '+arg);assert(argv[i+1]&&!argv[i+1].startsWith('--'),'missing value '+arg);assert(options[arg]===undefined,'duplicate '+arg);options[arg]=argv[++i]}
   }
   assert(mode,'choose --static, --config-check or --run')
+  if(runtime.uiAuthDiagnostic)assert(mode==='run'&&options['--allow-dirty-root']===true&&!runtime.retainOnFailure&&!runtime.legacyAuditDiagnostic,'UI auth diagnostic requires non-final run and cleanup')
   if(runtime.legacyAuditDiagnostic)assert(mode==='run'&&options['--allow-dirty-root']===true&&!runtime.retainOnFailure,'legacy audit comparison requires non-final mode and cleanup')
   if(runtime.retainOnFailure)assert(options['--allow-dirty-root']===true,'diagnostic resource retention requires explicit non-final development mode')
   assert(!options['--browser']||options['--browser']==='ci','only --browser ci is accepted; local Ego passes a caller-owned runtime.uiAdapter')
@@ -580,6 +581,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
     })
     if(mode==='publication-check'){report.publicationOnly=true;await persist();return {exitCode:0,reportPath,publicationOnly:true}}
     const onboardingSession={}
+    if(!runtime.uiAuthDiagnostic){
     await stage('automatic-rbac-new-user-installation',async()=>{
       composeStarted=true;report.resources.startAttempted=true
       command('docker',['pull',report.inputs.image],{timeout:180000})
@@ -596,6 +598,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
         project,base:planned.base,inputs:report.inputs,formalJar:publication.evidence.downloadedJar,uiAdapter:runtime.uiAdapter,scenario:'normal',sessionState:onboardingSession,
         record:async fragment=>{report.fragments.normalOnboarding=fragment;await persist()}})
     })
+    }
     await stage('feature-off-production-install',async()=>{
       composeStarted=true;report.resources.startAttempted=true
       command('docker',['pull',report.inputs.image],{timeout:180000})
@@ -688,6 +691,14 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       const tables=command('docker',['exec',postgres,'psql','-X','-U','kestra','-d','kestra','-v','ON_ERROR_STOP=1','-Atc',"SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE' ORDER BY table_name"]).split('\n').filter(Boolean)
       return assertApplicationGroupSchemaTables(tables)
     })
+    if(runtime.uiAuthDiagnostic){
+      await stage('production-ui-auth-diagnostic',async()=>{
+        const {runComposeUiAuthDiagnostic}=await import('./compose-ui-auth-diagnostic.mjs')
+        return runComposeUiAuthDiagnostic({base:planned.base,account:planned.admin,output:join(output,'ui-auth'),record:async fragment=>{report.fragments.uiAuthDiagnostic=fragment;await persist()}})
+      })
+      report.development.outcome='production-ui-auth-only';await persist()
+      return {exitCode:2,reportPath,nonFinal:true}
+    }
     await stage('login-client-maintenance-lifecycle',async()=>{
       const host=composeConfig.services.kestra
       const result=await runLoginClientMaintenance({clientId:'kestra-ui',originalSecret:host.environment.KESTRA_OIDC_UI_CLIENT_SECRET,
