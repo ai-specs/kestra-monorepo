@@ -63,7 +63,9 @@ for(const fragment of ['rest','security'])for(const result of [
   assert(f.events.includes(fragment==='rest'?'rest-recovery':'security-wrapper-recovery'))
   assert(!f.events.includes('prepare-mcp'));assert(!f.events.includes('prepare-ui'));assert(!f.events.includes('migration'))
   if(fragment==='rest')assert(!f.events.includes('security-start'))
-  assert.deepEqual(f.saved.at(-1),f.report)
+  // Timing closes after fragment persistence; enclosing stage persists its final metadata.
+  const withoutTiming=({integrationTimings,...business})=>business
+  assert.deepEqual(withoutTiming(f.saved.at(-1)),withoutTiming(f.report))
   assert.deepEqual(f.report.ui,f.original.ui)
   assert.deepEqual(f.report.checks.map(row=>row.id),f.original.checks.map(row=>row.id))
   assert.deepEqual(f.report.matrix.map(row=>[row.caseId,row.probeIndex]),f.original.matrix.map(row=>[row.caseId,row.probeIndex]))
@@ -93,5 +95,13 @@ test('security wrapper recovery rejection is not hidden by a successful fragment
   await assert.rejects(runIntegration('https://synthetic.invalid',f.fixture,null,f.report,f.persist),/wrapper recovery failed/)
   assert.equal(f.report.fragments.security.completed,true)
   assert(!f.events.includes('prepare-mcp'));assert(!f.events.includes('prepare-ui'))
-  assert.deepEqual(f.saved.at(-1),f.report)
+  // Timing closes after fragment persistence; enclosing stage persists its final metadata.
+  const withoutTiming=({integrationTimings,...business})=>business
+  assert.deepEqual(withoutTiming(f.saved.at(-1)),withoutTiming(f.report))
+})
+
+test('phase timings cover original sequential boundaries without adding acceptance rows',async()=>{
+ const f=setup();await runIntegration('https://synthetic.invalid',f.fixture,null,f.report,f.persist)
+ assert.deepEqual(f.report.integrationTimings.phases.map(x=>x.name),['rest','security-and-recovery','migration-and-recovery','mcp-preparation','mcp','auxiliary-cleanup','aggregates','ui-preparation','production-ui'])
+ assert(f.report.integrationTimings.phases.every(x=>x.execution==='returned'&&x.elapsedMs>=0))
 })

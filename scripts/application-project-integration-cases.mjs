@@ -1,3 +1,4 @@
+import {acceptancePhaseTimer} from './acceptance-phase-timing.mjs'
 /** Composition only. Imported fragments keep ownership of their real assertions. */
 import assert from 'node:assert/strict'
 import {runApplicationProjectAggregates} from './application-project-aggregate-cases.mjs'
@@ -24,6 +25,7 @@ export async function runIntegration(base,fixture,adapter,report,persist) {
   assert(fixture?.rest,'independently provisioned real REST test configuration required')
   const frozenUiBaseline=fixture.frozenUiBaseline??report.fragments?.frozenUiBaseline
   assert(frozenUiBaseline?.completed===true&&frozenUiBaseline.passed===true&&frozenUiBaseline.status==='passed'&&frozenUiBaseline.phase==='before-boundary-data'&&frozenUiBaseline.evidence?.source==='real-browser-before-boundary-data','real early frozen UI baseline must pass before integration REST/MCP execution')
+  const phase=acceptancePhaseTimer(report)
   const mergeChecks=fragment=>{
     for(const check of fragment.checks??[]) {
       const index=report.checks.findIndex(item=>item.id===check.id)
@@ -31,23 +33,23 @@ export async function runIntegration(base,fixture,adapter,report,persist) {
     }
   }
   // Each fragment retains failure and pending rows before the next stage begins.
-  await runApplicationProjectRest(base,fixture.rest,async fragment=>{
+  await phase('rest',()=>runApplicationProjectRest(base,fixture.rest,async fragment=>{
     report.fragments.rest=fragment;report.matrix=fragment.matrix;await persist()
-  })
+  }))
   assert.equal(report.fragments.rest?.completed,true,'REST fragment failed or incomplete; remaining integration checks stay not_run')
   assert.equal(report.fragments.rest?.failures,0,'REST fragment has failures; remaining integration checks stay not_run')
   if(fixture.runSecurity) {
-    await fixture.runSecurity(async fragment=>{report.fragments.security=fragment;mergeChecks(fragment);await persist()})
+    await phase('security-and-recovery',()=>fixture.runSecurity(async fragment=>{report.fragments.security=fragment;mergeChecks(fragment);await persist()}))
     assert.equal(report.fragments.security?.completed,true,'Security fragment failed or incomplete; remaining integration checks stay not_run')
     assert.equal(report.fragments.security?.failures,0,'Security fragment has failures; remaining integration checks stay not_run')
   }
   if(fixture.checkHostHealth)await fixture.checkHostHealth('after-security')
-  if(fixture.runMigration)await fixture.runMigration(async fragment=>{report.fragments.migration=fragment;mergeChecks(fragment);await persist()},async row=>{report.fragments.migrationStorageRecovery=row;await persist()})
+  if(fixture.runMigration)await phase('migration-and-recovery',()=>fixture.runMigration(async fragment=>{report.fragments.migration=fragment;mergeChecks(fragment);await persist()},async row=>{report.fragments.migrationStorageRecovery=row;await persist()}))
   if(fixture.checkHostHealth)await fixture.checkHostHealth('after-migration')
-  if(fixture.prepareMcp)fixture.mcp=await fixture.prepareMcp()
+  if(fixture.prepareMcp)fixture.mcp=await phase('mcp-preparation',()=>fixture.prepareMcp())
   if(fixture.mcp&&fixture.observeSessionCleanup)fixture.mcp.observeSessionCleanup=fixture.observeSessionCleanup
   if(fixture.prepareMissingExtension&&fixture.mcp) {
-    try {fixture.mcp.missingExtension=await fixture.prepareMissingExtension()}
+    try {fixture.mcp.missingExtension=await phase('missing-extension-preparation',()=>fixture.prepareMissingExtension())}
     catch(error) {
       // Preserve the actual setup failure and still execute all normal MCP
       // cases. Its mandatory missing-extension row will also fail explicitly.
@@ -57,20 +59,20 @@ export async function runIntegration(base,fixture,adapter,report,persist) {
   }
   if(fixture.checkHostHealth)await fixture.checkHostHealth('before-mcp')
   try {
-    if(fixture.mcp)await runApplicationProjectMcp(base,fixture.mcp,async fragment=>{
+    if(fixture.mcp)await phase('mcp',()=>runApplicationProjectMcp(base,fixture.mcp,async fragment=>{
       report.fragments.mcp=fragment;mergeChecks(fragment);await persist()
-    })
+    }))
   } finally {
-    if(fixture.cleanupAuxiliaryDeployments)await fixture.cleanupAuxiliaryDeployments()
+    if(fixture.cleanupAuxiliaryDeployments)await phase('auxiliary-cleanup',()=>fixture.cleanupAuxiliaryDeployments())
   }
   if(report.fragments.featureDisabled)mergeChecks(report.fragments.featureDisabled)
   const missingMcp=report.fragments.mcp?.checks?.find(row=>row.id==='mcp-missing-extension')
   const missingRest=report.fragments.missingExtensionRest
   if(missingMcp?.passed&&missingRest?.readStatus===403&&missingRest.writeStatus===403&&missingRest.sideEffects)mergeChecks({checks:[{id:'missing-extension',passed:true,status:'passed',evidence:{mcp:missingMcp.evidence,rest:missingRest}}]})
   await persist()
-  await runApplicationProjectAggregates(base,{planned:fixture.planned,rest:report.fragments.rest,mcp:report.fragments.mcp},async fragment=>{report.fragments.aggregates=fragment;mergeChecks(fragment);await persist()})
+  await phase('aggregates',()=>runApplicationProjectAggregates(base,{planned:fixture.planned,rest:report.fragments.rest,mcp:report.fragments.mcp},async fragment=>{report.fragments.aggregates=fragment;mergeChecks(fragment);await persist()}))
   if(fixture.prepareUi) {
-    try {fixture.ui=await fixture.prepareUi({rest:report.fragments.rest,mcp:report.fragments.mcp,frozenUiBaseline})}
+    try {fixture.ui=await phase('ui-preparation',()=>fixture.prepareUi({rest:report.fragments.rest,mcp:report.fragments.mcp,frozenUiBaseline}))}
     catch(error){report.fragments.uiPreparationFailure={completed:false,status:'failed',error:String(error.message)};await persist();throw error}
   }
   if(fixture.ui) {
@@ -83,8 +85,8 @@ export async function runIntegration(base,fixture,adapter,report,persist) {
       }
       report.ui=pending;mergeChecks({checks:uiRootChecks(fragment)});await persist()
     }
-    if(fixture.runUi)await fixture.runUi(fixture.ui,recordUi)
-    else {assert(adapter,'caller-owned browser adapter required; no browser space is opened');await runPreparedApplicationProjectUi(adapter,base,fixture.ui,recordUi)}
+    if(fixture.runUi)await phase('production-ui',()=>fixture.runUi(fixture.ui,recordUi))
+    else {assert(adapter,'caller-owned browser adapter required; no browser space is opened');await phase('production-ui',()=>runPreparedApplicationProjectUi(adapter,base,fixture.ui,recordUi))}
   }
   // Required migration/fault/revocation checks remain not_run until their own
   // real operations are implemented. UI evidence is never converted into an
