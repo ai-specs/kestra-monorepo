@@ -33,4 +33,4 @@ assert.equal(run.status,0,'Production UI auth short failed; retained evidence: '
 const report=JSON.parse(readFileSync(join(src,'.work/ui-auth-short-public/report.json')))
 assert.equal(report.inputs.rootCommit,sha);assert.equal((profile==='ui-auth'?report.fragments.uiAuthDiagnostic:report.fragments.subjectRevokeDiagnostic.diagnostic).completed,true)
 assert.equal(report.resources.cleaned,true);assert.equal(report.completed,false)
-console.log(JSON.stringify({sha,evidence:area,scope:'production-ui-auth-only',passed:true,formalComposePassed:false}))
+console.log(JSON.stringify({sha,evidence:area,scope:profile==='ui-auth'?'production-ui-auth-only':'rest-subject-revoke-only',passed:true,formalComposePassed:false}))

@@ -21,4 +21,4 @@ const fragment=profile==='ui-auth'?report.fragments.uiAuthDiagnostic:report.frag
 assert.equal(fragment?.completed,true)
 assert.equal(report.resources.cleaned,true)
 assert.deepEqual(report.resources.cleanupInventory,{owner:report.resources.composeProject,ownerVerified:true,containers:0,networks:0,volumes:0})
-console.log(JSON.stringify({scope:profile==='ui-auth'?'production-ui-auth-only':'rest-subject-revoke-only',formalComposePassed:false,reportPath:result.reportPath,checks:profile==='ui-auth'?fragment.checks:report.fragments.subjectRevokeDiagnostic.checks.filter(row=>row.id==='rest-subject-revoke'),cleanup:report.resources.cleanupInventory}))
+console.log(JSON.stringify({scope:profile==='ui-auth'?'production-ui-auth-only':'rest-subject-revoke-only',formalComposePassed:false,reportPath:result.reportPath,checks:profile==='ui-auth'?fragment.checks:report.fragments.subjectRevokeDiagnostic.checks.filter(row=>row.id==='rest-subject-revoke').map(({id,status,passed})=>({id,status,passed})),cleanup:report.resources.cleanupInventory}))
