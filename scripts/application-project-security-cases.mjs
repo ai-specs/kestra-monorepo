@@ -52,6 +52,7 @@ class Unavailable extends Error {}
 
 export async function runApplicationProjectSecurity(base,fixture={},record) {
   assert.equal(typeof record,'function','persistent fragment recorder required')
+  if(fixture.securityDiagnostic!==undefined)assert.equal(fixture.securityDiagnostic,'rest-subject-revoke','Unknown security diagnostic')
   const report={schemaVersion:1,completed:false,checks:securityCheckIds.map(id=>({id,passed:false,status:'not_run',evidence:{}})),requests:[],logins:[],cleanup:[],failures:0,notRun:securityCheckIds.length}
   const {planned,management,effects,observer,release}=fixture
   const passwords=[planned?.admin,...Object.values(planned?.accounts??{})].map(a=>a?.password).filter(Boolean)
@@ -61,6 +62,7 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
   let active
   async function step(name,evidence) {active.evidence.steps??=[];active.evidence.steps.push({name,at:new Date().toISOString(),...evidence});await persist()}
   async function check(id,run) {
+    if(fixture.securityDiagnostic&&id!==fixture.securityDiagnostic)return
     active=report.checks.find(row=>row.id===id)
     if(accessControlV3RestCheckIds.includes(id))Object.assign(active.evidence,{layer:'rest',scope:'rest-submatrix',finalGateVerdict:false,...(id.includes('-T3-')?{gate:'T3'}:id.includes('-T9-')?{gate:'T9'}:{gates:['T3','T9']})})
     active.evidence.startedAt=new Date().toISOString();active.status='running';await persist()
@@ -625,6 +627,11 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
       }while(performance.now()<settledDeadline)
       assert.equal(settledExecution?.state?.current,'SUCCESS','authorized stream execution must settle before denied-effect observations')
       await step('authorized-stream-execution-settled',{executionId:streamExecution.id,state:settledExecution.state.current})
+      // SUCCESS settles execution state, not the final queue events. Observe the
+      // allowed operation becoming quiescent before starting either denial.
+      // This is the existing 5s stable/30s bounded precondition, not a relaxed
+      // denied-operation window: queue mutations during deny still fail.
+      await quiesceBusiness('subject-revocation-authorized-stream-settled')
       await deny(oldClient,businessPath,'GET',undefined,undefined,{statuses:[401,403]})
       const fresh=await login(account,'subject-after-revoke')
       const identity=await fresh.verifiedUiIdentity({applicationGroupId:applicationProject,subject:account.subject,audience:planned.expectedAudience})
@@ -656,6 +663,8 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
       })
     }
   })
+
+  if(fixture.securityDiagnostic){report.diagnostic={scope:'rest-subject-revoke-only',completed:report.checks.find(row=>row.id===fixture.securityDiagnostic)?.passed===true};await persist();return report}
 
   await check('management-target-action-cross-scope-denied',async()=>{
     const suffix=randomBytes(5).toString('hex'),target='security-manage-b-'+suffix

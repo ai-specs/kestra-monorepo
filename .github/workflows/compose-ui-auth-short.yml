@@ -6,6 +6,12 @@ on:
         description: Reviewed main SHA; non-final production UI subset
         required: true
         type: string
+      profile:
+        description: Non-final diagnostic profile
+        required: true
+        type: choice
+        default: ui-auth
+        options: [ui-auth, subject-revoke]
 permissions:
   contents: read
   packages: read
@@ -14,7 +20,7 @@ jobs:
   ui-auth-short:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,6 +90,7 @@ jobs:
           python3 scripts/select-application-project-release.py .work/ci
       - name: Run production UI auth navigation only
         env:
+          COMPOSE_SHORT_PROFILE: ${{ inputs.profile }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/run-compose-ui-auth-short.mjs .work/ci
       - name: Stage bounded diagnostic evidence

@@ -72,6 +72,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
     else {assert(['--image','--jar','--sha256','--root','--overlay','--plugin','--release-evidence','--port','--browser','--migration-releases'].includes(arg),'unknown option '+arg);assert(argv[i+1]&&!argv[i+1].startsWith('--'),'missing value '+arg);assert(options[arg]===undefined,'duplicate '+arg);options[arg]=argv[++i]}
   }
   assert(mode,'choose --static, --config-check or --run')
+  if(runtime.subjectRevokeDiagnostic)assert(mode==='run'&&options['--allow-dirty-root']===true&&!runtime.retainOnFailure&&!runtime.uiAuthDiagnostic&&!runtime.legacyAuditDiagnostic,'Subject revoke diagnostic requires non-final isolated run')
   if(runtime.uiAuthDiagnostic)assert(mode==='run'&&options['--allow-dirty-root']===true&&!runtime.retainOnFailure&&!runtime.legacyAuditDiagnostic,'UI auth diagnostic requires non-final run and cleanup')
   if(runtime.legacyAuditDiagnostic)assert(mode==='run'&&options['--allow-dirty-root']===true&&!runtime.retainOnFailure,'legacy audit comparison requires non-final mode and cleanup')
   if(runtime.retainOnFailure)assert(options['--allow-dirty-root']===true,'diagnostic resource retention requires explicit non-final development mode')
@@ -581,7 +582,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
     })
     if(mode==='publication-check'){report.publicationOnly=true;await persist();return {exitCode:0,reportPath,publicationOnly:true}}
     const onboardingSession={}
-    if(!runtime.uiAuthDiagnostic){
+    if(!runtime.uiAuthDiagnostic&&!runtime.subjectRevokeDiagnostic){
     await stage('automatic-rbac-new-user-installation',async()=>{
       composeStarted=true;report.resources.startAttempted=true
       command('docker',['pull',report.inputs.image],{timeout:180000})
@@ -950,6 +951,15 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
     await stage('public-accounts-and-real-rest-seeds',async()=>{
       let effects=new ProjectSideEffects({composeProject:project,postgresContainer:report.resources.containerIds.postgres,kestraContainer:report.resources.containerIds.kestra})
       fixture=await provisionFixture({planned,effects,preparedAccounts:preparedFrozen.preparedAccounts,observer:{postgresContainer:report.resources.containerIds.postgres,composeProject:project},record:async fragment=>{report.fragments.provisioning=fragment;await persist()}})
+      if(runtime.subjectRevokeDiagnostic){
+        const {runApplicationProjectSecurity}=await import('./application-project-security-cases.mjs')
+        const fragment=await runApplicationProjectSecurity(planned.base,{planned,management:fixture.management,effects,
+          observer:{composeProject:project,postgresContainer:report.resources.containerIds.postgres,kestraContainer:report.resources.containerIds.kestra},
+          release:{pluginPublished:report.stages.some(row=>row.id==='publication-gate'&&row.status==='passed')},securityDiagnostic:'rest-subject-revoke',
+        },async value=>{report.fragments.subjectRevokeDiagnostic=value;await persist()})
+        assert.equal(fragment.diagnostic?.completed,true,'Subject revoke diagnostic failed; inspect preserved evidence')
+        return {subjectRevokeDiagnostic:true}
+      }
       if(runtime.legacyAuditDiagnostic){
         const {runApplicationProjectSecurity}=await import('./application-project-security-cases.mjs')
         report.fragments.legacyAuditComparison={nonFinal:true,variants:{}}
@@ -1223,6 +1233,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       }
       return {seededFlows:report.fragments.provisioning.seededFlows,accounts:Object.keys(fixture.rest.accounts).length,observerSources:['database','queue','storage']}
     })
+    if(runtime.subjectRevokeDiagnostic){report.development.outcome='subject-revoke-only';await persist();return {exitCode:2,reportPath,nonFinal:true}}
     if(runtime.legacyAuditDiagnostic){report.development.outcome='legacy-audit-comparison-only';await persist();return {exitCode:2,reportPath,nonFinal:true}}
     await stage('shared-rest-mcp-ui-fragments',async()=>{
       if(runtime.inspectFixture){assert.equal(report.nonFinal,true,'fixture inspection is development only');await runtime.inspectFixture({base:planned.base,fixture,planned,report})}

@@ -109,3 +109,9 @@ Playwright/Chromium；远端同一测试使用锁定工具镜像，不下载业�
 远端 `compose-ui-auth-short.yml` 在 main 指定同SHA；同一runner、同一业务断言，15分钟硬上限。
 本地为Compose既有宿主浏览器；远端用锁定多架构工具镜像。只有发布输入、实际浏览器检查和归属清理均通过才记短验通过。
 保留`.work/compose-ui-auth-act.*/`及远端上传的原报告/事件；失败也保存，不上传私有目录计划或账号密码。
+
+撤权诊断：`LOCAL_INPUTS=<已验证目录> npm run ci:local:compose:subject-revoke-short`，远端同workflow选择
+`profile=subject-revoke`，20分钟预算（不得再加无关完整矩阵）。保留正式发布/部署、必要账号和真实Flow准备，
+仅执行原`rest-subject-revoke`完整场景、SSE/旧cookie/新身份拒绝、5秒副作用观察与恢复。
+SUCCESS之后使用已有的5秒稳定、30秒上限业务静默前置条件，再开始原样拒绝观察，不忽略队列漂移。
+诊断片段独立completed；安全完整报告仍completed=false，其余未运行明确保留，不拼成正式通过。

@@ -15,7 +15,7 @@ for(const [name,args,runtime]of [
 test('production UI short is bounded main-only, and retains original full workflow',()=>{
  const short=parse(readFileSync('.github/workflows/compose-ui-auth-short.yml','utf8'))
  const job=short.jobs['ui-auth-short']
- assert.equal(job.if,"github.ref == 'refs/heads/main'");assert.equal(job['timeout-minutes'],15)
+ assert.equal(job.if,"github.ref == 'refs/heads/main'");assert.equal(job['timeout-minutes'],20)
  assert.equal(short.permissions.packages,'read')
  assert(job.steps.some(x=>x.run?.includes('run-compose-ui-auth-short.mjs')))
  assert(job.steps.some(x=>x.if==='always()'&&x.run?.includes('stage-compose-ui-auth-short.mjs')))
