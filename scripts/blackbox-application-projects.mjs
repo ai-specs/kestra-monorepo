@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import {writeAcceptanceReport} from './acceptance-report-persistence.mjs'
+import {writeAcceptanceReport,sealAcceptanceSources} from './acceptance-report-persistence.mjs'
 import {upgradeSecurityCases,assertPublishedUpgradeSecurityReports} from './published-upgrade-security-evidence.mjs'
 /** Entry point: --static | --config-check | --publication-check | --run.
  * --image ghcr.io/ai-specs/kestra-overlay@sha256:... --jar PATH --sha256 HASH
@@ -112,6 +112,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
   const cli=(className,...args)=>compose('run','--rm','--no-deps','--user','0:0','--entrypoint','java','kestra','-cp','/app/kestra:/app/libs/kestra-rbac-authorizer.jar',className,...args)
   const writePlan=(name,value)=>{writeFileSync(join(output,name),JSON.stringify(value,null,2)+'\n',{mode:0o600});return '/work/'+name}
 
+  const persistenceMetrics={schemaVersion:1,scope:'report persistence only; not business execution time',checkpoints:0,serializeMs:0,writeMs:0,totalBytes:0,cachedSourceCheckpoints:0}
   let persistence=Promise.resolve(),lastProgressAt=0,lastProgressStages=-1
   const persist=()=>{
     const current=persistence.then(async()=>{
@@ -125,7 +126,12 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       // Never infer acceptance from static checks or an empty fragment.
       report.completed=!report.nonFinal&&mode==='run'&&report.stages.some(row=>row.id==='final-report-check'&&row.status==='passed')&&report.notRun===0&&report.failures===0
       report.blockers=report.completed?[]:[...fixtureGaps,...(legacyMigration?['explicit legacy-migration profile requires its historical credential and physical rollback checks']:[])]
-      writeAcceptanceReport(reportPath,report)
+      const timing=writeAcceptanceReport(reportPath,report)
+      persistenceMetrics.checkpoints++
+      persistenceMetrics.serializeMs+=timing.serializeMs
+      persistenceMetrics.writeMs+=timing.writeMs
+      persistenceMetrics.totalBytes+=timing.bytes
+      persistenceMetrics.cachedSourceCheckpoints+=Number(timing.cachedSourcesUsed)
       const stagesPassed=report.stages.filter(row=>row.status==='passed').length
       if(stagesPassed!==lastProgressStages||Date.now()-lastProgressAt>=30000||report.finishedAt) {
         const passed=rows=>rows.filter(row=>row.status==='passed'&&row.passed!==false).length
@@ -581,6 +587,8 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       const mount=composeConfig.services.kestra.volumes.find(item=>item.target==='/app/libs/kestra-rbac-authorizer.jar');mount.source=jar;saveCompose()
       return {overlayRunId:evidence.overlayRunId,pluginRunId:evidence.pluginRunId,artifactId:artifact.id,downloadedJar:jar,jarSha256:report.inputs.jarSha256,hostExecutableSha256:provenance.sha256,promoted:true}
     })
+    // All publication source fields have been populated; later phases only read them.
+    sealAcceptanceSources(report.sources)
     if(mode==='publication-check'){report.publicationOnly=true;await persist();return {exitCode:0,reportPath,publicationOnly:true}}
     const onboardingSession={}
     if(!runtime.uiAuthDiagnostic&&!runtime.subjectRevokeDiagnostic){
@@ -1346,6 +1354,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       catch(error){finalOutcome.exitCode=1;report.error=error.stdout!==undefined||error.stderr!==undefined?'Final report validation failed; credential-bearing process output suppressed':String(error.message)}
     }
     report.finishedAt=new Date().toISOString();await persist()
+    writeAcceptanceReport(join(output,'report-persistence-metrics.json'),persistenceMetrics)
     console.log(JSON.stringify({report:reportPath,completed:report.completed,failures:report.failures,notRun:report.notRun,containersCreated:report.resources.containersCreated}))
   }
 }

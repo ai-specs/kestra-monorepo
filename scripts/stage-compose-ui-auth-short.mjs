@@ -13,3 +13,6 @@ if(existsSync(events)){
  assert(lstatSync(events).isFile()&&!lstatSync(events).isSymbolicLink()&&realpathSync(events).startsWith(dir+'/'))
  copyFileSync(events,join(output,'auth-events.json'))
 }
+
+const metrics=join(dir,'report-persistence-metrics.json')
+if(existsSync(metrics))copyFileSync(metrics,join(output,'report-persistence-metrics.json'))
