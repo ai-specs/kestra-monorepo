@@ -72,3 +72,11 @@ LOCAL_INPUTS=<已验证准备目录> npm run ci:local:amis:p2-stage -- full
 意味着不要同时运行另一个占用该端口的 P2/P3/P4 阶段。远端单独 runner，包只读、main 手动派发，
 20 分钟上限包括正式输入准备。只运行 P2，不触发完整 CI；成功须包含 24 项通过和清理，
 故障后保留原证据目录及远端 staging 报告，不把失败、超时或未运行标记为通过。
+
+## Compose 副作用快照等价短验
+
+`PROJECT_EFFECTS_DOCKER_TEST=1 node --test scripts/tests/project-side-effects-batched.test.mjs`
+在真实、无端口发布的临时 PostgreSQL 中，对照冻结的原两查询与合并单查询的每个来源哈希，
+覆盖空表、业务/执行/待处理/队列变更、嵌套 JSON、命名空间边界、存储文件变更、表缺失和外部 owner 拒绝。
+同步与异步路径都必须一致；不需要启动 Kestra，不代表 Compose 组合验收已通过。
+远端用 `compose-snapshot-short.yml` 在 main 手动指定同 SHA，上限 5 分钟；测试正常退出时定向清理自身容器与匿名卷。

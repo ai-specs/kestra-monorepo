@@ -1,0 +1,30 @@
+name: Compose snapshot equivalence short
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Reviewed main commit
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify expected main SHA
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Original versus batched snapshot equivalence and failure paths
+        env:
+          PROJECT_EFFECTS_DOCKER_TEST: '1'
+        run: node --test scripts/tests/project-side-effects-batched.test.mjs

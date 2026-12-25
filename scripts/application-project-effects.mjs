@@ -35,12 +35,19 @@ export class ProjectSideEffects {
     // Each source is hashed independently. No database row contents, storage bytes,
     // tokens or installation receipt are emitted in the acceptance report.
     const pattern = this.#prefix + '%'
-    const database = yield [this.#postgres, `SELECT json_build_object(
+    const databaseQuery = `SELECT json_build_object(
       'flows',(SELECT md5(coalesce(string_agg(value::text,'|' ORDER BY value::text),'')) FROM flows WHERE value->>'namespace' LIKE '${pattern}'),
       'executions',(SELECT md5(coalesce(string_agg(value::text,'|' ORDER BY value::text),'')) FROM executions WHERE value->>'namespace' LIKE '${pattern}'),
       'pending',(SELECT md5(coalesce(string_agg(value::text,'|' ORDER BY value::text),'')) FROM execution_queued WHERE value::text LIKE '%${this.#prefix}%')
-    )::text`]
-    const queue = yield [this.#postgres, `SELECT md5(coalesce(string_agg(value::text,'|' ORDER BY value::text),'')) FROM queues WHERE value::text LIKE '%${this.#prefix}%'`]
+    )::text`
+    const queueQuery = `SELECT md5(coalesce(string_agg(value::text,'|' ORDER BY value::text),'')) FROM queues WHERE value::text LIKE '%${this.#prefix}%'`
+    // Preserve the exact text hashed for each source, but avoid a second Docker
+    // exec/psql startup. Both scalar subqueries use one PostgreSQL statement
+    // snapshot; storage remains independently observed exactly as before.
+    const packed = yield [this.#postgres, `SELECT json_build_object('database',(${databaseQuery}),'queue',(${queueQuery}))::text`]
+    const {database,queue} = JSON.parse(packed)
+    assert.equal(typeof database,'string','Database snapshot text required')
+    assert.equal(typeof queue,'string','Queue snapshot text required')
     const storage = yield [this.#kestra, null,
       "set -eu; listing=$(find /app/storage -mindepth 1 ! -name .oidc-installation -print); printf '%s\\n' \"$listing\" | LC_ALL=C sort; sums=$(find /app/storage -type f ! -name .oidc-installation -exec sha256sum {} +); printf '%s\\n' \"$sums\" | LC_ALL=C sort"]
     const sources = {database: hash(database), queue: hash(queue), storage: hash(storage)}
