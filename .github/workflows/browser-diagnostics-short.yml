@@ -26,3 +26,36 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - name: Source-bound browser diagnostic regression and rejection paths
         run: node --test scripts/tests/auth-*console.test.mjs scripts/tests/browser-diagnostic-sources-offline.test.mjs
+  chromium-unload:
+    needs: diagnostics
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify expected main SHA
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Authenticate read-only tools pull
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Restore locked tools
+        run: bash scripts/ci-toolchain/restore.sh
+      - name: Observe real Chromium auth response cancellation
+        env:
+          BROWSER_AUTH_UNLOAD_LIVE: '1'
+        run: node --test scripts/tests/browser-auth-unload-live.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-auth-unload-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .work/browser-auth-unload-live/
+          include-hidden-files: true
+          if-no-files-found: error

@@ -90,3 +90,11 @@ LOCAL_INPUTS=<已验证准备目录> npm run ci:local:amis:p2-stage -- full
 回放保留的真实浏览器事件，并运行缺请求、缺成功响应、缺导航、错误文档/堆栈等拒绝反例。
 远端 `browser-diagnostics-short.yml` 在 main 指定同 SHA 执行同一命令，最多5分钟。
 这是归因算法回归，不代表真实浏览器或 Compose 完整验收通过；不得改写原失败报告为通过。
+
+`npm run ci:local:browser-auth-short` 在干净 main 的独立源码快照中用 act host executor
+（与本地Compose一致）运行归因反例和真实Chromium/CDP取消响应短验。自动使用本机已准备的
+Playwright/Chromium；远端同一测试使用锁定工具镜像，不下载业务产物、不创建生产部署。
+真实浏览器测试服务明确为合成 loopback transport，仅控制200响应正文未完成时的文档导航。
+必须取得唯一原请求、原200响应、实际取消及新文档；记录实际双日志数量，不制造浏览器未输出的事件。
+远端 `browser-diagnostics-short.yml` 的 chromium-unload 作业同时执行，保存原事件和服务/浏览器清理记录。
+这不是生产账号/授权/页面断言，也不能代替真实Compose UI门；通常秒级执行，远端工具准备计入5分钟上限。

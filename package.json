@@ -22,6 +22,7 @@
     "ci:local:amis:p3-short": "bash scripts/local-ci/p3-short.sh",
     "ci:tools:check": "bash scripts/ci-toolchain/manage.sh check",
     "ci:tools:publish": "bash scripts/ci-toolchain/manage.sh publish",
-    "ci:tools:pin": "bash scripts/ci-toolchain/manage.sh pin"
+    "ci:tools:pin": "bash scripts/ci-toolchain/manage.sh pin",
+    "ci:local:browser-auth-short": "bash scripts/local-ci/browser-auth-short.sh"
   }
 }
