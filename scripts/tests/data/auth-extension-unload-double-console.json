@@ -1,0 +1,113 @@
+{
+  "sourceRun": 51799988885,
+  "base": "http://localhost:18128",
+  "events": [
+    {
+      "id": "event:6502",
+      "kind": "request",
+      "documentId": "document:25CCD9DFD255DDEB84ADD7D7BD439C70:C11D0D1D783E7E23FAB0C556E478CC3C",
+      "documentUrl": "http://localhost:18128/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGljLTU1M2ZjMzkxLWU4YzktNDZhOC1hYmVjLTYzNzE0MTJiNTIzMw?filters[key][EQUALS]=access-48c8e23d9f006d847a9f",
+      "url": "http://localhost:18128/api/v1/configs/login",
+      "message": "",
+      "observedAt": "2026-12-25T16:02:16.512Z",
+      "requestId": "157665.4972",
+      "method": "GET",
+      "resourceType": "Fetch",
+      "frameId": "25CCD9DFD255DDEB84ADD7D7BD439C70",
+      "loaderId": "C11D0D1D783E7E23FAB0C556E478CC3C",
+      "initiatorStack": [
+        {
+          "url": "http://localhost:18128/ui/assets/vendor-LLagYx4I.js",
+          "line": 5,
+          "column": 15182,
+          "functionName": "r"
+        }
+      ]
+    },
+    {
+      "id": "event:6504",
+      "kind": "http-response",
+      "documentId": "document:25CCD9DFD255DDEB84ADD7D7BD439C70:C11D0D1D783E7E23FAB0C556E478CC3C",
+      "documentUrl": "http://localhost:18128/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGljLTU1M2ZjMzkxLWU4YzktNDZhOC1hYmVjLTYzNzE0MTJiNTIzMw?filters[key][EQUALS]=access-48c8e23d9f006d847a9f",
+      "url": "http://localhost:18128/api/v1/configs/login",
+      "message": "HTTP 200",
+      "observedAt": "2026-12-25T16:02:16.517Z",
+      "requestId": "157665.4972",
+      "status": 200,
+      "method": "GET",
+      "resourceType": "Fetch",
+      "cacheControl": null,
+      "contentLength": "54",
+      "fromDiskCache": false,
+      "fromServiceWorker": true
+    },
+    {
+      "id": "event:6506",
+      "kind": "request-failed",
+      "documentId": "document:25CCD9DFD255DDEB84ADD7D7BD439C70:C11D0D1D783E7E23FAB0C556E478CC3C",
+      "documentUrl": "http://localhost:18128/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGljLTU1M2ZjMzkxLWU4YzktNDZhOC1hYmVjLTYzNzE0MTJiNTIzMw?filters[key][EQUALS]=access-48c8e23d9f006d847a9f",
+      "url": "http://localhost:18128/api/v1/configs/login",
+      "message": "net::ERR_ABORTED",
+      "observedAt": "2026-12-25T16:02:16.519Z",
+      "requestId": "157665.4972",
+      "method": "GET",
+      "cancelled": true,
+      "resourceType": "Fetch"
+    },
+    {
+      "id": "event:6507",
+      "kind": "console-error",
+      "documentId": "document:25CCD9DFD255DDEB84ADD7D7BD439C70:C11D0D1D783E7E23FAB0C556E478CC3C",
+      "documentUrl": "http://localhost:18128/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGljLTU1M2ZjMzkxLWU4YzktNDZhOC1hYmVjLTYzNzE0MTJiNTIzMw?filters[key][EQUALS]=access-48c8e23d9f006d847a9f",
+      "url": "http://localhost:18128/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGljLTU1M2ZjMzkxLWU4YzktNDZhOC1hYmVjLTYzNzE0MTJiNTIzMw?filters[key][EQUALS]=access-48c8e23d9f006d847a9f",
+      "message": "Error during authentication check: TypeError: Failed to fetch",
+      "observedAt": "2026-12-25T16:02:16.519Z",
+      "level": "error",
+      "executionContextId": 97,
+      "stack": [
+        {
+          "url": "http://localhost:18128/ui/assets/app-BDx27eM7.js",
+          "line": 118,
+          "column": 184923,
+          "functionName": "db"
+        }
+      ]
+    },
+    {
+      "id": "event:6508",
+      "kind": "console-error",
+      "documentId": "document:25CCD9DFD255DDEB84ADD7D7BD439C70:C11D0D1D783E7E23FAB0C556E478CC3C",
+      "documentUrl": "http://localhost:18128/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGljLTU1M2ZjMzkxLWU4YzktNDZhOC1hYmVjLTYzNzE0MTJiNTIzMw?filters[key][EQUALS]=access-48c8e23d9f006d847a9f",
+      "url": "http://localhost:18128/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGljLTU1M2ZjMzkxLWU4YzktNDZhOC1hYmVjLTYzNzE0MTJiNTIzMw?filters[key][EQUALS]=access-48c8e23d9f006d847a9f",
+      "message": "Error during authentication check: TypeError: Failed to fetch",
+      "observedAt": "2026-12-25T16:02:16.519Z",
+      "level": "error",
+      "executionContextId": 97,
+      "stack": [
+        {
+          "url": "http://localhost:18128/ui/assets/app-BDx27eM7.js",
+          "line": 118,
+          "column": 183034,
+          "functionName": "sb"
+        },
+        {
+          "url": "http://localhost:18128/ui/assets/app-BDx27eM7.js",
+          "line": 118,
+          "column": 184969,
+          "functionName": "db"
+        }
+      ]
+    },
+    {
+      "id": "event:6511",
+      "kind": "document-navigation",
+      "documentId": "document:25CCD9DFD255DDEB84ADD7D7BD439C70:17DBFD96B4100AE5678E1D8EACE6B9E6",
+      "documentUrl": "http://localhost:18128/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGljLTU1M2ZjMzkxLWU4YzktNDZhOC1hYmVjLTYzNzE0MTJiNTIzMw?permissionKey=access-48c8e23d9f006d847a9f",
+      "url": "http://localhost:18128/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGljLTU1M2ZjMzkxLWU4YzktNDZhOC1hYmVjLTYzNzE0MTJiNTIzMw?permissionKey=access-48c8e23d9f006d847a9f",
+      "message": "",
+      "observedAt": "2026-12-25T16:02:16.521Z",
+      "frameId": "25CCD9DFD255DDEB84ADD7D7BD439C70",
+      "loaderId": "17DBFD96B4100AE5678E1D8EACE6B9E6"
+    }
+  ]
+}

@@ -175,9 +175,14 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
     const errorStack=[...event.message.matchAll(/\bat (?:async )?([^\s(]+) \((https?:\/\/[^\s)]+):(\d+):(\d+)\)/g)].map(match=>({functionName:match[1],url:match[2],line:Number(match[3])-1,column:Number(match[4])-1}))
     const originFrames=[...(event.stack??[]),...errorStack]
     const auth=first==='Error during authentication check: TypeError: Failed to fetch'
-    if(auth&&new URL(event.documentUrl).pathname==='/ui/main/dashboards') {
+    // The host authentication loader also runs on extension routes. Require a
+    // successful original login-config response before classifying that route's
+    // double catch/handler logs; message/path matching alone is insufficient.
+    const extensionAuthPath=/^\/ui\/main\/extensions\/rbac\/application-groups\/[^/]+\/applications\/~[A-Za-z0-9_-]+$/.test(new URL(event.documentUrl).pathname)
+    if(auth&&(new URL(event.documentUrl).pathname==='/ui/main/dashboards'||extensionAuthPath)) {
       const cohort=(byDocument.get(event.documentId)??[]).filter(item=>item.kind==='console-error'&&item.message===event.message&&Math.abs(at(item)-at(event))<=10)
       const candidates=(byDocument.get(event.documentId)??[]).filter(failed=>failed.kind==='request-failed'&&failed.url===base+'/api/v1/configs/login'&&failed.method==='GET'&&at(event)>=at(failed)&&at(event)-at(failed)<=100&&indexed.get(failed.id)?.reason==='cancelled-read-on-document-unload')
+      if(extensionAuthPath&&!candidates.every(failed=>(byRequest.get(failed.requestId)??[]).some(response=>response.kind==='http-response'&&same(response,failed)&&response.method==='GET'&&response.status===200&&order.get(response.id)<order.get(failed.id)&&at(failed)>=at(response)&&at(failed)-at(response)<=100)))continue
       const sameFrame=(a,b)=>a.url===b.url&&a.functionName===b.functionName&&a.line===b.line
       const single=cohort.find(item=>item.stack?.length===1),double=cohort.find(item=>item.stack?.length===2)
       if(cohort.length===2&&candidates.length===1&&single&&double&&sameFrame(single.stack[0],double.stack[1])

@@ -83,3 +83,10 @@ LOCAL_INPUTS=<已验证准备目录> npm run ci:local:amis:p2-stage -- full
 测试输出五次安全快照的取证耗时，仅供诊断，不用作整轮提速或通过阈值。
 同步与异步路径都必须一致；不需要启动 Kestra，不代表 Compose 组合验收已通过。
 远端用 `compose-snapshot-short.yml` 在 main 手动指定同 SHA，上限 5 分钟；测试正常退出时定向清理自身容器与匿名卷。
+
+## 浏览器错误归因短验
+
+`node --test scripts/tests/auth-*console.test.mjs scripts/tests/browser-diagnostic-sources-offline.test.mjs`
+回放保留的真实浏览器事件，并运行缺请求、缺成功响应、缺导航、错误文档/堆栈等拒绝反例。
+远端 `browser-diagnostics-short.yml` 在 main 指定同 SHA 执行同一命令，最多5分钟。
+这是归因算法回归，不代表真实浏览器或 Compose 完整验收通过；不得改写原失败报告为通过。
