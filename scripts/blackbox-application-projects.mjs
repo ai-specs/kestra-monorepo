@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {writeAcceptanceReport} from './acceptance-report-persistence.mjs'
 import {upgradeSecurityCases,assertPublishedUpgradeSecurityReports} from './published-upgrade-security-evidence.mjs'
 /** Entry point: --static | --config-check | --publication-check | --run.
  * --image ghcr.io/ai-specs/kestra-overlay@sha256:... --jar PATH --sha256 HASH
@@ -124,7 +125,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       // Never infer acceptance from static checks or an empty fragment.
       report.completed=!report.nonFinal&&mode==='run'&&report.stages.some(row=>row.id==='final-report-check'&&row.status==='passed')&&report.notRun===0&&report.failures===0
       report.blockers=report.completed?[]:[...fixtureGaps,...(legacyMigration?['explicit legacy-migration profile requires its historical credential and physical rollback checks']:[])]
-      writeFileSync(reportPath+'.tmp',JSON.stringify(report,null,2)+'\n',{mode:0o600});renameSync(reportPath+'.tmp',reportPath)
+      writeAcceptanceReport(reportPath,report)
       const stagesPassed=report.stages.filter(row=>row.status==='passed').length
       if(stagesPassed!==lastProgressStages||Date.now()-lastProgressAt>=30000||report.finishedAt) {
         const passed=rows=>rows.filter(row=>row.status==='passed'&&row.passed!==false).length

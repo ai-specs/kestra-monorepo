@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Source-bound browser diagnostic regression and rejection paths
-        run: cd '$area/src' && node --test scripts/tests/auth-*console.test.mjs scripts/tests/browser-diagnostic-sources-offline.test.mjs scripts/tests/native-keyboard-artifact-offline.test.mjs
+        run: cd '$area/src' && node --test scripts/tests/auth-*console.test.mjs scripts/tests/browser-diagnostic-sources-offline.test.mjs scripts/tests/native-keyboard-artifact-offline.test.mjs scripts/tests/acceptance-report-persistence.test.mjs
       - name: Observe real Chromium auth response cancellation
         run: cd '$area/src' && BROWSER_AUTH_UNLOAD_LIVE=1 PLAYWRIGHT_MODULE='$module' node --test scripts/tests/browser-auth-unload-live.test.mjs
 YAML

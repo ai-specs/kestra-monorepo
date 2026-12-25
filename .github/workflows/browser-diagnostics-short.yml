@@ -25,7 +25,7 @@ jobs:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - name: Source-bound browser diagnostic regression and rejection paths
-        run: node --test scripts/tests/auth-*console.test.mjs scripts/tests/browser-diagnostic-sources-offline.test.mjs scripts/tests/native-keyboard-artifact-offline.test.mjs
+        run: node --test scripts/tests/auth-*console.test.mjs scripts/tests/browser-diagnostic-sources-offline.test.mjs scripts/tests/native-keyboard-artifact-offline.test.mjs scripts/tests/acceptance-report-persistence.test.mjs
   chromium-unload:
     needs: diagnostics
     if: github.ref == 'refs/heads/main'
