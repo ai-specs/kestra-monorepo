@@ -2,13 +2,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-stage=${1:?Expected p3 or p4}
+stage=${1:?Expected p2, p3 or p4}
 shift
-case "$stage" in p3|p4) ;; *) exit 2;; esac
+case "$stage" in p2|p3|p4) ;; *) exit 2;; esac
 profile=${1:?Use full, or a supported P3 diagnostic profile}
-case "$stage:$profile" in p3:refresh|p3:conflict|p3:cancel|p3:full|p4:full) ;; *) exit 2;; esac
+case "$stage:$profile" in p3:refresh|p3:conflict|p3:cancel|p3:full|p4:full|p2:full) ;; *) exit 2;; esac
 runner=run-amis-p3-short.mjs
 [[ "$stage" != p4 ]] || runner=run-amis-p4-stage.mjs
+[[ "$stage" != p2 ]] || runner=run-amis-p2-stage.mjs
 [[ $(git branch --show-current) == main && -z $(git status --porcelain) ]]
 sha=$(git rev-parse HEAD)
 inputs=$(cd "${LOCAL_INPUTS:-.work/local-ci-inputs}" && pwd -P)
@@ -34,7 +35,7 @@ jobs:
     steps:
       - name: Restore locked tools
         run: cd '$work/src' && AMIS_LOCAL_TOOLS='$work/tools' bash scripts/ci-toolchain/restore.sh
-      - name: Run selected P3 cases with production assertions
+      - name: Run selected $stage stage with production assertions
         run: |
           cd '$work/src'
           git config --global --add safe.directory '$work/src'

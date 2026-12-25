@@ -51,3 +51,27 @@ test('shared local entry rejects unsupported stage/profile before creating resou
  assert(script.includes('run-amis-p4-stage.mjs'))
  assert(script.includes('target=$inputs,readonly'))
 })
+
+import {p2StageOptions} from '../run-amis-p2-stage.mjs'
+test('standalone P2 uses full original runner inputs without subset or injected release checks',()=>{
+ const result=p2StageOptions(args)
+ assert.deepEqual(result,{directory:args.directory,port:18149,selected:{...prepared.selected,rootCommit:args.rootCommit},probeJar:prepared.probeJar,browser:{driver:'playwright',playwrightModule:args.playwrightModule}})
+ assert.equal(result.caseIds,undefined)
+ assert.equal(result.verifyPublishedRelease,undefined)
+ for(const stage of ['P0','P1','P4'])assert.throws(()=>p2StageOptions({...args,lock:{...lock,stage},prepared:{...prepared,selected:{...prepared.selected,stage}}}))
+ for(const mutate of [v=>v.prepared.prepared=false,v=>v.prepared.probeJar='/other.jar',v=>v.prepared.selected.hostImage='other',v=>v.rootCommit='main']){
+  const value=structuredClone(args);mutate(value);assert.throws(()=>p2StageOptions(value))
+ }
+})
+test('standalone P2 is manual main-only, read-only and does not run predecessors',()=>{
+ const wf=parse(readFileSync(new URL('../../.github/workflows/amis-p2-stage.yml',import.meta.url),'utf8'))
+ assert.deepEqual(Object.keys(wf.on),['workflow_dispatch'])
+ assert.deepEqual(wf.on.workflow_dispatch.inputs.profile.options,['full'])
+ assert.deepEqual(wf.permissions,{contents:'read',actions:'read',packages:'read'})
+ const job=wf.jobs['p2-stage'];assert.equal(job.if,"github.ref == 'refs/heads/main'")
+ assert.equal(job['timeout-minutes'],20)
+ assert(job.steps.some(s=>s.run==='node scripts/run-amis-p2-stage.mjs "$P2_PROFILE"'))
+ assert(!job.steps.some(s=>s.run?.match(/run-amis-apps-p[0134]/)))
+ assert(job.steps.some(s=>s.run?.includes('stage-amis-p2-evidence.mjs "$PWD/.work/p2-stage-run"')))
+ execFileSync('bash',['-n','scripts/local-ci/p2-stage.sh'])
+})
