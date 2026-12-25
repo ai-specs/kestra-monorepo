@@ -66,3 +66,25 @@ test('clipboard resolves the lazy current Page target and never another focused 
 test('missing browser permission method remains unexecuted, not passed, and does not fabricate a failed restoration',async()=>{
   const {state,adapter}=await setup({clipboard:true,missingPermission:true});await assert.rejects(adapter.setClipboardPermission('granted'),e=>e.code==='acceptance_contract_missing');const evidence=await adapter.diagnostics();assert(evidence.events.some(e=>e.kind==='tool-capability-unavailable'));assert(!evidence.events.some(e=>e.kind==='diagnostic-integrity-error'));await adapter.dispose();assert.equal(state.commands.filter(x=>x.method==='Browser.setPermission').length,1,'Never reset permissions that were not changed')
 })
+
+test('diagnostics avoids deep-serializing full history but final evidence stays independently mutable',async()=>{
+ const {state,adapter}=await setup()
+ try{
+  for(let i=0;i<5000;i++)state.events.push({method:'Network.requestWillBeSent',params:{requestId:'bulk-'+i,frameId:'frame',loaderId:'loader',type:'Fetch',request:{url:'http://localhost:18128/api/test/'+i,method:'GET'}}})
+  const first=await adapter.diagnostics()
+  assert.equal(first.events.filter(x=>x.kind==='request').length,5000)
+  const original=JSON.stringify
+  const serialized=[]
+  JSON.stringify=function(value,...args){if(Array.isArray(value)&&value.some(x=>x?.kind==='request'))serialized.push(value.length);return original.call(this,value,...args)}
+  let second
+  try{second=await adapter.diagnostics()}finally{JSON.stringify=original}
+  assert.deepEqual(serialized,[],'Routine diagnostics must not JSON-copy the complete event history')
+  assert.deepEqual(second,first)
+  assert.notEqual(second.events,first.events)
+  assert.notEqual(second.integrity,first.integrity)
+  const retained=await adapter.diagnosticEvidence()
+  assert.deepEqual(retained.events,first.events)
+  retained.events[0].url='changed retained copy'
+  assert.notEqual((await adapter.diagnostics()).events[0].url,'changed retained copy')
+ }finally{await adapter.dispose()}
+})

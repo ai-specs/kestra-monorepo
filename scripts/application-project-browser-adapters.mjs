@@ -197,7 +197,7 @@ function diagnosticsCollector(redact) {
     initialize(frame) {if (frame) consume('Page.frameNavigated',{frame})},
     snapshot() {
       if (integrity.length) throw Object.assign(new Error('diagnostic collection incomplete: ' + integrity.map(event => event.message).join('; ')),{diagnosticEvents:events.slice()})
-      return {events:events.slice(),documents:[...documents.values()].map(document => ({...document,url:redact.text(document.url)})),topFrame}
+      return {events:events.slice(),documents:[...documents.values()].map(document => ({...document,url:redact.text(document.url)})),topFrame,integrity:copy(integrity)}
     },
     unsafeSnapshot:() => ({events:copy(events),integrity:copy(integrity)}),
   }
@@ -519,7 +519,7 @@ async function makeAdapter(raw,tools,options) {
       assert(await raw.evaluate(scheme => matchMedia('(prefers-color-scheme: ' + scheme + ')').matches,scheme),'requested system color scheme did not take effect')
     }),
     screenshot:() => action('screenshot',() => screenshot()),
-    diagnostics:() => action('diagnostics',async () => {await drain(); const unsafe=collector.unsafeSnapshot(); return {...collector.snapshot(),integrity:unsafe.integrity,artifacts:copy(artifacts)}}),
+    diagnostics:() => action('diagnostics',async () => {await drain(); return {...collector.snapshot(),artifacts:copy(artifacts)}}),
     responseMetadata:({requestId,documentId,url})=>action('responseMetadata',async()=>{
       await drain()
       const response=collector.snapshot().events.findLast(event=>['http-response','http-error'].includes(event.kind)&&event.requestId===requestId&&event.documentId===documentId&&event.url===url)
