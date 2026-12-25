@@ -15,6 +15,8 @@ for(const name of ['kestra-overlay','kestra-plugin-rbac'])clone(join(root,name),
 mkdirSync(join(src,'.work'),{recursive:true});cpSync(join(inputs,'public-release'),join(src,'.work/ci'),{recursive:true});symlinkSync(join(root,'node_modules'),join(src,'node_modules'))
 // Prove this prerequisite is reconstructed, rather than inherited from cached inputs.
 rmSync(join(src,'.work/ci/image'),{force:true})
+// The formal selector does not emit this preparation-only convenience file.
+rmSync(join(src,'.work/ci/release-selection.json'),{force:true})
 mkdirSync(bin);for(const [from,to]of [['act-download.py','gh'],['act-docker.py','docker']]){cpSync(join(root,'scripts/local-ci',from),join(bin,to));chmodSync(join(bin,to),0o700)}
 symlinkSync(execFileSync('which',['docker'],{encoding:'utf8'}).trim(),join(bin,'docker-native'))
 const env={LOCAL_INPUTS:inputs,LOCAL_ARCHIVES:resolve(process.env.LOCAL_ARCHIVES??'.work/local-ci-archives'),LOCAL_GH:execFileSync('which',['gh'],{encoding:'utf8'}).trim(),NODE_PATH:join(root,'.work/amis-ci-browser/node_modules'),PATH:bin+':'+process.env.PATH,TMPDIR:join(src,'.work')}

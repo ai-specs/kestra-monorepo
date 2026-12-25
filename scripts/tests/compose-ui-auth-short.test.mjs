@@ -38,3 +38,11 @@ test('cold image preparation requires all three public pins to agree',()=>{
  assert(local.includes("rmSync(join(src,'.work/ci/image')"))
  assert(local.includes('prepare-compose-ui-auth-image.mjs'))
 })
+
+test('production runner consumes only outputs actually produced by the formal release selector',()=>{
+ const runner=readFileSync('scripts/run-compose-ui-auth-short.mjs','utf8')
+ assert(!runner.includes('release-selection.json'))
+ for(const field of ['release-evidence.json','pluginHostExecutableSha256','evidence.jarSha256',"join(inputs,'image')"])assert(runner.includes(field))
+ const local=readFileSync('scripts/local-ci/compose-ui-auth-short.mjs','utf8')
+ assert(local.includes("rmSync(join(src,'.work/ci/release-selection.json')"))
+})
