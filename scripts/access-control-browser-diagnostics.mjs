@@ -178,7 +178,7 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
     // The host authentication loader also runs on extension routes. Require a
     // successful original login-config response before classifying that route's
     // double catch/handler logs; message/path matching alone is insufficient.
-    const extensionAuthPath=/^\/ui\/main\/extensions\/rbac\/application-groups\/[^/]+\/applications\/~[A-Za-z0-9_-]+$/.test(new URL(event.documentUrl).pathname)
+    const extensionAuthPath=auth&&/^\/ui\/main\/extensions\/rbac\/application-groups\/[^/]+\/applications\/~[A-Za-z0-9_-]+$/.test(new URL(event.documentUrl).pathname)
     if(auth&&(new URL(event.documentUrl).pathname==='/ui/main/dashboards'||extensionAuthPath)) {
       const cohort=(byDocument.get(event.documentId)??[]).filter(item=>item.kind==='console-error'&&item.message===event.message&&Math.abs(at(item)-at(event))<=10)
       const candidates=(byDocument.get(event.documentId)??[]).filter(failed=>failed.kind==='request-failed'&&failed.url===base+'/api/v1/configs/login'&&failed.method==='GET'&&at(event)>=at(failed)&&at(event)-at(failed)<=100&&indexed.get(failed.id)?.reason==='cancelled-read-on-document-unload')
