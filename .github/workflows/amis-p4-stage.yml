@@ -1,0 +1,66 @@
+name: AMIS P4 standalone acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Complete P4 stage, not full delivery
+        required: true
+        type: choice
+        options: [full]
+      expected_sha:
+        description: Reviewed main commit
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  packages: read
+jobs:
+  p4-stage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify reviewed SHA
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Authenticate read-only image pulls
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Restore locked tools
+        run: bash scripts/ci-toolchain/restore.sh
+      - name: Prepare verified published inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node -e 'const fs=require("node:fs");fs.writeFileSync(".work/p4-prepare.json",JSON.stringify({directory:require("node:path").resolve(".work/amis-p0-inputs")}),{mode:0o600,flag:"wx"})'
+          node scripts/prepare-amis-apps-acceptance.mjs .work/p4-prepare.json
+      - name: Run selected P4 stage with production assertions
+        env:
+          P4_PROFILE: ${{ inputs.profile }}
+        run: node scripts/run-amis-p4-stage.mjs "$P4_PROFILE"
+      - name: Stage bounded standalone evidence
+        if: always() && hashFiles('.work/p4-stage-run/report.json') != ''
+        run: node scripts/stage-amis-p2-evidence.mjs "$PWD/.work/p4-stage-run" "$PWD/.work/p4-stage-public"
+      - name: Stage preparation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amis-p4-preparation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .work/amis-p0-inputs/preparation-report.json
+            .work/amis-p0-inputs/probe-build-failure.json
+          include-hidden-files: true
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('.work/p4-stage-public/report.json') != ''
+        with:
+          name: amis-p4-stage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .work/p4-stage-public/
+          include-hidden-files: true
+          if-no-files-found: error

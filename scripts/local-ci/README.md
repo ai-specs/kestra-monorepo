@@ -34,6 +34,26 @@ P3 定向诊断：在干净且受信任的 `main` 运行 `LOCAL_INPUTS=<已验�
 3. 记录双端证据：提交、用例、架构、工具/产物摘要、结论、报告及 run ID；失败/取消/未运行不算通过。
 4. 各段通过后，在最终 SHA 上完成本地三路和远端完整 CI；核对正式报告、真实输入及清理证据才交付。
 
-只有 P3 已提供上述独立 profile 和远端专用入口；本节不意味着 P0–P2、P4、Compose、Upgrade
+P3 已有定向 profile，P4 已有完整独立阶段及远端专用入口；本节不意味着 P0–P2、Compose、Upgrade
 已经全部拆成任意可选的双端短验。尚无安全入口的阶段，应先保留真实前置条件再实现拆分，
 不能通过省略阶段或修改预期计数来模拟通过。完整门与诊断的状态必须分别记录。
+
+## P4 独立阶段（完整 14 项）
+
+```sh
+LOCAL_INPUTS=<已验证准备目录> npm run ci:local:amis:p4-stage -- full
+# 本地通过后：在 main 派发相同 SHA
+ gh workflow run amis-p4-stage.yml --ref main -f profile=full -f expected_sha="$(git rev-parse HEAD)"
+```
+
+P4 不读取 P0–P3 的运行结果；它验证正式发布选择、插件/宿主/探针摘要，独立创建 A/B 环境，
+执行原有 14 项生产断言和完整 P4 报告校验。远端重新准备并现场编译探针，本地复用已核验准备输入，
+两者的准备成本分别记录。两端均使用同一 `run-amis-p4-stage.mjs`，没有 `caseIds` 子集或放宽预期。
+本地与 P3 共用 act 包装器；`AMIS_STAGE_PLATFORM=linux/amd64` 可显式对齐远端，默认仍自动检测。
+`P3_PLATFORM` 仅为旧 P3 调用保留兼容，不建议在 P4 使用。
+
+预算：本地阶段预计约 10–15 分钟，远端包括准备最多 20 分钟；必须完成 14 项及清理才能记为
+“独立 P4 通过”，不能在中间某项通过后提前取消。失败保留 `.work/p4-stage-act.*/` 及日志；
+远端上传经过已有 staging 校验的报告，准备失败另留 preparation 报告。runner 自身负责已登记
+Compose 环境的 finally 清理，验证后盘点资源；不删除诊断目录或其他作业资源。
+这个入口不替代 P0–P4 顺序回归或正式三路，不隐式发布产物或触发完整 CI。

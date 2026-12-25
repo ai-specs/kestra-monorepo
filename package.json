@@ -17,6 +17,7 @@
     "ci:local:resume": "node scripts/local-ci/run.mjs resume",
     "ci:local:push": "node scripts/local-ci/run.mjs push",
     "ci:local:amis:linux-smoke": "bash scripts/ci-toolchain/local-linux-smoke.sh",
+    "ci:local:amis:p4-stage": "bash scripts/local-ci/p4-stage.sh",
     "ci:local:amis:p3-short": "bash scripts/local-ci/p3-short.sh",
     "ci:tools:check": "bash scripts/ci-toolchain/manage.sh check",
     "ci:tools:publish": "bash scripts/ci-toolchain/manage.sh publish",
