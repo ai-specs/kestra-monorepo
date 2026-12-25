@@ -14,8 +14,7 @@
  * from a different denial. record receives a complete partial fragment after each step.
  */
 import assert from 'node:assert/strict'
-import {execFile,execFileSync} from 'node:child_process'
-import {promisify} from 'node:util'
+import {execFileSync} from 'node:child_process'
 import {auditBatch} from './application-project-audit.mjs'
 import {createHash,randomBytes} from 'node:crypto'
 import {readFileSync,readdirSync} from 'node:fs'
@@ -92,24 +91,8 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
   const manager=()=>login(planned.admin,'manager')
   const sql=query=>execFileSync('docker',['exec',observer.postgresContainer,'psql','-X','-U','kestra','-d','kestra','-v','ON_ERROR_STOP=1','-Atc',query],{encoding:'utf8',timeout:20_000,maxBuffer:1024*1024}).trim()
 
-    // Published table layouts are read only. Session/token tables are deliberately
-    // excluded: production login changes them; group state and policy must not.
-  const securityQuery=`SELECT json_build_object(
-      'invalidation',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY group_id),'')) FROM rbac_application_group_invalidation t),
-      'directory',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY group_id),'')) FROM rbac_application_group_state t),
-      'directoryBootstrap',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY singleton_id),'')) FROM rbac_application_group_bootstrap t),
-      'retiredGroups',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY group_id),'')) FROM rbac_application_group_retired t),
-      'accounts',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY username),'')) FROM (SELECT username,name,email,email_verified,user_state,password_change_required,roles,directory_revision,authentication_version FROM oidc_user) t),
-      'authenticationMethods',(SELECT md5(coalesce(string_agg(row_to_json(t)::text,'|' ORDER BY id),'')) FROM (SELECT id,user_id,type,state,credential,name FROM oidc_user_auth_method) t))::text`
-  function mergeSecuritySnapshot(state,business) {
-    const sources={security:hash(state),business:business.hash,...business.sources}
-    return {hash:hash(sources),sources}
-  }
-  function securitySnapshot() {return mergeSecuritySnapshot(sql(securityQuery),effects.snapshot())}
-  async function securitySnapshotAsync() {
-    const {stdout}=await promisify(execFile)('docker',['exec',observer.postgresContainer,'psql','-X','-U','kestra','-d','kestra','-v','ON_ERROR_STOP=1','-Atc',securityQuery],{encoding:'utf8',timeout:20000,maxBuffer:1024*1024})
-    return mergeSecuritySnapshot(stdout.trim(),await effects.snapshotAsync())
-  }
+  const securitySnapshot=()=>effects.securitySnapshot()
+  const securitySnapshotAsync=()=>effects.securitySnapshotAsync()
   async function deny(client,path,method,body,revision,{statuses=[403],code,invalidTenant=false,windowMs=fixture.effectsWindowMs??5000,contentType='application/json'}={}) {
     assert(windowMs>=5000&&windowMs<=60000,'bounded delayed-effect window required')
     const before=securitySnapshot()

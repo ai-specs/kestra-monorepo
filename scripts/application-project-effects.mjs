@@ -3,6 +3,8 @@ import {execFile,execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 
+import {projectSecurityQuery} from './application-project-security-query.mjs'
+
 const execAsync = promisify(execFile)
 const hash = value => createHash('sha256').update(value).digest('hex')
 const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
@@ -31,7 +33,10 @@ export class ProjectSideEffects {
   #sql(query) {
     return execFileSync('docker', ['exec', this.#postgres, 'psql', '-X', '-U', 'kestra', '-d', this.#database, '-v', 'ON_ERROR_STOP=1', '-Atc', query], {encoding: 'utf8', timeout: 20000, maxBuffer: 16 * 1024 * 1024}).trim()
   }
-  *#snapshotCommands() {
+  *#snapshotCommands(security = false) {
+    // Security evidence previously read the fixed kestra database. Never silently
+    // redirect that evidence to a dedicated business-only acceptance database.
+    if (security) assert.equal(this.#database, 'kestra', 'Security snapshot requires the security database')
     // Each source is hashed independently. No database row contents, storage bytes,
     // tokens or installation receipt are emitted in the acceptance report.
     const pattern = this.#prefix + '%'
@@ -44,21 +49,28 @@ export class ProjectSideEffects {
     // Preserve the exact text hashed for each source, but avoid a second Docker
     // exec/psql startup. Both scalar subqueries use one PostgreSQL statement
     // snapshot; storage remains independently observed exactly as before.
-    const packed = yield [this.#postgres, `SELECT json_build_object('database',(${databaseQuery}),'queue',(${queueQuery}))::text`]
-    const {database,queue} = JSON.parse(packed)
+    const extra = security ? `,'security',(${projectSecurityQuery})` : ''
+    const packed = yield [this.#postgres, `SELECT json_build_object('database',(${databaseQuery}),'queue',(${queueQuery})${extra})::text`]
+    const {database,queue,security:securityText} = JSON.parse(packed)
+    if (security) assert.equal(typeof securityText,'string','Security snapshot text required')
     assert.equal(typeof database,'string','Database snapshot text required')
     assert.equal(typeof queue,'string','Queue snapshot text required')
     const storage = yield [this.#kestra, null,
       "set -eu; listing=$(find /app/storage -mindepth 1 ! -name .oidc-installation -print); printf '%s\\n' \"$listing\" | LC_ALL=C sort; sums=$(find /app/storage -type f ! -name .oidc-installation -exec sha256sum {} +); printf '%s\\n' \"$sums\" | LC_ALL=C sort"]
     const sources = {database: hash(database), queue: hash(queue), storage: hash(storage)}
-    return {hash: hash(JSON.stringify(sources)), sources}
+    const business = {hash: hash(JSON.stringify(sources)), sources}
+    if (!security) return business
+    const allSources = {security:hash(securityText),business:business.hash,...business.sources}
+    return {hash:hash(JSON.stringify(allSources)),sources:allSources}
   }
   #snapshotInvocation([container,query,script]) {
     const args = query === null ? ['sh','-c',script] : ['psql','-X','-U','kestra','-d',this.#database,'-v','ON_ERROR_STOP=1','-Atc',query]
     return {args:['exec',container,...args],options:{encoding:'utf8',timeout:20000,maxBuffer:(query===null?32:16)*1024*1024},trim:query!==null}
   }
-  snapshot() {
-    const commands = this.#snapshotCommands()
+  snapshot() { return this.#snapshot(false) }
+  securitySnapshot() { return this.#snapshot(true) }
+  #snapshot(security) {
+    const commands = this.#snapshotCommands(security)
     let result = commands.next()
     while (!result.done) {
       const {args,options,trim}=this.#snapshotInvocation(result.value)
@@ -67,8 +79,10 @@ export class ProjectSideEffects {
     }
     return result.value
   }
-  async snapshotAsync() {
-    const commands = this.#snapshotCommands()
+  snapshotAsync() { return this.#snapshotAsync(false) }
+  securitySnapshotAsync() { return this.#snapshotAsync(true) }
+  async #snapshotAsync(security) {
+    const commands = this.#snapshotCommands(security)
     let result = commands.next()
     while (!result.done) {
       const {args,options,trim}=this.#snapshotInvocation(result.value)
