@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {mkdirSync,openSync,writeSync,fsyncSync,closeSync,readFileSync,renameSync,lstatSync,existsSync} from 'node:fs'
+import {zstdCompressSync,zstdDecompressSync} from 'node:zlib'
+import {mkdirSync,openSync,writeSync,fsyncSync,closeSync,readFileSync,renameSync,lstatSync,existsSync,statSync} from 'node:fs'
 import {resolve,join} from 'node:path'
 
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex')
@@ -9,6 +10,12 @@ const digestPattern=/^[a-f0-9]{64}$/
 function syncDirectory(path){const fd=openSync(path,'r');try{fsyncSync(fd)}finally{closeSync(fd)}}
 function writeAll(fd,bytes){for(let n=0;n<bytes.length;){const written=writeSync(fd,bytes,n,bytes.length-n);assert(written>0,'Short write made no progress');n+=written}}
 function readRegularFile(path){const stat=lstatSync(path);assert(stat.isFile()&&!stat.isSymbolicLink(),'Regular evidence file required');return readFileSync(path)}
+// Object files are stored zstd-compressed; the digest stays bound to the
+// ORIGINAL bytes so content addressing, journal integrity and replay equality
+// are unchanged. A zstd frame starts with 28 B5 2F FD, which no plain JSON
+// value can start with, so uncompressed legacy objects still read correctly.
+const isZstd=bytes=>bytes.length>=4&&bytes[0]===0x28&&bytes[1]===0xB5&&bytes[2]===0x2F&&bytes[3]===0xFD
+function readObjectBytes(path){const bytes=readRegularFile(path);return isZstd(bytes)?zstdDecompressSync(bytes):bytes}
 function atomicWrite(path,bytes){const temp=path+'.'+randomUUID()+'.tmp';const fd=openSync(temp,'wx',0o600);try{writeAll(fd,bytes);fsyncSync(fd)}finally{closeSync(fd)}renameSync(temp,path);syncDirectory(resolve(path,'..'))}
 
 const sealedFields=new WeakMap()
@@ -55,7 +62,7 @@ export class CheckpointStore {
   syncDirectory(this.directory);syncDirectory(resolve(this.directory,'..'))
   this.journal=join(this.directory,'checkpoints.jsonl')
   this.fd=openSync(this.journal,'wx',0o600);syncDirectory(this.directory)
-  this.ownedObjects=new Map();this.sequence=0;this.previous='0'.repeat(64);this.poisoned=false;this.bytesWritten=0
+  this.ownedObjects=new Map();this.sequence=0;this.previous='0'.repeat(64);this.poisoned=false;this.bytesWritten=0;this.compressedBytesWritten=0
  }
  /** Append one complete checkpoint. The whole report is captured field by
   * field; unchanged sealed fields reuse their stored object bytes. Any error
@@ -80,7 +87,9 @@ export class CheckpointStore {
     if(this.ownedObjects.has(digest)){assert.equal(this.ownedObjects.get(digest),bytes.length)}
     else{
      assert(!existsSync(path),'Unexpected object in private single-writer directory')
-     atomicWrite(path,bytes);this.bytesWritten+=bytes.length;this.ownedObjects.set(digest,bytes.length)
+     atomicWrite(path,zstdCompressSync(bytes,{level:1}))
+     this.bytesWritten+=bytes.length;this.compressedBytesWritten=(this.compressedBytesWritten??0)+statSync(path).size
+     this.ownedObjects.set(digest,bytes.length)
     }
     entries.push({key,sha256:digest,bytes:bytes.length})
    }
@@ -123,7 +132,7 @@ export function replayCheckpoints(directory) {
    assert(digestPattern.test(entry.sha256));assert(Number.isSafeInteger(entry.bytes)&&entry.bytes>0)
    const known=verified.get(entry.sha256)
    if(known===undefined){
-    const bytes=readRegularFile(join(root,'objects',entry.sha256+'.json'))
+    const bytes=readObjectBytes(join(root,'objects',entry.sha256+'.json'))
     assert.equal(bytes.length,entry.bytes);assert.equal(sha256(bytes),entry.sha256,'Evidence object corrupted')
     verified.set(entry.sha256,{bytes:bytes.length})
    }else{assert.equal(known.bytes,entry.bytes)}
@@ -132,7 +141,7 @@ export function replayCheckpoints(directory) {
  }
  const report={}
  for(const entry of lastEntries){
-  const bytes=readRegularFile(join(root,'objects',entry.sha256+'.json'))
+  const bytes=readObjectBytes(join(root,'objects',entry.sha256+'.json'))
   assert.equal(bytes.length,entry.bytes);assert.equal(sha256(bytes),entry.sha256,'Evidence object corrupted')
   Object.defineProperty(report,entry.key,{value:JSON.parse(bytes),writable:true,enumerable:true,configurable:true})
  }

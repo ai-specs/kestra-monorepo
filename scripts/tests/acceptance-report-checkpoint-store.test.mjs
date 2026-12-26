@@ -248,3 +248,53 @@ test('driver journal-only mode is opt-in and materializes in the failure finally
  assert(s.indexOf('await persist()\n      materializeJournalReport()')>0,'Cleanup finally must materialize for failure paths')
  assert(s.includes('materializedSequence!==checkpointStoreMetrics.checkpoints'),'Final materialization only reruns for new checkpoints')
 })
+
+test('object files are stored compressed with digest bound to original bytes',()=>{
+ const root=area(),dir=join(root,'store'),s=new CheckpointStore(dir)
+ try{
+  const sources={plugin:'static'}
+  sealCheckpointField(sources)
+  const big='y'.repeat(300*1024)
+  s.checkpoint({sources,big});s.checkpoint({sources,big,status:'done'});s.close()
+  const files=readdirSync(join(dir,'objects'))
+  assert.equal(files.length,3,'three distinct objects')
+  for(const name of files){
+   const bytes=readFileSync(join(dir,'objects',name))
+   assert(bytes[0]===0x28&&bytes[1]===0xB5&&bytes[2]===0x2F&&bytes[3]===0xFD,'object stored zstd-compressed')
+  }
+  const value=replayCheckpoints(dir)
+  assert.equal(value.report.big.length,300*1024);assert.equal(value.report.status,'done')
+ }finally{s.close();rmSync(root,{recursive:true,force:true})}
+})
+
+test('mixed compressed and legacy uncompressed objects both replay exactly',()=>{
+ const root=area(),dir=join(root,'store'),s=new CheckpointStore(dir)
+ try{
+  const sources={plugin:'static'}
+  sealCheckpointField(sources)
+  s.checkpoint({sources,legacy:'old'});s.close()
+  // Simulate a legacy store by rewriting one object uncompressed.
+  const journal=JSON.parse(readFileSync(join(dir,'checkpoints.jsonl'),'utf8').trimEnd().split('\n')[0])
+  const entry=journal.entries.find(item=>item.key==='legacy')
+  const path=join(dir,'objects',entry.sha256+'.json')
+  writeFileSync(path,Buffer.from(JSON.stringify('old')))
+  const value=replayCheckpoints(dir)
+  assert.equal(value.report.legacy,'old')
+  assert.equal(value.report.sources.plugin,'static')
+ }finally{s.close();rmSync(root,{recursive:true,force:true})}
+})
+
+test('corrupted compressed object fails closed',()=>{
+ const root=area(),dir=join(root,'store'),s=new CheckpointStore(dir)
+ try{
+  const big='z'.repeat(64*1024)
+  s.checkpoint({big});s.close()
+  const journal=JSON.parse(readFileSync(join(dir,'checkpoints.jsonl'),'utf8').trimEnd().split('\n')[0])
+  const entry=journal.entries.find(item=>item.key==='big')
+  const path=join(dir,'objects',entry.sha256+'.json')
+  const bytes=readFileSync(path)
+  bytes[10]^=0xFF
+  writeFileSync(path,bytes)
+  assert.throws(()=>replayCheckpoints(dir))
+ }finally{s.close();rmSync(root,{recursive:true,force:true})}
+})
