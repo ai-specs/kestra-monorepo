@@ -54,7 +54,14 @@ export function stageAmisP1Evidence({source,target}) {
   // Validate everything before copying any candidate, so rejected content never
   // remains in the public directory after a failure.
   for(const [name,bytes]of files){const path=join(target,name);mkdirSync(dirname(path),{recursive:true,mode:0o700});writeFileSync(path,bytes,{flag:'wx',mode:0o600});staged.push({path:name,sha256:hash(bytes)})}
- } catch {issue('publication-validation-failed')}
+ } catch (error) {
+   issue('publication-validation-failed')
+   // Diagnostic hint only: assertion messages are static identifiers. The first
+   // line is truncated and stripped to identifier characters so no credential
+   // value can leak even if a future assertion embeds one.
+   const hint=String(error?.message??'').split('\n')[0].slice(0,100).replace(/[^\w\s:./=-]/g,'?')
+   if(hint)issue('validation-detail: '+hint)
+  }
  if(issues.length){
   for(const name of readdirSync(target))rmSync(join(target,name),{recursive:true,force:true})
   // Fixed fields only. Untrusted IDs, paths, errors and evidence are never echoed.
