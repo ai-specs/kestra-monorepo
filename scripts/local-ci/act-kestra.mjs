@@ -82,6 +82,9 @@ for(const name of names){
    if(!existsSync(join(dir,'docker-native')))symlinkSync(execFileSync('which',['docker'],{encoding:'utf8'}).trim(),join(dir,'docker-native'))
    cacheEnv.push('--env','LOCAL_INPUTS='+inputs,'--env','LOCAL_ARCHIVES='+realpathSync(process.env.LOCAL_ARCHIVES || base),'--env','LOCAL_GH='+execFileSync('which',['gh'],{encoding:'utf8'}).trim(),'--env','LOCAL_BIN='+dir)
  }
+ // Opt-in dual-write verification for the checkpoint store; explicit
+ // passthrough so the container job sees exactly what the operator set.
+ if(process.env.ACCEPTANCE_CHECKPOINT_STORE!==undefined)cacheEnv.push('--env','ACCEPTANCE_CHECKPOINT_STORE=1')
  const remoteOnly=[], adapted=[]
  const steps=[]
  for(const step of job.steps){

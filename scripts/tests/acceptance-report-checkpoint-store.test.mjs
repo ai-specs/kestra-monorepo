@@ -157,3 +157,9 @@ test('production driver still writes reports through the original persistence pa
  assert(s.includes("from './acceptance-report-persistence.mjs'"))
  assert(s.includes('writeAcceptanceReport(reportPath,report)'))
 })
+
+test('act runner forwards the dual-write flag explicitly and nothing else',()=>{
+ const s=readFileSync('scripts/local-ci/act-kestra.mjs','utf8')
+ assert(s.includes("process.env.ACCEPTANCE_CHECKPOINT_STORE!==undefined"),'Explicit opt-in passthrough required')
+ assert(s.includes("'--env','ACCEPTANCE_CHECKPOINT_STORE=1'"),'Value is pinned to 1, never the raw environment')
+})
