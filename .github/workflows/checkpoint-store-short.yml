@@ -1,0 +1,38 @@
+name: Checkpoint store dual-write short
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Reviewed main commit
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  checkpoint-store:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify expected main SHA
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Offline fail-closed, memory-bound and dual-write byte-identity regression
+        run: node --test scripts/tests/acceptance-report-checkpoint-store.test.mjs scripts/tests/acceptance-report-persistence.test.mjs
+      - name: Record dual-write short verification evidence
+        run: |
+          mkdir -p .work/checkpoint-store-short
+          printf '%s\n' '{"schemaVersion":1,"scope":"checkpoint store dual-write short verification only; not business acceptance","sha":"'"$(git rev-parse HEAD)"'","tests":"acceptance-report-checkpoint-store.test.mjs+acceptance-report-persistence.test.mjs","outcome":"passed"}' > .work/checkpoint-store-short/evidence.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: checkpoint-store-short-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .work/checkpoint-store-short/
+          include-hidden-files: true
