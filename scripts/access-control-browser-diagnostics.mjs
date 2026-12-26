@@ -155,6 +155,14 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
         if(route&&replacement){add(event,'superseded-host-capability-during-canonical-selection',{requestId:event.requestId,documentId:event.documentId,routeEventId:route.id,replacementRequestId:replacement.requestId,replacementEventId:replacement.id,initiator:original.initiatorStack[0]});continue}
       }
     }
+    // Unassigned or revoked subjects stay on the denial page where capability
+    // and host-config probes are expected to be rejected with 401/403. A
+    // service worker may replay such probes from cache long after the short
+    // identity window closed; cache replays are not live UI requests, so no
+    // window binding is required. Live network probes (onboarding domain)
+    // keep their stricter proven-logout attribution. Runs before the
+    // original-request guard because replays may lack a request event.
+    if(event.kind==='http-error'&&event.method==='GET'&&[401,403].includes(event.status)&&[base+'/api/v1/configs',base+'/api/v1/main/extensions/rbac/capabilities'].includes(event.url)&&event.fromServiceWorker===true&&typeof event.documentUrl==='string'&&new URL(event.documentUrl).pathname==='/ui/access-denied'){add(event,'denial-page-cached-capability-rejection',{documentId:event.documentId,url:event.url,status:event.status,requestId:event.requestId});continue}
     if(event.kind!=='http-error'||!original||event.method!=='GET')continue
     const url=new URL(event.url)
     if(url.origin!==base)continue

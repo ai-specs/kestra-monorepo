@@ -129,6 +129,24 @@ test('denial-page capability probe requires the explicit production logout/login
   assert.equal(run([request,denial],{identityWindows:[identity]}).errors.length,1)
   assert.equal(run([request,{...denial,documentUrl:base+'/ui/main/flows'}],{identityWindows:[{...identity,kind:'production-login'}]}).errors.length,1)
 })
+test('service-worker cache replay of denial-page capability rejection needs no request event, window or timing',()=>{
+  const replay=event('replay','http-error',{status:401,documentUrl:base+'/ui/access-denied',message:'HTTP 401',requestId:'late-cache',observedAt:time(9000),fromServiceWorker:true})
+  const console=event('replay-console','console-error',{source:'network',url:replay.url,documentUrl:base+'/ui/access-denied',message:'Failed to load resource: the server responded with a status of 401 (Unauthorized)',requestId:'late-cache',observedAt:time(9000)})
+  const result=run([replay,console])
+  assert.equal(result.errors.length,0)
+  assert.equal(result.classifications.find(item=>item.id==='replay')?.reason,'denial-page-cached-capability-rejection')
+  assert.equal(result.classifications.find(item=>item.id==='replay-console')?.reason,'network-console-for-classified-request')
+  for(const mutate of [rows=>{rows[0].status=400},rows=>{rows[0].method='POST'},rows=>{rows[0].documentUrl=base+'/ui/main/dashboards'},rows=>{rows[0].url=base+'/api/v1/main/extensions/rbac/users'},rows=>{rows[0].fromServiceWorker=false}]) {
+    const rows=[structuredClone(replay),structuredClone(console)];mutate(rows)
+    assert(run(rows).errors.some(row=>row.id==='replay'),'Only an exact service-worker replay of the denial-page capability/config probe is accepted')
+  }
+})
+test('service-worker denial-page host-config 403 is an expected cached rejection',()=>{
+  const configs=event('configs-denied','http-error',{status:403,url:base+'/api/v1/configs',documentUrl:base+'/ui/access-denied',message:'HTTP 403',requestId:'cfg',fromServiceWorker:true})
+  const result=run([configs])
+  assert.equal(result.errors.length,0)
+  assert.equal(result.classifications[0]?.reason,'denial-page-cached-capability-rejection')
+})
 test('earlier nearby navigation cannot excuse a later current-document failure',()=>assert.equal(run([navigation,request,abort]).errors.length,1))
 test('target restricted account does not excuse pre-login previous identity config failure',()=>{
   const window={...identity,kind:'production-login',authenticatedAt:time(150)}
