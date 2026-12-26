@@ -147,6 +147,12 @@ jobs:
       - name: Execute new-install application-project UI REST MCP acceptance
         env:
           GH_TOKEN: ${{ github.token }}
+          # Journal-only persistence: the checkpoint store is the single durable
+          # path during the run; report.json is materialized in the failure
+          # finally and after the final checkpoint, so downstream consumers and
+          # the final validator are unchanged. Zstd-compressed objects keep the
+          # disk peak well under hosted runner limits (measured 793MB locally).
+          ACCEPTANCE_REPORT_PERSISTENCE: checkpoint-store
         run: |
           set -euo pipefail
           image=$(cat .work/ci/image)
