@@ -114,13 +114,29 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
   const writePlan=(name,value)=>{writeFileSync(join(output,name),JSON.stringify(value,null,2)+'\n',{mode:0o600});return '/work/'+name}
 
   const persistenceMetrics={schemaVersion:1,scope:'report persistence only; not business execution time',checkpoints:0,serializeMs:0,writeMs:0,totalBytes:0,cachedSourceCheckpoints:0}
-  // Opt-in dual-write verification: append every checkpoint to a journal store
-  // in parallel with the authoritative report.json, then assert the replayed
-  // materialization is byte-identical. Never enabled implicitly; failures of
-  // either writer propagate exactly like the original path.
-  const checkpointStoreDir=process.env.ACCEPTANCE_CHECKPOINT_STORE===undefined?null:join(output,'checkpoint-store')
+  // Opt-in persistence modes for the checkpoint store, in addition to the
+  // default full-snapshot writer:
+  // - ACCEPTANCE_CHECKPOINT_STORE: dual-write. Journal appends in parallel
+  //   with the authoritative report.json; final materialization must be
+  //   byte-identical or the run fails closed. Verification mode only.
+  // - ACCEPTANCE_REPORT_PERSISTENCE=checkpoint-store: journal-only. During the
+  //   run the journal is the single durable persistence path (no per-checkpoint
+  // report.json rewrites); report.json is materialized in the failure/cleanup
+  // finally and again after the final checkpoint, so consumers still read the
+  // original schema. Candidate form for the eventual switch, still opt-in.
+  // Failures of either writer propagate exactly like the original path.
+  const journalOnly=process.env.ACCEPTANCE_REPORT_PERSISTENCE==='checkpoint-store'
+  const checkpointStoreDir=journalOnly||process.env.ACCEPTANCE_CHECKPOINT_STORE!==undefined?join(output,'checkpoint-store'):null
   const checkpointStore=checkpointStoreDir?new CheckpointStore(checkpointStoreDir):null
-  const checkpointStoreMetrics={enabled:checkpointStore!==null,checkpoints:0,writeMs:0,bytesWritten:0}
+  const checkpointStoreMetrics={mode:journalOnly?'journal-only':'dual-write',enabled:checkpointStore!==null,checkpoints:0,writeMs:0,bytesWritten:0}
+  const materializeJournalReport=()=>{
+   if(!journalOnly||!checkpointStore)return
+   const started=performance.now()
+   materializeCheckpointReport(checkpointStoreDir,reportPath)
+   checkpointStoreMetrics.materializeMs=(checkpointStoreMetrics.materializeMs??0)+performance.now()-started
+   checkpointStoreMetrics.materializedSequence=checkpointStoreMetrics.checkpoints
+   persistenceMetrics.checkpointStore=checkpointStoreMetrics
+  }
   let persistence=Promise.resolve(),lastProgressAt=0,lastProgressStages=-1
   const persist=()=>{
     const current=persistence.then(async()=>{
@@ -134,7 +150,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       // Never infer acceptance from static checks or an empty fragment.
       report.completed=!report.nonFinal&&mode==='run'&&report.stages.some(row=>row.id==='final-report-check'&&row.status==='passed')&&report.notRun===0&&report.failures===0
       report.blockers=report.completed?[]:[...fixtureGaps,...(legacyMigration?['explicit legacy-migration profile requires its historical credential and physical rollback checks']:[])]
-      const timing=writeAcceptanceReport(reportPath,report)
+      const timing=journalOnly?{serializeMs:0,writeMs:0,bytes:0,cachedSourcesUsed:false}:writeAcceptanceReport(reportPath,report)
       if(checkpointStore){
         const started=performance.now()
         const appended=checkpointStore.checkpoint(report)
@@ -1334,6 +1350,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
         report.resources.cleaned=true
       }catch(error){report.resources.cleaned=false;report.resources.cleanupError='own Compose cleanup failed';report.stages.push({id:'cleanup',status:'failed',error:'own Compose resources require inspection'});process.exitCode=1}
       await persist()
+      materializeJournalReport()
     }
     if(composeStarted) {
       report.gateEvidence??={}
@@ -1368,7 +1385,11 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       catch(error){finalOutcome.exitCode=1;report.error=error.stdout!==undefined||error.stderr!==undefined?'Final report validation failed; credential-bearing process output suppressed':String(error.message)}
     }
     report.finishedAt=new Date().toISOString();await persist()
-    if(checkpointStore){
+    if(checkpointStore&&journalOnly){
+      if(checkpointStoreMetrics.materializedSequence!==checkpointStoreMetrics.checkpoints)materializeJournalReport()
+      checkpointStore.close()
+      persistenceMetrics.checkpointStore=checkpointStoreMetrics
+    }else if(checkpointStore){
       checkpointStore.close()
       const started=performance.now()
       const materializedPath=join(output,'report-from-checkpoint-store.json')

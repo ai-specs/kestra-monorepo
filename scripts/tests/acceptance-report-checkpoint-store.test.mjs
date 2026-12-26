@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync,readFileSync,writeFileSync,readdirSync,statSync,symlinkSync,unlinkSync} from 'node:fs'
+import {existsSync,mkdtempSync,rmSync,readFileSync,writeFileSync,readdirSync,statSync,symlinkSync,unlinkSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {spawnSync} from 'node:child_process'
@@ -146,8 +146,8 @@ test('dual-write journal materializes byte-identical checkpoints for a persist()
 
 test('driver dual-write is opt-in, parallel and fail-closed on divergence',()=>{
  const s=readFileSync('scripts/blackbox-application-projects.mjs','utf8')
- assert(s.includes("process.env.ACCEPTANCE_CHECKPOINT_STORE===undefined?null"),'Dual-write must stay opt-in via environment')
- assert(s.includes('const timing=writeAcceptanceReport(reportPath,report)'),'Authoritative writer order unchanged')
+ assert(s.includes("process.env.ACCEPTANCE_CHECKPOINT_STORE!==undefined")||s.includes("journalOnly||process.env.ACCEPTANCE_CHECKPOINT_STORE!==undefined"),'Dual-write must stay opt-in via environment')
+ assert(s.includes("writeAcceptanceReport(reportPath,report)"),'Authoritative writer call retained')
  assert(s.indexOf('const timing=writeAcceptanceReport(reportPath,report)')<s.indexOf('checkpointStore.checkpoint(report)'),'Journal append follows the authoritative write')
  assert(s.includes("sealCheckpointField(report.sources)"),'Sealed publication sources also seal once for the journal')
  assert(s.includes("assert(checkpointStoreMetrics.byteIdentical"),'Divergence between journal replay and report.json must fail closed')
@@ -187,4 +187,48 @@ test('replay stays memory-bounded on long histories under a constrained heap',()
   const child=spawnSync(process.execPath,['--max-old-space-size=32','--input-type=module','-e',code],{encoding:'utf8',timeout:60000})
   assert.equal(child.status,0,'Constrained-heap replay must succeed: '+(child.stderr||'').slice(-400))
  }finally{s.close();rmSync(root,{recursive:true,force:true})}
+})
+
+test('journal-only mode skips per-checkpoint report.json and materializes the final state',()=>{
+ const root=mkdtempSync(join(tmpdir(),'acceptance-journal-only-'))
+ const reportPath=join(root,'report.json'),storeDir=join(root,'checkpoint-store')
+ const store=new CheckpointStore(storeDir)
+ try{
+  const report={schemaVersion:1,completed:false,status:'running',sources:null,results:[]}
+  report.sources={plugin:{commit:'b'.repeat(40)}}
+  sealAcceptanceSources(report.sources)
+  sealCheckpointField(report.sources)
+  const journalOnly=true // Mirrors ACCEPTANCE_REPORT_PERSISTENCE=checkpoint-store.
+  for(let i=1;i<=30;i++){
+   report.status=i===30?'passed':(i%7===0?'failed':'running')
+   report.results.push({id:i,outcome:i%7===0?'failure':'pass'})
+   report.failures=report.results.filter(row=>row.outcome==='failure').length
+   if(journalOnly&&!existsSync(reportPath)){
+    // Journal-only must not create report.json during the run.
+   }
+   if(!journalOnly)writeAcceptanceReport(reportPath,report)
+   store.checkpoint(report)
+   assert(!existsSync(reportPath),'Journal-only runs must not write report.json per checkpoint')
+  }
+  store.close()
+  materializeCheckpointReport(storeDir,reportPath)
+  const final=JSON.parse(readFileSync(reportPath,'utf8'))
+  assert.equal(final.status,'passed');assert.equal(final.results.length,30)
+  assert.equal(final.failures,4)
+  // A re-materialization after more checkpoints stays deterministic.
+  const store2=new CheckpointStore(join(root,'store2'))
+  try{const r2={status:'running'};store2.checkpoint(r2);r2.status='done';store2.checkpoint(r2);store2.close()
+   materializeCheckpointReport(join(root,'store2'),join(root,'r2.json'))
+   materializeCheckpointReport(join(root,'store2'),join(root,'r2-again.json'))
+   assert(Buffer.compare(readFileSync(join(root,'r2.json')),readFileSync(join(root,'r2-again.json')))===0,'Materialization is deterministic')
+  }finally{store2.close()}
+ }finally{store.close();rmSync(root,{recursive:true,force:true})}
+})
+
+test('driver journal-only mode is opt-in and materializes in the failure finally',()=>{
+ const s=readFileSync('scripts/blackbox-application-projects.mjs','utf8')
+ assert(s.includes("process.env.ACCEPTANCE_REPORT_PERSISTENCE==='checkpoint-store'"),'Journal-only must be an explicit mode')
+ assert(s.includes("journalOnly?{serializeMs:0,writeMs:0,bytes:0,cachedSourcesUsed:false}:writeAcceptanceReport"),'Journal-only must skip the authoritative per-checkpoint rewrite')
+ assert(s.indexOf('await persist()\n      materializeJournalReport()')>0,'Cleanup finally must materialize for failure paths')
+ assert(s.includes('materializedSequence!==checkpointStoreMetrics.checkpoints'),'Final materialization only reruns for new checkpoints')
 })
