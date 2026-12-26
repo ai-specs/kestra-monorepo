@@ -168,8 +168,18 @@ test('act runner forwards the dual-write flag explicitly and nothing else',()=>{
 
 test('act runner forwards the journal-only flag explicitly',()=>{
  const s=readFileSync('scripts/local-ci/act-kestra.mjs','utf8')
- assert(s.includes("process.env.ACCEPTANCE_REPORT_PERSISTENCE!==undefined"),'Explicit opt-in passthrough required')
- assert(s.includes("'--env','ACCEPTANCE_REPORT_PERSISTENCE=checkpoint-store'"),'Value is pinned, never the raw environment')
+ assert(s.includes("process.env.ACCEPTANCE_REPORT_PERSISTENCE!==undefined"),'Explicit operator choice wins over the default')
+ assert(s.includes("'--env','ACCEPTANCE_REPORT_PERSISTENCE=checkpoint-store'"),'Journal-only value is pinned when explicitly chosen')
+ assert(s.includes("?'checkpoint-store':'full-snapshot'"),'Any other explicit value is normalized to the full-snapshot writer')
+})
+
+test('act runner defaults local CI to journal-only with an explicit escape hatch',()=>{
+ const s=readFileSync('scripts/local-ci/act-kestra.mjs','utf8')
+ const defaultIndex=s.indexOf("else cacheEnv.push('--env','ACCEPTANCE_REPORT_PERSISTENCE=checkpoint-store')")
+ assert(defaultIndex>0,'Local CI must default to the journal-only checkpoint store')
+ assert(s.indexOf('Remote workflows stay on the original writer')>0,'Remote disk constraint must be documented at the decision site')
+ assert(s.includes("process.env.ACCEPTANCE_REPORT_PERSISTENCE!==undefined"),'Default must be overridable, not hardcoded everywhere')
+ assert(!readFileSync('.github/workflows/compose-acceptance.yml','utf8').includes('ACCEPTANCE_REPORT_PERSISTENCE'),'Remote workflow must stay on the original writer')
 })
 
 test('replay stays memory-bounded on long histories under a constrained heap',()=>{

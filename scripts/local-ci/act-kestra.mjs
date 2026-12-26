@@ -82,10 +82,15 @@ for(const name of names){
    if(!existsSync(join(dir,'docker-native')))symlinkSync(execFileSync('which',['docker'],{encoding:'utf8'}).trim(),join(dir,'docker-native'))
    cacheEnv.push('--env','LOCAL_INPUTS='+inputs,'--env','LOCAL_ARCHIVES='+realpathSync(process.env.LOCAL_ARCHIVES || base),'--env','LOCAL_GH='+execFileSync('which',['gh'],{encoding:'utf8'}).trim(),'--env','LOCAL_BIN='+dir)
  }
- // Opt-in dual-write and journal-only persistence verification; explicit
- // passthrough so the container job sees exactly what the operator set.
+ // Persistence mode passthrough. Local CI defaults to the journal-only
+ // checkpoint store (validated by the dual-write and journal-only full local
+ // Compose runs); an explicit ACCEPTANCE_REPORT_PERSISTENCE wins, so
+ // 'full-snapshot' restores the original writer for comparison or rollback.
+ // Remote workflows stay on the original writer: hosted runner disks cannot
+ // hold the ~45GB object peak the journal accumulates during a full run.
  if(process.env.ACCEPTANCE_CHECKPOINT_STORE!==undefined)cacheEnv.push('--env','ACCEPTANCE_CHECKPOINT_STORE=1')
- if(process.env.ACCEPTANCE_REPORT_PERSISTENCE!==undefined)cacheEnv.push('--env','ACCEPTANCE_REPORT_PERSISTENCE=checkpoint-store')
+ if(process.env.ACCEPTANCE_REPORT_PERSISTENCE!==undefined)cacheEnv.push('--env','ACCEPTANCE_REPORT_PERSISTENCE='+(process.env.ACCEPTANCE_REPORT_PERSISTENCE==='checkpoint-store'?'checkpoint-store':'full-snapshot'))
+ else cacheEnv.push('--env','ACCEPTANCE_REPORT_PERSISTENCE=checkpoint-store')
  const remoteOnly=[], adapted=[]
  const steps=[]
  for(const step of job.steps){
