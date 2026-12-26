@@ -97,15 +97,18 @@ export class CheckpointStore {
 }
 
 /**
- * Replay the journal into the final report. Every referenced object is read,
- * length-checked and digest-verified at least once; identical digests share
- * one verified value because content addressing means identical bytes. Any
+ * Replay the journal into the final report. Pass one verifies the journal
+ * chain plus every referenced object's bytes and digest WITHOUT retaining
+ * parsed values, so memory stays bounded by one object at a time regardless
+ * of history size; pass two parses only the final line's objects. Every
+ * referenced digest is fully verified at least once; identical digests share
+ * one verification because content addressing means identical bytes. Any
  * truncation, reordering, mutation, duplicate or byte-count drift fails closed.
  */
 export function replayCheckpoints(directory) {
  const root=resolve(directory),text=readRegularFile(join(root,'checkpoints.jsonl')).toString('utf8')
  assert(text.endsWith('\n')&&text.length>1,'Truncated or empty journal')
- let previous='0'.repeat(64),sequence=0,report
+ let previous='0'.repeat(64),sequence=0,lastEntries=null
  const verified=new Map()
  for(const line of text.slice(0,-1).split('\n')){
   const row=JSON.parse(line)
@@ -113,21 +116,25 @@ export function replayCheckpoints(directory) {
   const {sha256:rowDigest,...payload}=row
   assert.equal(row.schemaVersion,1);assert.equal(row.sequence,++sequence);assert.equal(row.previous,previous)
   assert(digestPattern.test(rowDigest));assert.equal(sha256(JSON.stringify(payload)),rowDigest,'Journal checksum mismatch')
-  assert(Array.isArray(row.entries));const keys=new Set();report={}
+  assert(Array.isArray(row.entries));const keys=new Set()
   for(const entry of row.entries){
    assert.deepEqual(Object.keys(entry),['key','sha256','bytes']);assert.equal(typeof entry.key,'string')
    assert(!keys.has(entry.key),'Duplicate field');keys.add(entry.key)
    assert(digestPattern.test(entry.sha256));assert(Number.isSafeInteger(entry.bytes)&&entry.bytes>0)
    const known=verified.get(entry.sha256)
-   let value
    if(known===undefined){
     const bytes=readRegularFile(join(root,'objects',entry.sha256+'.json'))
     assert.equal(bytes.length,entry.bytes);assert.equal(sha256(bytes),entry.sha256,'Evidence object corrupted')
-    value=JSON.parse(bytes);verified.set(entry.sha256,{value,bytes:bytes.length})
-   }else{assert.equal(known.bytes,entry.bytes);value=known.value}
-   Object.defineProperty(report,entry.key,{value,writable:true,enumerable:true,configurable:true})
+    verified.set(entry.sha256,{bytes:bytes.length})
+   }else{assert.equal(known.bytes,entry.bytes)}
   }
-  previous=rowDigest
+  previous=rowDigest;lastEntries=row.entries
+ }
+ const report={}
+ for(const entry of lastEntries){
+  const bytes=readRegularFile(join(root,'objects',entry.sha256+'.json'))
+  assert.equal(bytes.length,entry.bytes);assert.equal(sha256(bytes),entry.sha256,'Evidence object corrupted')
+  Object.defineProperty(report,entry.key,{value:JSON.parse(bytes),writable:true,enumerable:true,configurable:true})
  }
  return {report,sequence,sha256:previous}
 }

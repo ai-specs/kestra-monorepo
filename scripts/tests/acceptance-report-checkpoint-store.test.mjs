@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtempSync,rmSync,readFileSync,writeFileSync,readdirSync,statSync,symlinkSync,unlinkSync} from 'node:fs'
-import {join} from 'node:path'
+import {join,resolve} from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {spawnSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {CheckpointStore,replayCheckpoints,materializeCheckpointReport,sealCheckpointField} from '../acceptance-report-checkpoint-store.mjs'
 import {writeAcceptanceReport,sealAcceptanceSources} from '../acceptance-report-persistence.mjs'
@@ -162,4 +164,27 @@ test('act runner forwards the dual-write flag explicitly and nothing else',()=>{
  const s=readFileSync('scripts/local-ci/act-kestra.mjs','utf8')
  assert(s.includes("process.env.ACCEPTANCE_CHECKPOINT_STORE!==undefined"),'Explicit opt-in passthrough required')
  assert(s.includes("'--env','ACCEPTANCE_CHECKPOINT_STORE=1'"),'Value is pinned to 1, never the raw environment')
+})
+
+test('replay stays memory-bounded on long histories under a constrained heap',()=>{
+ const root=area(),dir=join(root,'store'),s=new CheckpointStore(dir)
+ try{
+  const sources={plugin:'static'}
+  sealCheckpointField(sources)
+  // 300 checkpoints x ~200KB unique dynamic field = ~60MB of history; the
+  // final report itself stays small. A full-history parse would exceed the
+  // 32MB child heap, the two-pass replay must not.
+  const filler='x'.repeat(200*1024)
+  for(let i=1;i<=300;i++)s.checkpoint({sources,step:i,payload:filler+'-'+i})
+  s.close()
+  const code=[
+   "import {replayCheckpoints} from "+JSON.stringify(pathToFileURL(resolve('scripts/acceptance-report-checkpoint-store.mjs')).href),
+   "const value=replayCheckpoints("+JSON.stringify(dir)+")",
+   "if(value.report.step!==300||value.sequence!==300)throw Error('replayed state wrong')",
+   "if(value.report.payload.length!==200*1024+4)throw Error('final field wrong')",
+   ""
+  ].join('\n')
+  const child=spawnSync(process.execPath,['--max-old-space-size=32','--input-type=module','-e',code],{encoding:'utf8',timeout:60000})
+  assert.equal(child.status,0,'Constrained-heap replay must succeed: '+(child.stderr||'').slice(-400))
+ }finally{s.close();rmSync(root,{recursive:true,force:true})}
 })
