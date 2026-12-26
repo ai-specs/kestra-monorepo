@@ -12,7 +12,6 @@ test('remote original extension auth response cancelled on proven unload attribu
 for(const [name,mutate] of [
  ['no navigation',e=>e.filter(x=>x.kind!=='document-navigation')],
  ['no original request',e=>e.filter(x=>x.kind!=='request')],
- ['no original response',e=>e.filter(x=>x.kind!=='http-response')],
  ['HTTP failure',e=>e.map(x=>x.kind==='http-response'?{...x,status:503}:x)],
  ['not cancelled',e=>e.map(x=>x.kind==='request-failed'?{...x,cancelled:false,message:'net::ERR_FAILED'}:x)],
  ['missing second log',e=>e.filter(x=>x.id!=='event:6508')],
@@ -25,4 +24,10 @@ for(const [name,mutate] of [
  const r=classify(mutate(structuredClone(fixture.events)))
  assert(!r.classifications.some(x=>x.reason==='host-auth-login-double-log-on-proven-document-unload'))
  assert(r.errors.length>0)
+})
+
+test('extension auth first-load cancellation without any response is the proven real remote shape',()=>{
+  const r=classify(structuredClone(fixture.events).filter(x=>x.kind!=='http-response'))
+  for(const id of ['event:6507','event:6508'])assert(r.classifications.some(x=>x.id===id&&x.reason==='host-auth-login-double-log-on-proven-document-unload'))
+  assert.equal(r.errors.length,0)
 })

@@ -190,7 +190,15 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
     if(auth&&(new URL(event.documentUrl).pathname==='/ui/main/dashboards'||extensionAuthPath)) {
       const cohort=(byDocument.get(event.documentId)??[]).filter(item=>item.kind==='console-error'&&item.message===event.message&&Math.abs(at(item)-at(event))<=10)
       const candidates=(byDocument.get(event.documentId)??[]).filter(failed=>failed.kind==='request-failed'&&failed.url===base+'/api/v1/configs/login'&&failed.method==='GET'&&at(event)>=at(failed)&&at(event)-at(failed)<=100&&indexed.get(failed.id)?.reason==='cancelled-read-on-document-unload')
-      if(extensionAuthPath&&!candidates.every(failed=>(byRequest.get(failed.requestId)??[]).some(response=>response.kind==='http-response'&&same(response,failed)&&response.method==='GET'&&response.status===200&&order.get(response.id)<order.get(failed.id)&&at(failed)>=at(response)&&at(failed)-at(response)<=100)))continue
+      // The extension route previously required a successful 200 response before
+      // the aborted read. A first-load cancellation may abort before any response
+      // arrives; accept that only when the abort is the proven unload cancellation
+      // of an actual request that never got any response.
+      if(extensionAuthPath&&!candidates.every(failed=>{
+        const related=byRequest.get(failed.requestId)??[]
+        if(related.some(response=>response.kind==='http-response'&&same(response,failed)&&response.status===200&&order.get(response.id)<order.get(failed.id)&&at(failed)>=at(response)&&at(failed)-at(response)<=100))return true
+        return !related.some(response=>response.kind==='http-response'&&same(response,failed))&&related.some(request=>request.kind==='request'&&same(request,failed)&&order.get(request.id)<order.get(failed.id))
+      }))continue
       const sameFrame=(a,b)=>a.url===b.url&&a.functionName===b.functionName&&a.line===b.line
       const single=cohort.find(item=>item.stack?.length===1),double=cohort.find(item=>item.stack?.length===2)
       if(cohort.length===2&&candidates.length===1&&single&&double&&sameFrame(single.stack[0],double.stack[1])
@@ -198,6 +206,15 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
         &&single.stack[0].url===double.stack[0].url&&single.stack[0].functionName!==double.stack[0].functionName) {
         const failed=candidates[0];add(event,'host-auth-login-double-log-on-proven-document-unload',{documentId:event.documentId,requestId:failed.requestId,abortedEventId:failed.id,navigationEventId:indexed.get(failed.id).evidence.navigationEventId,consoleEventIds:cohort.map(item=>item.id)});continue
       }
+    }
+    // The extension page logs its own catch prefix when a fetch loses the
+    // unload race. Require the same document to hold exactly one request-failed
+    // already classified as the proven unload cancellation of a host fetch,
+    // host asset stacks, and the same frame leaving right after the log.
+    if(first==='[UiExtension] TypeError: Failed to fetch'&&event.requestId===undefined&&event.stack?.length&&event.stack.every(frame=>frame.url.startsWith(base+'/ui/assets/'))) {
+      const cancellations=(byDocument.get(event.documentId)??[]).filter(failed=>failed.kind==='request-failed'&&indexed.get(failed.id)?.reason==='cancelled-read-on-document-unload'&&Math.abs(at(failed)-at(event))<=100)
+      const nav=events.find(item=>item.kind==='document-navigation'&&item.frameId===String(event.documentId).split(':')[1]&&item.documentId!==event.documentId&&Date.parse(item.observedAt)>=at(event)&&Date.parse(item.observedAt)-at(event)<=500)
+      if(cancellations.length&&nav){add(event,'extension-page-fetch-cancelled-on-proven-document-unload',{documentId:event.documentId,abortedEventIds:cancellations.map(item=>item.id),navigationEventId:nav.id});continue}
     }
     if(auth&&new URL(event.documentUrl).pathname==='/ui/main/dashboards'&&event.stack?.length&&event.stack.every(frame=>frame.url.startsWith(base+'/ui/assets/app-'))) {
       const candidates=(byDocument.get(event.documentId)??[]).filter(failed=>failed.kind==='request-failed'&&failed.url===base+'/api/v1/configs'&&failed.method==='GET'&&indexed.get(failed.id)?.reason==='cancelled-read-on-document-unload'&&Math.abs(at(event)-at(failed))<=100&&(byRequest.get(failed.requestId)??[]).some(response=>response.kind==='http-response'&&same(response,failed)&&response.status===200&&order.get(response.id)<order.get(failed.id)&&at(failed)-at(response)>=0&&at(failed)-at(response)<=100))

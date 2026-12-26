@@ -440,3 +440,46 @@ for(const [name,mutate] of [
  ['transport failure',rows=>{rows.at(-1).message='net::ERR_FAILED'}],['not cancelled',rows=>{rows.at(-1).cancelled=false}],
  ['direct response',rows=>{rows[2].fromServiceWorker=false}],['different response',rows=>{rows[2].contentLength='100'}],
 ])test('menu body timeout rejects '+name,()=>{const rows=nativeMenuTimeout();mutate(rows);assert(run(rows).errors.some(row=>row.id==='body-abort'))})
+
+test('extension auth double log accepts a first-load cancellation with no prior response',()=>{
+  const frame='frame-90EA545DC',doc='document:'+frame+':9141AAAA'
+  const app=(id,line,column,functionName,stack)=>event(id,'console-error',{documentId:doc,documentUrl:base+'/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGlj',url:base+'/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGlj',message:'Error during authentication check: TypeError: Failed to fetch',requestId:undefined,stack,observedAt:time(100)})
+  const single=app('log-single',0,0,'db',[{url:base+'/ui/assets/app-BDx27eM7.js',line:118,column:184923,functionName:'db'}])
+  const double=app('log-double',0,0,'sb',[{url:base+'/ui/assets/app-BDx27eM7.js',line:118,column:183034,functionName:'sb'},{url:base+'/ui/assets/app-BDx27eM7.js',line:118,column:184969,functionName:'db'}])
+  const failed=event('failed','request-failed',{documentId:doc,documentUrl:base+'/ui/main/extensions/rbac/application-groups/kestra/applications/~cHVibGlj',url:base+'/api/v1/configs/login',method:'GET',message:'net::ERR_ABORTED',cancelled:true,requestId:'auth1',observedAt:time(100)})
+  const original=event('req','request',{documentId:doc,url:base+'/api/v1/configs/login',method:'GET',requestId:'auth1',frameId:frame,observedAt:time(0)})
+  const leave=event('leave','document-navigation',{documentId:'document:'+frame+':7C55BBBB',frameId:frame,url:base+'/ui/main/dashboards',requestId:undefined,observedAt:time(102)})
+  const result=run([original,failed,leave,single,double])
+  assert.equal(result.errors.length,0)
+  for(const id of ['log-single','log-double'])assert(result.classifications.some(x=>x.id===id&&x.reason==='host-auth-login-double-log-on-proven-document-unload'))
+  for(const mutate of [
+    rows=>{rows[1].message='net::ERR_CONNECTION_REFUSED'}, // real network failure is not an unload cancellation
+    rows=>{rows.splice(0,1)}, // no request: the abort is no longer a first-load cancellation
+    rows=>{rows.splice(3,0,{...structuredClone(original),requestId:'auth2'})}, // unrelated request does not matter; abort still proven
+    rows=>{rows[1].observedAt=time(500)}, // cancellation far from the log
+  ]) {
+    const rows=[structuredClone(original),structuredClone(failed),structuredClone(leave),structuredClone(single),structuredClone(double)];mutate(rows)
+    assert(run(rows).errors.some(row=>row.id==='log-single'||row.id==='log-double'),'Only the exact first-load unload cancellation classifies the double log')
+  }
+})
+test('extension page catch log requires a proven unload cancellation and host assets',()=>{
+  const frame='frame-90EA545D',doc='document:'+frame+':51E1CCCC'
+  const log=event('ext','console-error',{documentId:doc,documentUrl:base+'/ui/main/extensions/rbac/application-groups/kestra/applications/~a2VzdHJhLXVp',url:base+'/ui/main/extensions/rbac/application-groups/kestra/applications/~a2VzdHJhLXVp',message:'[UiExtension] TypeError: Failed to fetch',requestId:undefined,stack:[{url:base+'/ui/assets/ExtensionPage-CuatKbh7.js',line:0,column:2223,functionName:'K'}],observedAt:time(100)})
+  const failed=event('ext-failed','request-failed',{documentId:doc,url:base+'/api/v1/configs',method:'GET',message:'net::ERR_ABORTED',cancelled:true,requestId:'cfg1',frameId:frame,observedAt:time(100)})
+  const original=event('ext-req','request',{documentId:doc,url:base+'/api/v1/configs',method:'GET',requestId:'cfg1',frameId:frame,observedAt:time(50)})
+  const leave=event('ext-leave','document-navigation',{documentId:'document:'+frame+':5126DDDD',frameId:frame,url:base+'/ui/main/dashboards',requestId:undefined,observedAt:time(116)})
+  const result=run([original,failed,leave,log])
+  assert.equal(result.errors.length,0)
+  assert.equal(result.classifications.find(item=>item.id==='ext')?.reason,'extension-page-fetch-cancelled-on-proven-document-unload')
+  for(const mutate of [
+    rows=>rows.splice(1,1), // no unload navigation
+    rows=>rows.splice(0,1), // no proven cancellation nearby
+    rows=>{rows[2].stack[0].url='https://foreign.example/ExtensionPage.js'}, // non-host stack
+    rows=>{rows[2].requestId='r1'}, // associated request goes through other rules
+    rows=>{rows[2].message='TypeError: Failed to fetch'}, // different first line
+    rows=>{rows[1].observedAt=time(700)}, // cancellation far away
+  ]) {
+    const rows=[structuredClone(failed),structuredClone(leave),structuredClone(log)];mutate(rows)
+    assert(run(rows).errors.some(row=>row.id==='ext'),'Extension catch log needs the exact proven unload race')
+  }
+})
