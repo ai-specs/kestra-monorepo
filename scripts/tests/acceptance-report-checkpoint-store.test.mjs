@@ -4,6 +4,7 @@ import {mkdtempSync,rmSync,readFileSync,writeFileSync,readdirSync,statSync,symli
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {CheckpointStore,replayCheckpoints,materializeCheckpointReport,sealCheckpointField} from '../acceptance-report-checkpoint-store.mjs'
+import {writeAcceptanceReport,sealAcceptanceSources} from '../acceptance-report-persistence.mjs'
 
 const area=()=>mkdtempSync(join(tmpdir(),'acceptance-checkpoint-'))
 
@@ -105,6 +106,50 @@ test('growing real-scale pattern stays equivalent and journal stays bounded',()=
   assert.equal(readdirSync(join(dir,'objects')).length,231,'200 results + 2 status values + 28 distinct errors + 1 sealed sources')
   assert(statSync(join(dir,'checkpoints.jsonl')).size<200*700,'journal lines stay small (real 7711-checkpoint run averaged ~540 bytes per line)')
  }finally{s.close();rmSync(root,{recursive:true,force:true})}
+})
+
+test('dual-write journal materializes byte-identical checkpoints for a persist()-shaped sequence',()=>{
+ const root=mkdtempSync(join(tmpdir(),'acceptance-dual-write-'))
+ const reportPath=join(root,'report.json'),storeDir=join(root,'checkpoint-store'),materializedPath=join(root,'report-from-checkpoint-store.json')
+ const store=new CheckpointStore(storeDir)
+ try{
+  // Mirror the driver's persist() sequence: mutate derived fields, then both
+  // writers capture the exact same object state.
+  const report={schemaVersion:1,completed:false,status:'running',sources:null,results:[],stages:[],staleField:true}
+  report.sources={plugin:{path:'/p',commit:'a'.repeat(40)},evidence:{rows:[1,2,{k:'v'}]}}
+  sealAcceptanceSources(report.sources)
+  sealCheckpointField(report.sources)
+  const verifyMaterialized=()=>{
+   materializeCheckpointReport(storeDir,materializedPath)
+   assert(Buffer.compare(readFileSync(reportPath),readFileSync(materializedPath))===0,'Materialization must be byte-identical to the authoritative checkpoint')
+  }
+  for(let i=1;i<=60;i++){
+   report.status=i%7===0?'failed':'running'
+   report.results.push({id:i,outcome:i%7===0?'failure':'pass',durationMs:i%50})
+   report.failures=report.results.filter(row=>row.outcome==='failure').length
+   report.notRun=0
+   if(i===25)delete report.staleField
+   if(i===30)report.staleField={reinstated:true,at:i}
+   if(i===50)report.completed=true
+   writeAcceptanceReport(reportPath,report)
+   store.checkpoint(report)
+   if(i===20||i===40)verifyMaterialized()
+  }
+  store.close()
+  verifyMaterialized()
+  const metrics=JSON.parse(readFileSync(reportPath,'utf8'))&&statSync(join(storeDir,'checkpoints.jsonl')).size
+  assert(metrics>0&&report.checkpoints===undefined)
+ }finally{store.close();rmSync(root,{recursive:true,force:true})}
+})
+
+test('driver dual-write is opt-in, parallel and fail-closed on divergence',()=>{
+ const s=readFileSync('scripts/blackbox-application-projects.mjs','utf8')
+ assert(s.includes("process.env.ACCEPTANCE_CHECKPOINT_STORE===undefined?null"),'Dual-write must stay opt-in via environment')
+ assert(s.includes('const timing=writeAcceptanceReport(reportPath,report)'),'Authoritative writer order unchanged')
+ assert(s.indexOf('const timing=writeAcceptanceReport(reportPath,report)')<s.indexOf('checkpointStore.checkpoint(report)'),'Journal append follows the authoritative write')
+ assert(s.includes("sealCheckpointField(report.sources)"),'Sealed publication sources also seal once for the journal')
+ assert(s.includes("assert(checkpointStoreMetrics.byteIdentical"),'Divergence between journal replay and report.json must fail closed')
+ assert(s.includes('persistenceMetrics.checkpointStore'),'Dual-write metrics are recorded for evidence')
 })
 
 test('production driver still writes reports through the original persistence path',()=>{

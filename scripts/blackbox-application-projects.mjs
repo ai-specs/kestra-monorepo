@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {writeAcceptanceReport,sealAcceptanceSources} from './acceptance-report-persistence.mjs'
+import {CheckpointStore,sealCheckpointField,materializeCheckpointReport} from './acceptance-report-checkpoint-store.mjs'
 import {upgradeSecurityCases,assertPublishedUpgradeSecurityReports} from './published-upgrade-security-evidence.mjs'
 /** Entry point: --static | --config-check | --publication-check | --run.
  * --image ghcr.io/ai-specs/kestra-overlay@sha256:... --jar PATH --sha256 HASH
@@ -113,6 +114,13 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
   const writePlan=(name,value)=>{writeFileSync(join(output,name),JSON.stringify(value,null,2)+'\n',{mode:0o600});return '/work/'+name}
 
   const persistenceMetrics={schemaVersion:1,scope:'report persistence only; not business execution time',checkpoints:0,serializeMs:0,writeMs:0,totalBytes:0,cachedSourceCheckpoints:0}
+  // Opt-in dual-write verification: append every checkpoint to a journal store
+  // in parallel with the authoritative report.json, then assert the replayed
+  // materialization is byte-identical. Never enabled implicitly; failures of
+  // either writer propagate exactly like the original path.
+  const checkpointStoreDir=process.env.ACCEPTANCE_CHECKPOINT_STORE===undefined?null:join(output,'checkpoint-store')
+  const checkpointStore=checkpointStoreDir?new CheckpointStore(checkpointStoreDir):null
+  const checkpointStoreMetrics={enabled:checkpointStore!==null,checkpoints:0,writeMs:0,bytesWritten:0}
   let persistence=Promise.resolve(),lastProgressAt=0,lastProgressStages=-1
   const persist=()=>{
     const current=persistence.then(async()=>{
@@ -127,6 +135,11 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       report.completed=!report.nonFinal&&mode==='run'&&report.stages.some(row=>row.id==='final-report-check'&&row.status==='passed')&&report.notRun===0&&report.failures===0
       report.blockers=report.completed?[]:[...fixtureGaps,...(legacyMigration?['explicit legacy-migration profile requires its historical credential and physical rollback checks']:[])]
       const timing=writeAcceptanceReport(reportPath,report)
+      if(checkpointStore){
+        const started=performance.now()
+        const appended=checkpointStore.checkpoint(report)
+        checkpointStoreMetrics.checkpoints++;checkpointStoreMetrics.writeMs+=performance.now()-started;checkpointStoreMetrics.bytesWritten=appended.bytesWritten
+      }
       persistenceMetrics.checkpoints++
       persistenceMetrics.serializeMs+=timing.serializeMs
       persistenceMetrics.writeMs+=timing.writeMs
@@ -589,6 +602,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
     })
     // All publication source fields have been populated; later phases only read them.
     sealAcceptanceSources(report.sources)
+    if(checkpointStore)sealCheckpointField(report.sources)
     if(mode==='publication-check'){report.publicationOnly=true;await persist();return {exitCode:0,reportPath,publicationOnly:true}}
     const onboardingSession={}
     if(!runtime.uiAuthDiagnostic&&!runtime.subjectRevokeDiagnostic){
@@ -1354,6 +1368,16 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       catch(error){finalOutcome.exitCode=1;report.error=error.stdout!==undefined||error.stderr!==undefined?'Final report validation failed; credential-bearing process output suppressed':String(error.message)}
     }
     report.finishedAt=new Date().toISOString();await persist()
+    if(checkpointStore){
+      checkpointStore.close()
+      const started=performance.now()
+      const materializedPath=join(output,'report-from-checkpoint-store.json')
+      materializeCheckpointReport(checkpointStoreDir,materializedPath)
+      checkpointStoreMetrics.materializeMs=performance.now()-started
+      checkpointStoreMetrics.byteIdentical=Buffer.compare(readFileSync(reportPath),readFileSync(materializedPath))===0
+      assert(checkpointStoreMetrics.byteIdentical,'Checkpoint store materialization is not byte-identical to the authoritative report')
+      persistenceMetrics.checkpointStore=checkpointStoreMetrics
+    }
     writeAcceptanceReport(join(output,'report-persistence-metrics.json'),persistenceMetrics)
     console.log(JSON.stringify({report:reportPath,completed:report.completed,failures:report.failures,notRun:report.notRun,containersCreated:report.resources.containersCreated}))
   }
