@@ -166,6 +166,12 @@ test('act runner forwards the dual-write flag explicitly and nothing else',()=>{
  assert(s.includes("'--env','ACCEPTANCE_CHECKPOINT_STORE=1'"),'Value is pinned to 1, never the raw environment')
 })
 
+test('act runner forwards the journal-only flag explicitly',()=>{
+ const s=readFileSync('scripts/local-ci/act-kestra.mjs','utf8')
+ assert(s.includes("process.env.ACCEPTANCE_REPORT_PERSISTENCE!==undefined"),'Explicit opt-in passthrough required')
+ assert(s.includes("'--env','ACCEPTANCE_REPORT_PERSISTENCE=checkpoint-store'"),'Value is pinned, never the raw environment')
+})
+
 test('replay stays memory-bounded on long histories under a constrained heap',()=>{
  const root=area(),dir=join(root,'store'),s=new CheckpointStore(dir)
  try{
