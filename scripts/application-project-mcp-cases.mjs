@@ -175,6 +175,11 @@ export async function runApplicationProjectMcp(base,fixture,record) {
       if(initialized.status===200) {
         assert(initialized.session&&initialized.message?.result&&!initialized.message.error,'reinitialize returned invalid session')
         assert.notEqual(initialized.session,s.session,'reinitialize unexpectedly reused the original session')
+        // The revoked execution's termination messages may still land on the
+        // queue for a short while after the denial. Settle the snapshot before
+        // the reconnect denial observation so only the tested call's own
+        // effects can fail the window, never the earlier execution's tail.
+        evidence.reconnect.settled=await effects.waitForStable({windowMs:5000,timeoutMs:60000})
         const next={...s,session:initialized.session}
         const notified=await s.client.rpc(next.session,'notifications/initialized',undefined,undefined,{signal:AbortSignal.timeout(20000)})
         assert([200,202,204].includes(notified.status),'reinitialized session notification rejected')
