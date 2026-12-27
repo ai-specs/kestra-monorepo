@@ -483,3 +483,28 @@ test('extension page catch log requires a proven unload cancellation and host as
     assert(run(rows).errors.some(row=>row.id==='ext'),'Extension catch log needs the exact proven unload race')
   }
 })
+
+test('concurrent config reads cancelled together on dashboard unload classify a merged auth log',()=>{
+  const frame='frame-4E11D114',doc='document:'+frame+':0504AAAA'
+  const log=event('log','console-error',{documentId:doc,documentUrl:base+'/ui/main/dashboards',url:base+'/ui/main/dashboards',message:'Error during authentication check: TypeError: Failed to fetch',requestId:undefined,stack:[{url:base+'/ui/assets/app-BDx27eM7.js',line:118,column:183034,functionName:'sb'},{url:base+'/ui/assets/app-BDx27eM7.js',line:118,column:184969,functionName:'db'}],observedAt:time(200)})
+  const reads=['cfgA','cfgB'].map((id,i)=>{
+    const request=event('req-'+id,'request',{documentId:doc,url:base+'/api/v1/configs',method:'GET',requestId:id,frameId:frame,observedAt:time(100+i*5)})
+    const response=event('res-'+id,'http-response',{documentId:doc,url:base+'/api/v1/configs',method:'GET',requestId:id,status:200,observedAt:time(180+i*2)})
+    const failed=event('abort-'+id,'request-failed',{documentId:doc,url:base+'/api/v1/configs',method:'GET',requestId:id,frameId:frame,message:'net::ERR_ABORTED',cancelled:true,observedAt:time(199)})
+    return [request,response,failed]
+  }).flat()
+  const leave=event('leave','document-navigation',{documentId:'document:'+frame+':79AEBBBB',frameId:frame,url:base+'/ui/main/dashboards',requestId:undefined,observedAt:time(233)})
+  const result=run([...reads,leave,log])
+  assert.equal(result.errors.length,0)
+  assert.equal(result.classifications.find(item=>item.id==='log')?.reason,'host-auth-config-concurrent-bodies-cancelled-on-proven-document-unload')
+  for(const mutate of [
+    rows=>{rows[rows.length-1].stack[0].url='https://foreign.example/app.js'},
+    rows=>{rows[2].observedAt=time(700);rows[5].observedAt=time(705)}, // both cancellations far from the log
+    rows=>{rows[1].status=503;rows[4].status=503}, // neither read carries a prior 200
+    rows=>{rows[rows.length-1].requestId='log1'}, // associated request must use other rules
+    rows=>{rows[rows.length-1].documentUrl=base+'/ui/main/flows'}, // unrelated page
+  ]) {
+    const rows=[...structuredClone(reads),structuredClone(leave),structuredClone(log)];mutate(rows)
+    assert(run(rows).errors.some(row=>row.id==='log'),'Concurrent cancellation still needs every read proven')
+  }
+})
