@@ -18,6 +18,11 @@ async function runApplicationProjectBrowserCi({base,fixture,inputs,nonFinal=fals
   const ui=await import(pathToFileURL(path.join(__dirname,'application-project-ui-fixture.mjs')));
   const initial=ui.initialApplicationProjectUiReport();
   const result={schemaVersion:1,completed:false,uiCompleted:false,nonFinal,inputs:inputs??null,ui:initial.ui,zeroGrant:initial.zeroGrant,stages:[]};
+  // Sub-phase wall timing, observation only: never affects pass/fail.
+  const phasing={schemaVersion:1,scope:'browser CI sub-phase wall time; observation only',startedAt:new Date().toISOString(),marks:[]}
+  result.phasing=phasing
+  const mark=name=>{phasing.marks.push({name,at:new Date().toISOString()})}
+  mark('entry')
   const persist=async()=>{const safe=redactor.redact(result);await fs.writeFile(output+'.tmp',JSON.stringify(safe,null,2)+'\n',{mode:0o600});await fs.rename(output+'.tmp',output);await record(structuredClone(safe));};
   await persist();
   try {
@@ -33,6 +38,7 @@ async function runApplicationProjectBrowserCi({base,fixture,inputs,nonFinal=fals
     assert.equal(inspect('{{.Config.Image}}',deployment.kestraContainer),inputs.image,'browser deployment image differs');
     const jar=execFileSync('docker',['exec',deployment.kestraContainer,'sha256sum','/app/libs/kestra-rbac-authorizer.jar'],{encoding:'utf8'}).split(/\s+/)[0];assert.equal(jar,inputs.jarSha256);
     result.stages.push({id:'actual-compose-inputs',status:'passed'});await persist();
+    mark('inputs-verified')
     const {createPlaywrightApplicationProjectAdapter}=await import(pathToFileURL(path.join(__dirname,'application-project-browser-adapters.mjs')));
     assert(fixture?.admin?.username&&fixture.admin.password&&fixture.admin.subject,'real production administrator required');
     if(phase==='full')assert(fixture?.zeroAccount?.username&&fixture.zeroAccount.password&&fixture.zeroAccount.subject,'real zero-authorization test account required');
@@ -45,12 +51,15 @@ async function runApplicationProjectBrowserCi({base,fixture,inputs,nonFinal=fals
       assert(fixture.targetRuntime,'full matrix requires real owned runtime controls');
       result.stages.push({id:'owned-browser-runtime',status:'passed'});await persist();
     }
+    mark('runtime-hydrated')
     const {chromium}=require('playwright');
     browser=await chromium.launch({headless:true});context=await browser.newContext({locale:'en-US',viewport:{width:1440,height:1000}});
     const page=await context.newPage();
     adapter=await createPlaywrightApplicationProjectAdapter(page,{artifactDirectory:path.join(reportDirectory,'screenshots'),diagnosticDirectory:path.join(reportDirectory,'diagnostics'),secrets:[fixture.admin.password,fixture.zeroAccount?.password,...runtimeSecrets].filter(Boolean)});
+    mark('adapter-ready')
     const run=phase==='frozen'?ui.runPreparedFrozenBaselineUi:ui.runPreparedApplicationProjectUi;
     await run(adapter,base,fixture,async fragment=>{result.phase=phase;result.fragment=fragment;result.ui=fragment.ui??[];result.uiCompleted=fragment.completed;result.completed=fragment.completed&&!nonFinal;await persist();});
+    mark('run-finished')
     assert.equal(result.uiCompleted,true,'browser matrix incomplete');
     return redactor.redact(result);
   } catch(error) {
@@ -61,6 +70,7 @@ async function runApplicationProjectBrowserCi({base,fixture,inputs,nonFinal=fals
     const cleanup=[];
     for(const [name,close]of [['owned-runtime',()=>runtime?.close()],['adapter',()=>adapter?.dispose()],['context',()=>context?.close()],['browser',()=>browser?.close()]]){try{await close();}catch(error){cleanup.push({resource:name,error:String(error.name)});}}
     if(cleanup.length){result.completed=false;result.uiCompleted=false;result.cleanupFailures=cleanup;}
+    mark('cleanup-finished')
     await persist();if(cleanup.length)throw new Error('CI browser resource cleanup failed; inspect browser-report.json');
   }
 }
