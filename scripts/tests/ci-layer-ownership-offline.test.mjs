@@ -62,3 +62,13 @@ test('root Compose runner pulls the exact formal digest through Docker',()=>{
   assert(!source.includes("compose('pull','kestra')"))
   assert(source.includes("command('docker',['pull',report.inputs.image],{timeout:180000})"))
 })
+
+test('v3 UI sub-phase timing marks are ordered, content-free and cannot affect pass/fail',()=>{
+  const source=readFileSync(new URL('../access-control-v3-ui.mjs',import.meta.url),'utf8')
+  const marks=['entry','first-case-start','cases-finished','restores-finished','console-gate-finished','return']
+  const positions=marks.map(name=>source.indexOf("mark('"+name+"')"))
+  assert(positions.every(p=>p>0),'All sub-phase marks must be instrumented')
+  assert.deepEqual([...positions].sort((a,b)=>a-b),positions,'Marks appear in execution order in the source')
+  assert(source.includes("report.uiPhasing=phasing"),'Phasing persists with the report')
+  assert(source.includes('observation only'),'Timing carries its observation-only scope')
+})

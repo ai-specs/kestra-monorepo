@@ -417,6 +417,13 @@ export async function completeFirstPasswordChange(page,account,contract,onDenial
 export async function runAccessControlV3Ui(page,base,fixture,record) {
   const report={version:3,profile:'integration',completed:false,planned:[...accessControlCaseIds],transferredChecks:accessControlTransferredUiCases,coverage:accessControlCoverage,rows:[],requests:[],diagnostics:[],failure:null}
   report.ui=report.rows
+  // Sub-phase wall timing, observation only: no business content, never affects
+  // pass/fail. Persists with the report to locate non-case overhead for future
+  // bounded optimization decisions.
+  const phasing={schemaVersion:1,scope:'v3 UI sub-phase wall time; observation only',startedAt:new Date().toISOString(),marks:[]}
+  report.uiPhasing=phasing
+  const mark=name=>{phasing.marks.push({name,at:new Date().toISOString()})}
+  mark('entry')
   const secrets=[fixture?.admin?.password,fixture?.zeroAccount?.password]
   const persist=()=>record(sanitizeUiEvidence(structuredClone(report),secrets))
   const baselineEvents=new Set((await page.diagnostics()).events.map(event=>event.id))
@@ -440,6 +447,7 @@ export async function runAccessControlV3Ui(page,base,fixture,record) {
       assert(accessControlTransferredUiCases.some(row=>row.id===name),'Unknown UI case cannot silently disappear from the integration plan: '+name)
       return
     }
+    if(report.rows.length===0)mark('first-case-start')
     currentCase=name
     const combination=name.match(/^ui-theme-language-(light|dark-2|dark|system)-(.+)$/)
     const row={name,case:combination?'theme-language':name,...(combination?{theme:combination[1],locale:combination[2]}:{}),startedAt:new Date().toISOString(),passed:false,status:'running',evidence:{}}
@@ -2114,8 +2122,10 @@ export async function runAccessControlV3Ui(page,base,fixture,record) {
 
   }catch(error){report.failure??={case:currentCase,message:String(error.message)}}
   finally {
+    mark('cases-finished')
     report.cleanup=[]
     for(const restore of restores.reverse())try{await login();await restore.run();report.cleanup.push({id:restore.id,passed:true,status:'passed'})}catch(error){report.cleanup.push({id:restore.id,passed:false,status:'failed',error:String(error.message)});report.failure??={case:restore.id,message:String(error.message)}}
+    mark('restores-finished')
     for(const name of accessControlCaseIds)if(!report.rows.some(row=>row.name===name)){
       const combination=name.match(/^ui-theme-language-(light|dark-2|dark|system)-(.+)$/)
       report.rows.push({name,case:combination?'theme-language':name,...(combination?{theme:combination[1],locale:combination[2]}:{}),passed:false,status:'not_run'})
@@ -2133,8 +2143,10 @@ export async function runAccessControlV3Ui(page,base,fixture,record) {
       Object.assign(row,{passed:true,status:'passed',evidence:{events:events.length,expectedErrorIds:classifications.map(item=>item.id),classifications}})
     }catch(error){Object.assign(row,{passed:false,status:'failed',error:String(error.message)});report.failure??={case:currentCase,message:String(error.message)}}
     report.completed=!report.failure&&report.rows.length===accessControlCaseIds.length&&report.rows.every(row=>row.passed&&row.status==='passed')&&report.cleanup.every(row=>row.passed)
+    mark('console-gate-finished')
     await persist()
   }
+  mark('return')
   assert(report.completed,'v3 UI acceptance incomplete: '+sanitizeUiEvidence(report.failure?.message??'not_run checks remain',secrets))
   return sanitizeUiEvidence(report,secrets)
 }
