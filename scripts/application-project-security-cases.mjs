@@ -234,10 +234,31 @@ export async function runApplicationProjectSecurity(base,fixture={},record) {
     await recordAudit(evidence)
   }
   const auditDeniedReads=async(client,paths,verifyBody)=>{
+    // Read-only GET denials cannot carry per-request delayed side effects;
+    // the group keeps ONE shared observation window: every request still
+    // asserts its status and body immediately, and after the last response the
+    // whole group is still observed for delayed identity/policy/business
+    // state changes with the same sampling and the same failure semantics.
+    // This replaces 5s-per-request windows that dominated the domain matrix.
+    const windowMs=fixture.effectsWindowMs??5000
+    assert(windowMs>=5000&&windowMs<=60000,'bounded delayed-effect window required')
+    const before=securitySnapshot()
+    const evidence={groupedDeniedReads:paths.length,before:before.hash,beforeSources:before.sources,windowMs,samples:[]}
+    await step('before-grouped-denied-reads',evidence)
     for(const path of paths){
-      const result=await deny(client,path,'GET',undefined,undefined,{statuses:[403]})
-      verifyBody(result.responseValue,path)
+      const result=await request(client,path,'GET',undefined,undefined,{contentType:'application/json'})
+      evidence.requests??=[];evidence.requests.push({path,status:result.status})
+      await step('grouped-denied-read',{path,status:result.status})
+      assert.equal(result.status,403,'unexpected denial HTTP '+result.status)
+      verifyBody(result.value,path)
     }
+    const started=performance.now()
+    const observe=()=>{const current=securitySnapshot();evidence.samples.push({elapsedMs:Math.ceil(performance.now()-started),hash:current.hash,sources:current.sources})}
+    observe()
+    while(evidence.samples.at(-1).elapsedMs<windowMs){await delay(250);observe();await persist()}
+    await step('grouped-denied-effects',evidence)
+    assert(evidence.requests.every(item=>item.status===403),'grouped denied reads must all be rejections')
+    assert(evidence.samples.every(sample=>sample.hash===before.hash),'grouped denied reads changed identity, policy or business state')
   }
   const legacyRoutes=(serial=false)=>check('legacy-write-api-removed',async()=>{
     const client=await manager()
