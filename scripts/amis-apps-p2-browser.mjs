@@ -177,10 +177,18 @@ export async function runAmisP2BrowserCase(adapter,options) {
       !(name.startsWith('cancel') && row.value.apiUrl===api('alpha'))).map(row=>base+row.value.executionUrl)
     const deadline=Date.now()+10000
     // Persisting the evidence between the last sample and reload lets another poll start.
+    // Require the ready state to hold for two consecutive samples with an
+    // unchanged trace: a newly started poll grows the trace and resets the
+    // confirmation, so the reload lands inside a proven poll gap instead of
+    // racing the next GET (which would truncate the stream without a closure).
+    let readyStreak=0,traceSize=-1
     for(;;){
      const diagnostics=await adapter.diagnostics()
      const trace=p1NetworkTrace(diagnostics.events,scenario.apis.map(a=>base+api(a.apiId)))
-     if(p2ReloadReady(trace,activeUrls))break
+     if(p2ReloadReady(trace,activeUrls)&&trace.length===traceSize)readyStreak++
+     else readyStreak=0
+     traceSize=trace.length
+     if(readyStreak>=2)break
      assert(Date.now()<deadline,'Expected closed pending polls before reload')
      await wait(15)
     }
