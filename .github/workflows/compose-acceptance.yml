@@ -726,6 +726,11 @@ jobs:
           set -uo pipefail
           node scripts/run-amis-apps-p3.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run-options.json" > .work/amis-p3-driver.log 2>&1 &
           P3PID=$!
+          # Stagger P4 by four minutes: P3 opens its editor-heavy browser phase
+          # right away, and two full JVM+PostgreSQL+Chromium stacks from a cold
+          # start contend enough to miss editor page timeouts. P4 still overlaps
+          # the bulk of P3, preserving most of the wall-time win.
+          sleep 240
           P4_RC=0; node scripts/run-amis-apps-p4.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run-options.json" || P4_RC=$?
           P3_RC=0; wait $P3PID || P3_RC=$?
           cat .work/amis-p3-driver.log
