@@ -412,6 +412,16 @@ export async function runRbacOnboardingBrowser(page,{base,account,inputs,control
     report.diagnostics={integrity:diagnostics.integrity.length,unexpectedErrors:classified.errors.length,
       classifications:classified.classifications,errors:classified.errors,checkpoint:checkpointReference,
       reference:finalReference}
+    // Diagnostic aid: when unclassified errors remain, retain the bounded event
+    // neighbourhood of each failing event (same documents, surrounding order)
+    // so an offline replay can reconstruct which cancellation shape the
+    // classifier missed. Contains only already-redacted diagnostic events.
+    if(classified.errors.length) {
+      const ids=new Set(),documents=new Set()
+      for(const error of classified.errors){ids.add(error.id);documents.add(error.documentId)}
+      const neighbourhood=events.filter(event=>ids.has(event.id)||documents.has(event.documentId)).slice(-400)
+      report.diagnostics.errorNeighbourhood=neighbourhood
+    }
     assert.equal(report.diagnostics.integrity,0);assert.equal(report.diagnostics.unexpectedErrors,0)
     report.completed=true
     await persist()
