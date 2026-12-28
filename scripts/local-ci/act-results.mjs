@@ -13,9 +13,23 @@ export function verify(dir, name, approved, lock) {
   if(name==='upgrade') {
     for(const mode of ['a','b'])execFileSync('node',['scripts/check-upstream-upgrade-report.mjs',
       join(work,'ci/upstream-upgrade/mode-'+mode+'-report.json'),mode.toUpperCase(),lock.hostImage],{cwd:dir})
-  } else if(name==='compose') {
+  } else if(name==='compose-merge') {
+    // The merge job already ran the unchanged checker inside the merger; the
+    // local verification reruns it over the persisted merged report.
     execFileSync('node',['scripts/check-application-project-report.mjs',join(work,'ci/application-projects/report.json'),
       lock.hostImage,lock.rbacJarSha256,approved,lock.hostCommit,lock.rbacCommit],{cwd:dir})
+  } else if(name==='compose-main'||name==='compose-security') {
+    // Shard reports are partial by design; the merge job owns the final check.
+    const shard=JSON.parse(readFileSync(join(work,'ci/application-projects/report.json')))
+    assert.equal(shard.mode,'run')
+    assert.equal(shard.inputs.rootCommit,approved)
+    assert.equal(shard.resources.cleaned,true)
+    const fragments=shard.fragments||{}
+    for(const name2 of (name==='compose-security'?['security']:['rest','mcp','aggregates','ui'])) {
+      assert(fragments[name2]!==undefined,name+' shard must carry fragment '+name2)
+    }
+    if(name==='compose-security')assert.equal(fragments.security.completed,true)
+    else for(const name2 of ['rest','mcp','aggregates','ui'])assert.equal(fragments[name2]?.completed??true,true,name2+' fragment failed')
   } else {
     // Each AMIS stage job verifies exactly its own stage report; P0-P4
     // case counts mirror the formal selection matrix.

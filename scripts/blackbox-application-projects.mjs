@@ -71,9 +71,11 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
     const arg=argv[i]
     if(arg==='--allow-dirty-root'){assert(!options[arg],'duplicate '+arg);options[arg]=true}
     else if(['--static','--config-check','--publication-check','--run'].includes(arg)){assert(!mode,'choose exactly one mode');mode=arg.slice(2)}
+    else if(arg==='--sections'){assert(!options[arg],'duplicate '+arg);const value=argv[++i];assert(value&&!value.startsWith('--'),'missing value for --sections');assert(/^(?:rest|security|migration|mcp|aggregates|ui)(?:,(?:rest|security|migration|mcp|aggregates|ui))*$/.test(value),'unknown section list '+value);assert(new Set(value.split(',')).size===value.split(',').length,'duplicate section in '+value);options[arg]=value}
     else {assert(['--image','--jar','--sha256','--root','--overlay','--plugin','--release-evidence','--port','--browser','--migration-releases'].includes(arg),'unknown option '+arg);assert(argv[i+1]&&!argv[i+1].startsWith('--'),'missing value '+arg);assert(options[arg]===undefined,'duplicate '+arg);options[arg]=argv[++i]}
   }
   assert(mode,'choose --static, --config-check or --run')
+  assert((options['--sections']===undefined)===(mode!=='run')||options['--sections']===undefined,'sections only apply to --run mode')
   if(runtime.subjectRevokeDiagnostic)assert(mode==='run'&&options['--allow-dirty-root']===true&&!runtime.retainOnFailure&&!runtime.uiAuthDiagnostic&&!runtime.legacyAuditDiagnostic,'Subject revoke diagnostic requires non-final isolated run')
   if(runtime.uiAuthDiagnostic)assert(mode==='run'&&options['--allow-dirty-root']===true&&!runtime.retainOnFailure&&!runtime.legacyAuditDiagnostic,'UI auth diagnostic requires non-final run and cleanup')
   if(runtime.legacyAuditDiagnostic)assert(mode==='run'&&options['--allow-dirty-root']===true&&!runtime.retainOnFailure,'legacy audit comparison requires non-final mode and cleanup')
@@ -95,6 +97,8 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
   }
   const git=(path,...args)=>command('git',['-C',path,...args])
   const legacyMigration=Boolean(options['--migration-releases'])
+  const sections=options['--sections']===undefined?null:new Set(options['--sections'].split(','))
+  if(sections){assert(sections.has('rest'),'--sections must include the rest seed stage');assert(sections.has('security')||sections.has('mcp')||sections.has('ui')||sections.has('aggregates')||sections.has('migration'),'--sections must select at least one integration stage beyond rest')}
   const report={schemaVersion:1,completed:false,nonFinal:options['--allow-dirty-root']===true,development:{allowDirtyRoot:options['--allow-dirty-root']===true},mode,startedAt:new Date().toISOString(),inputs:{image:options['--image']??null,jarSha256:options['--sha256']??null,rootCommit:null,overlayCommit:null,pluginCommit:null},...initialEvidence({legacyMigration}),fragments:{},stages:[],failures:0,skipped:0,notRun:0,blockers:[...fixtureGaps],resources:{composeProject:project,containersCreated:false},staticChecks:[]}
   const reportPath=join(output,'report.json')
   let composeConfig,composeEnvironment,planned,preparedFrozen,composeStarted=false
@@ -990,6 +994,12 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
     await stage('public-accounts-and-real-rest-seeds',async()=>{
       let effects=new ProjectSideEffects({composeProject:project,postgresContainer:report.resources.containerIds.postgres,kestraContainer:report.resources.containerIds.kestra})
       fixture=await provisionFixture({planned,effects,preparedAccounts:preparedFrozen.preparedAccounts,observer:{postgresContainer:report.resources.containerIds.postgres,composeProject:project},record:async fragment=>{report.fragments.provisioning=fragment;await persist()}})
+      // Section sharding: drop the closures this runner will not execute so
+      // runIntegration only performs the selected fragments.
+      if(sections){
+        if(!sections.has('mcp'))fixture.prepareMcp=undefined
+        fixture.runAggregates=sections.has('aggregates')
+      }
       if(runtime.subjectRevokeDiagnostic){
         const {runApplicationProjectSecurity}=await import('./application-project-security-cases.mjs')
         const fragment=await runApplicationProjectSecurity(planned.base,{planned,management:fixture.management,effects,
@@ -1020,7 +1030,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
         return {legacyAuditComparison:true}
       }
       fixture.frozenUiBaseline=report.fragments.frozenUiBaseline
-      fixture.observeSessionCleanup=async rows=>{
+      if(sections===null||sections.has('mcp'))fixture.observeSessionCleanup=async rows=>{
         const hashes=rows.map(row=>row.sessionSha256)
         assert(hashes.length&&hashes.every(value=>/^[a-f0-9]{64}$/.test(value)))
         const postgres=report.resources.containerIds.postgres,host=report.resources.containerIds.kestra
@@ -1043,7 +1053,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
         assert.equal(warnings.length,0,'MCP keep-alive warnings persist after owned session cleanup')
         return {owner:project,sessionHashes:hashes,startedAt,finishedAt:new Date().toISOString(),windowMs:Date.now()-start,keepAliveIntervalMs:30000,storageSamples:samples,warningCount:0,source:'owned-postgres-and-host-logs'}
       }
-      if(legacyMigration)fixture.runMigration=async(recordMigration,recordRecovery)=>{
+      if(legacyMigration&&(sections===null||sections.has('migration')))fixture.runMigration=async(recordMigration,recordRecovery)=>{
         await fixture.checkHostHealth('before-planned-migration-pause')
         const deployments=[{project,compose,base:planned.base},...additionalDeployments]
         const lifecycle={reason:'planned exclusive migration resource window',startedAt:new Date().toISOString(),deployments:[],restored:false}
@@ -1131,7 +1141,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
           if(restorationErrors.length&&!migrationError)throw new Error('planned migration service restoration failed: '+restorationErrors.join(', '))
         }
       }
-      fixture.runSecurity=async recordSecurity=>{
+      if(sections===null||sections.has('security'))fixture.runSecurity=async recordSecurity=>{
         const module=await import('./application-project-security-cases.mjs')
         assert.equal(typeof module.runApplicationProjectSecurity,'function','published driver security module signature missing')
         assert(report.stages.some(row=>row.id==='publication-gate'&&row.status==='passed'),'security driver requires actual successful artifact gate')
@@ -1178,7 +1188,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
         }
         return security
       }
-      fixture.prepareMissingExtension=prepareMissingExtension
+      if(sections===null||sections.has('mcp'))fixture.prepareMissingExtension=prepareMissingExtension
       fixture.cleanupAuxiliaryDeployments=async()=>{
         for(const deployment of additionalDeployments) {
           if(deployment.cleaned)continue
@@ -1210,7 +1220,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
         state.pingStatus=response.status;await response.body?.cancel();await persist()
         assert.equal(response.ok,true,'main host ping failed at '+stage)
       }
-      fixture.prepareUi=async completedFragments=>{
+      if(sections===null||sections.has('ui'))fixture.prepareUi=async completedFragments=>{
         const clientId='acceptance-confidential-'+randomBytes(8).toString('hex')
         const redirectUri='http://127.0.0.1:19996/callback'
         const registrationPath=writePlan('confidential-registration.json',{clientId,ownerSubject:planned.admin.subject,redirectUris:[redirectUri],grantTypes:['authorization_code','refresh_token'],protocolScopes:['openid']})
@@ -1263,7 +1273,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
         Object.defineProperty(ui,'targetRuntime',{value:{management:fixture.management,planned,effects,credentialControls,dependencyControls,uiWriteBarrier:uiControls.uiWriteBarrier,userAuditEvidence:uiControls.userAuditEvidence},enumerable:false})
         return ui
       }
-      fixture.runUi=async(ui,record)=>{
+      if(sections===null||sections.has('ui'))fixture.runUi=async(ui,record)=>{
         if(runtime.uiAdapter)return runPreparedApplicationProjectUi(runtime.uiAdapter,planned.base,ui,record)
         assert.equal(options['--browser'],'ci','prepared UI requires caller-owned runtime.uiAdapter or --browser ci; no browser space is created')
         const ci=await import('./application-project-browser-ci.cjs')
@@ -1282,7 +1292,9 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       return {restRows:report.matrix.length,restCompleted:true,mcpCompleted:report.fragments.mcp?.completed??false,uiCompleted:report.fragments.ui?.completed??false}
     })
     if(report.nonFinal){report.development.outcome='implemented-checks-finished-non-final';await persist();return {exitCode:2,reportPath,nonFinal:true}}
-    verifyFinalReport=()=>stage('final-report-check',async()=>{
+    // Section-sharded runners produce partial reports on purpose: the final
+    // single-report checker runs in the merge job over the merged report.
+    if(sections===null)verifyFinalReport=()=>stage('final-report-check',async()=>{
       for(const [name,expected]of Object.entries(report.executionSources))assert.equal(hash(readFileSync(join(repository,'scripts',name))),expected,'execution source changed during acceptance: '+name)
       for(const item of report.staticChecks)assert.equal(hash(readFileSync(join(repository,'scripts',item.file))),item.sha256,'shared assertion source changed during acceptance: '+item.file)
       for(const name of ['root','overlay','plugin']){assert.equal(git(report.sources[name].path,'rev-parse','HEAD'),report.inputs[name+'Commit'],'commit changed during acceptance: '+name);assert.equal(git(report.sources[name].path,'status','--porcelain','--untracked-files=normal'),'','source became dirty during acceptance: '+name)}

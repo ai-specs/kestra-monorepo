@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {verify} from './act-results.mjs'
 const repo=process.cwd(), git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim()
-const head=git('rev-parse','HEAD'), jobs=['amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','upgrade','compose']
+const head=git('rev-parse','HEAD'), jobs=['amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','upgrade','compose-main','compose-security','compose-merge']
 const mode=process.argv[2]??'all'
 assert([...jobs,'all','resume','status','push'].includes(mode))
 const root=resolve('.work/local-ci',head), file=join(root,'results.json')
@@ -36,6 +36,12 @@ function reusable(name){
  catch{console.error(name,'不能复用报告');return false}
 }
 async function run(name,inputs){
+ if(name==='compose-merge'){
+  const main=results['compose-main'],security=results['compose-security']
+  assert(main?.verified&&security?.verified,'本地合并作业需要两个分片作业先通过')
+  process.env.LOCAL_MAIN_REPORT=join(main.dir,'.work/ci/application-projects/report.json')
+  process.env.LOCAL_SECURITY_REPORT=join(security.dir,'.work/ci/application-projects/report.json')
+ }
  const r=results[name]={started:new Date().toISOString(),verified:false}
  save()
  const child=spawn(process.execPath,[fileURLToPath(new URL('act-kestra.mjs',import.meta.url)),repo,inputs,head,name],{stdio:['ignore','pipe','inherit']})
@@ -76,7 +82,7 @@ try{
   // container overlaps the compose stack on this hardware.
   const chain={amis:Promise.resolve(),host:Promise.resolve()}
   const enqueue=n=>{
-   const lane=n.startsWith('amis-')?'amis':'host'
+   const lane=n.startsWith('amis-')?'amis':'host' // compose-main→security→merge keep queue order on the host lane
    const p=chain[lane].then(()=>run(n,inputs))
    chain[lane]=p.catch(()=>{})
    return p

@@ -15,7 +15,7 @@ const json=file=>JSON.parse(readFileSync(file))
 const hash=data=>createHash('sha256').update(data).digest('hex')
 const wf='.github/workflows/compose-acceptance.yml'
 const source=execFileSync('git',['show',approved+':'+wf],{cwd:repo,encoding:'utf8'})
-assert.equal(hash(source),'685476dfd1c7c793377fac15c97c73e8d13f303c53fb443a8950cc4d803f87fb','Review changed workflow before host execution')
+assert.equal(hash(source),'6c5b023b1a74f5eed00d36c400d1ab585a72b031f6e6dae435c08dbc1c21544c','Review changed workflow before host execution')
 assert.equal(git(repo,'rev-parse','HEAD'),approved,'Use the reviewed checkout')
 assert.equal(git(repo,'status','--porcelain'),'','Clean checkout required')
 const {parse,stringify}=createRequire(join(repo,'package.json'))('yaml')
@@ -36,14 +36,14 @@ if(jobs.some(job=>!job.startsWith('amis-'))||!jobs.length)assert.equal(json(join
 assert.equal(process.versions.node.split('.')[0],'24')
 assert(prepared.prepared && prepared.rootDirectory===repo)
 assert.equal(realpathSync(s.amisReleaseDirectory),join(inputs,'amis-release/release'))
-const names=jobs.length?jobs:['upgrade','amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','compose']
+const names=jobs.length?jobs:['upgrade','amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','compose-main','compose-security','compose-merge']
 assert(names.length===new Set(names).size)
-for(const name of names)assert(['upgrade','amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','compose'].includes(name),`Unknown job ${name}`)
+for(const name of names)assert(['upgrade','amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','compose-main','compose-security','compose-merge'].includes(name),`Unknown job ${name}`)
 const results={}
 const workflowSha256=hash(source)
 assert(!git(repo,'ls-tree','--name-only',approved,'--','.actrc','.env','.secrets','.vars','.input'),'No local act overrides in source')
 for(const name of names){
- assert(['upgrade','amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','compose'].includes(name))
+ assert(['upgrade','amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','compose-main','compose-security','compose-merge'].includes(name))
  // Local single-job replay drops the remote-only needs dependency: inputs
  // are host-injected and P0 regression is enforced by the reviewed SHA+results.
  const job=structuredClone(plan.jobs[name]);delete job.needs
@@ -105,12 +105,18 @@ for(const name of names){
   if(step.uses || /^(Install fixed Chromium driver|Select and download independently|Prepare formal plugin Actions)/.test(title)){
    adapted.push(title);continue
   }
+  if(name==='compose-merge' && title==='Download the sharded acceptance reports'){
+   assert(process.env.LOCAL_MAIN_REPORT&&process.env.LOCAL_SECURITY_REPORT,'local merge needs both shard report paths')
+   delete step.uses;delete step.with
+   step.run='mkdir -p "$LOCAL_DIR/.work/shards/compose-main-report/application-projects" "$LOCAL_DIR/.work/shards/compose-security-report/application-projects"\ncp "$LOCAL_MAIN_REPORT" "$LOCAL_DIR/.work/shards/compose-main-report/application-projects/report.json"\ncp "$LOCAL_SECURITY_REPORT" "$LOCAL_DIR/.work/shards/compose-security-report/application-projects/report.json"'
+   adapted.push(title)
+  }
   if(title==='Install CI headless browser'){
    step.run=`echo "NODE_PATH=$LOCAL_REPO/.work/amis-ci-browser/node_modules" >> "$GITHUB_ENV"`;adapted.push(title)
   }
   if(title==='Install pinned composition YAML reader'){step.run='npm ci --offline --ignore-scripts --no-audit --no-fund';adapted.push(title)}
   if(title.startsWith('Collect diagnostics')){step.run=step.run.replace('docker logout ghcr.io','');remoteOnly.push('docker logout ghcr.io')}
-  if(name==='compose' && title.startsWith('Execute new-install') && process.env.LOCAL_COMPOSE_PORT){
+  if((name==='compose-main'||name==='compose-security') && title.startsWith('Execute new-install') && process.env.LOCAL_COMPOSE_PORT){
    const port=Number(process.env.LOCAL_COMPOSE_PORT)
    assert(Number.isInteger(port)&&port>1024&&port<=65533&&![18139,18199].some(p=>p>=port&&p<=port+2),'Invalid or overlapping Compose port range')
    const cmd='blackbox-application-projects.mjs --run'
@@ -127,13 +133,15 @@ for(const name of names){
  if(job.env){delete job.env.GH_TOKEN;if(job.env.ADMIN_UI_REPORT_DIR)job.env.ADMIN_UI_REPORT_DIR=join(work,'admin-ui')}
  job.steps=steps
  const yaml=join(base,name+'.yml');writeFileSync(yaml,stringify({name:'Local '+name,on:'push',jobs:{[name]:job}},{lineWidth:0}))
- assert(steps.some(step=>step.run.includes({compose:'blackbox-application-projects.mjs --run',upgrade:'upstream-upgrade-rehearsal.mjs --run','amis-p0':'run-amis-apps-p0.mjs','amis-p1':'run-amis-apps-p1.mjs','amis-p2':'run-amis-apps-p2.mjs','amis-p3':'run-amis-apps-p3.mjs','amis-p4':'run-amis-apps-p4.mjs'}[name])))
+ assert(steps.some(step=>step.run.includes({'compose-main':'blackbox-application-projects.mjs --run','compose-security':'blackbox-application-projects.mjs --run','compose-merge':'merge-application-project-section-reports.mjs',upgrade:'upstream-upgrade-rehearsal.mjs --run','amis-p0':'run-amis-apps-p0.mjs','amis-p1':'run-amis-apps-p1.mjs','amis-p2':'run-amis-apps-p2.mjs','amis-p3':'run-amis-apps-p3.mjs','amis-p4':'run-amis-apps-p4.mjs'}[name])))
  const fd=openSync(join(base,name+'.log'),'wx',0o600)
  const [runner,...args]=process.platform==='darwin'?['/usr/bin/caffeinate','-i','act']:['act']
  const executor=linux?['-P','ubuntu-24.04='+runnerImage,'--container-architecture',platform,'--network','host','--pull=false',
    '--container-options',`--mount type=bind,source=${dir},target=${dir} --mount type=bind,source=${inputs},target=${inputs},readonly`]:['-P','ubuntu-24.04=-self-hosted']
  // act mounts its own cwd. Keep it distinct from the explicit Linux checkout mount.
- const proc=spawnSync(runner,[...args,'push','-W',yaml,...executor,'--no-cache-server','--secret-file','/dev/null','--env-file','/dev/null','--var-file','/dev/null',...cacheEnv,'--env','LOCAL_DIR='+dir,'--env','LOCAL_REPO='+repo,'--rm'],{cwd:linux?base:dir,stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,HOME:process.env.HOME,LANG:'en_US.UTF-8'}})
+ const shardEnv=[]
+ for(const key of ['LOCAL_MAIN_REPORT','LOCAL_SECURITY_REPORT'])if(process.env[key]){shardEnv.push('--env',key+'='+process.env[key])}
+ const proc=spawnSync(runner,[...args,'push','-W',yaml,...executor,'--no-cache-server','--secret-file','/dev/null','--env-file','/dev/null','--var-file','/dev/null',...cacheEnv,...shardEnv,'--env','LOCAL_DIR='+dir,'--env','LOCAL_REPO='+repo,'--rm'],{cwd:linux?base:dir,stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,HOME:process.env.HOME,LANG:'en_US.UTF-8'}})
  closeSync(fd)
  let verified=false
  if(proc.status===0){

@@ -70,7 +70,7 @@ export async function runIntegration(base,fixture,adapter,report,persist) {
   const missingRest=report.fragments.missingExtensionRest
   if(missingMcp?.passed&&missingRest?.readStatus===403&&missingRest.writeStatus===403&&missingRest.sideEffects)mergeChecks({checks:[{id:'missing-extension',passed:true,status:'passed',evidence:{mcp:missingMcp.evidence,rest:missingRest}}]})
   await persist()
-  await phase('aggregates',()=>runApplicationProjectAggregates(base,{planned:fixture.planned,rest:report.fragments.rest,mcp:report.fragments.mcp},async fragment=>{report.fragments.aggregates=fragment;mergeChecks(fragment);await persist()}))
+  if(fixture.runAggregates!==false)await phase('aggregates',()=>runApplicationProjectAggregates(base,{planned:fixture.planned,rest:report.fragments.rest,mcp:report.fragments.mcp},async fragment=>{report.fragments.aggregates=fragment;mergeChecks(fragment);await persist()}))
   if(fixture.prepareUi) {
     try {fixture.ui=await phase('ui-preparation',()=>fixture.prepareUi({rest:report.fragments.rest,mcp:report.fragments.mcp,frozenUiBaseline}))}
     catch(error){report.fragments.uiPreparationFailure={completed:false,status:'failed',error:String(error.message)};await persist();throw error}

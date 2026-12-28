@@ -1,0 +1,125 @@
+// Merge section-sharded acceptance reports and run the unchanged final checker.
+// Inputs: two partial reports produced by the same driver, same inputs, with
+// complementary --sections selections. The merger itself proves:
+//   - identical provenance inputs (image/jar/commits) and mode
+//   - complementary, non-overlapping section ownership
+//   - every executed fragment/stage passed and each source stays complete
+// Then it emits a merged report equivalent to a single full run, which the
+// existing check-application-project-report.mjs validates unchanged.
+import {readFileSync,writeFileSync} from 'node:fs'
+import {dirname,join,resolve} from 'node:path'
+import {execFileSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
+import assert from 'node:assert/strict'
+
+const usage='usage: node scripts/merge-application-project-section-reports.mjs <main-report> <security-report> <output> <checker-argv...>'
+const [mainPath,securityPath,outPath,...checkerArgs]=process.argv.slice(2)
+assert(mainPath&&securityPath&&outPath,usage)
+const main=JSON.parse(readFileSync(mainPath,'utf8'))
+const security=JSON.parse(readFileSync(securityPath,'utf8'))
+
+// Provenance: both shards must come from the same acceptance inputs.
+for(const key of ['image','jarSha256','rootCommit','overlayCommit','pluginCommit'])
+  assert.deepEqual(security.inputs[key],main.inputs[key],'shards disagree on input '+key)
+assert.equal(security.mode,'run');assert.equal(main.mode,'run')
+assert.equal(security.uiProfile,main.uiProfile)
+assert.equal(security.schemaVersion,main.schemaVersion)
+
+// Section ownership: complementary fragment sets, no overlap.
+const sharedPreparation=new Set(['frozenUiBaseline','provisioning','onboarding','normalOnboarding','missingExtensionSetup','featureDisabled','missingExtensionRest','legacyAuditComparison','provisioning-failure'])
+const fragmentOwner=fragment=>fragment==='security'?'security':(sharedPreparation.has(fragment)||fragment.startsWith('legacy')?'either':(fragment==='uiPreparation'||fragment==='uiPreparationFailure'?'either':'main'))
+const ownership={}
+const claim=report=>{
+  for(const [name,fragment] of Object.entries(report.fragments||{})){
+    if(!fragment||typeof fragment!=='object')continue
+    const shard=fragmentOwner(name)
+    if(shard==='either')continue
+    assert(ownership[name]===undefined,'fragment claimed by both shards: '+name)
+    ownership[name]=shard
+  }
+}
+claim(main);claim(security)
+const securityOwned=['security']
+for(const name of securityOwned)assert(ownership[name]==='security','security shard did not claim '+name)
+assert(main.fragments.security===undefined,'main shard must not carry the security fragment')
+
+// Shared preparation fragments must be equivalent: frozen UI baseline and
+// provisioning describe the same preparation, so require pass equivalence.
+for(const name of ['frozenUiBaseline','provisioning','onboarding','normalOnboarding','legacyAuditComparison']){
+  const a=main.fragments?.[name],b=security.fragments?.[name]
+  if(a!==undefined||b!==undefined){
+    assert(a!==undefined&&b!==undefined,'shared fragment '+name+' missing from one shard')
+    assert.equal(b.completed,a.completed,'shared fragment '+name+' completion differs')
+    assert.equal(b.passed,a.passed,'shared fragment '+name+' result differs')
+  }
+}
+
+// Every executed fragment must have passed; row-level merge follows.
+for(const [name,fragment] of [...Object.entries(main.fragments||{}),...Object.entries(security.fragments||{})]){
+  if(name==='security')continue
+  if(fragment&&fragment.completed===false&&name!=='uiPreparationFailure')assert.fail('fragment '+name+' did not complete')
+}
+const sec=security.fragments?.security
+assert(sec,'security fragment missing');assert.equal(sec.completed,true,'security fragment did not complete')
+assert.equal(sec.failures,0,'security fragment has failures')
+
+// Stages: merge with equivalence assertion for duplicated preparation stages.
+const stageById=new Map()
+for(const report of [main,security])for(const stage of report.stages||[]){
+  if(stage.id==='final-report-check')continue
+  const existing=stageById.get(stage.id)
+  if(existing)assert.equal(existing.status,stage.status,'stage '+stage.id+' differs between shards')
+  else stageById.set(stage.id,stage)
+}
+for(const stage of stageById.values())assert.equal(stage.status,'passed','merged stage '+stage.id+' not passed')
+
+// Rows: identity is (matrix: id) / (checks: id) / (ui: case+theme+locale).
+const merged=JSON.parse(JSON.stringify(main))
+delete merged.completed
+merged.fragments={...(main.fragments||{})}
+for(const [name,fragment] of Object.entries(security.fragments||{}))
+  if(fragmentOwner(name)==='security')merged.fragments[name]=fragment
+merged.fragments.security=sec
+merged.stages=[...stageById.values()]
+const mergeRows=(target,source,identity)=>{
+  const index=new Map(target.map(row=>[identity(row),row]))
+  for(const row of source){
+    const key=identity(row)
+    const existing=index.get(key)
+    if(existing)assert.equal(existing.status,row.status,'row status differs across shards: '+key)
+    else {index.set(key,row);target.push(row)}
+  }
+  return target
+}
+merged.matrix=mergeRows([...(main.matrix||[])],security.matrix??[],row=>String(row.id))
+merged.checks=mergeRows([...(main.checks||[])],security.checks??[],row=>String(row.id))
+merged.ui=mergeRows([...(main.ui||[])],security.ui??[],row=>row.case+'|'+row.theme+'|'+row.locale)
+// notRun/failures/skipped are recomputed from the merged evidence: every row
+// from the shared initial evidence must now be present and passed.
+const initial=(await import(join(dirname(fileURLToPath(import.meta.url)),'application-project-integration-cases.mjs'))).initialEvidence
+const expectedRows=[...(initial({legacyMigration:Boolean(main.fragments?.migration)}).checks??[]),...(initial({legacyMigration:Boolean(main.fragments?.migration)}).ui??[])]
+const haveIds=new Set([...merged.checks,...merged.ui].map(row=>row.id??(row.case+'|'+row.theme+'|'+row.locale)))
+for(const row of expectedRows)assert(haveIds.has(row.id??(row.case+'|'+row.theme+'|'+row.locale)),'expected row absent after merge: '+(row.id??row.case))
+assert(merged.matrix.length===main.matrix.length,'merged REST matrix must come from the main shard verbatim')
+assert(merged.checks.every(row=>row.status==='passed'&&row.passed===true),'merged check rows must all pass')
+assert(merged.ui.every(row=>row.status==='passed'&&row.passed===true),'merged UI rows must all pass')
+merged.notRun=0;merged.failures=0;merged.skipped=0
+merged.completed=true;merged.blockers=[]
+// Both shards must have cleaned their own deployment before finishing.
+for(const [name,report] of [['main',main],['security',security]])
+  assert.equal(report.resources?.cleaned,true,name+' shard did not clean its deployment')
+assert.equal(merged.resources.cleaned,true)
+merged.finishedAt=new Date().toISOString()
+
+writeFileSync(outPath,JSON.stringify(merged,null,2)+'\n',{mode:0o600})
+
+// Run the unchanged final checker over the merged report. Both shards have
+// already proven their inputs independently (downloaded jar hash, gitlinks);
+// here the checker receives the agreed inputs of the two passing shards.
+{
+  const args=checkerArgs.length?checkerArgs:['image','jarSha256','rootCommit','overlayCommit','pluginCommit'].map(key=>merged.inputs[key])
+  assert(args.every(value=>typeof value==='string'&&value.length>0),'merged report lacks complete checker inputs')
+  const checker=process.env.MERGE_APPLICATION_PROJECT_CHECKER||resolve('scripts/check-application-project-report.mjs')
+  execFileSync(process.execPath,[checker,outPath,...args],{stdio:'inherit'})
+}
+console.log(JSON.stringify({merged:outPath,fragments:Object.keys(merged.fragments).sort(),checks:merged.checks.length,ui:merged.ui.length,matrix:merged.matrix.length}))
