@@ -43,7 +43,7 @@ const results={}
 const workflowSha256=hash(source)
 assert(!git(repo,'ls-tree','--name-only',approved,'--','.actrc','.env','.secrets','.vars','.input'),'No local act overrides in source')
 for(const name of names){
- assert(['upgrade','amis-p0','compose'].includes(name))
+ assert(['upgrade','amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','compose'].includes(name))
  const job=structuredClone(plan.jobs[name]),dir=join(base,name)
  const clone=(from,to,sha)=>{
    git(repo,'clone','--quiet','--local','--no-hardlinks','--no-checkout',from,to)
