@@ -703,6 +703,20 @@ jobs:
             appendFileSync(process.env.GITHUB_OUTPUT,'required=true\n');
           }
           JS
+      - name: Execute P3 production integration after prior stage regression
+        if: steps.amis-p3-options.outputs.required == 'true'
+        run: node scripts/run-amis-apps-p3.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run-options.json"
+      - name: Stage P3 production evidence
+        if: always() && steps.amis-p3-options.outputs.required == 'true'
+        run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run" "$GITHUB_WORKSPACE/.work/amis-p3-public"
+      - name: Upload P3 production evidence
+        if: always() && steps.amis-p3-options.outputs.required == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: amis-p3-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: .work/amis-p3-public/
       - name: Build P4 production hardening options
         run: |
           node --input-type=module <<'JS'
@@ -715,35 +729,13 @@ jobs:
           expected.invalidConfigStatus=500;
           expected.invalidConfigContentType='application/problem+json';
           writeFileSync('.work/amis-p4-run-options.json',JSON.stringify({
-            directory:resolve('.work/amis-p4-run'),port:18140,selected:prepared.selected,
+            directory:resolve('.work/amis-p4-run'),port:18139,selected:prepared.selected,
             probeJar:prepared.probeJar,expected,
             browser:{driver:'playwright',playwrightModule:realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}
           }),{mode:0o600,flag:'wx'});
           JS
-      - name: Execute P3 and P4 production in parallel after prior stage regression
-        if: steps.amis-p3-options.outputs.required == 'true'
-        run: |
-          set -uo pipefail
-          node scripts/run-amis-apps-p3.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run-options.json" > .work/amis-p3-driver.log 2>&1 &
-          P3PID=$!
-          P4_RC=0; node scripts/run-amis-apps-p4.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run-options.json" || P4_RC=$?
-          P3_RC=0; wait $P3PID || P3_RC=$?
-          cat .work/amis-p3-driver.log
-          test $P3_RC -eq 0 -a $P4_RC -eq 0
-      - name: Execute P4 production hardening standalone
-        if: steps.amis-p3-options.outputs.required != 'true'
+      - name: Execute P4 production hardening after P0 through P3
         run: node scripts/run-amis-apps-p4.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run-options.json"
-      - name: Stage P3 production evidence
-        if: always() && steps.amis-p3-options.outputs.required == 'true'
-        run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run" "$GITHUB_WORKSPACE/.work/amis-p3-public"
-      - name: Upload P3 production evidence
-        if: always() && steps.amis-p3-options.outputs.required == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: amis-p3-${{ github.run_id }}-${{ github.run_attempt }}
-          include-hidden-files: true
-          if-no-files-found: error
-          path: .work/amis-p3-public/
       - name: Stage P4 production hardening evidence
         if: always()
         run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run" "$GITHUB_WORKSPACE/.work/amis-p4-public"

@@ -15,7 +15,7 @@ const json=file=>JSON.parse(readFileSync(file))
 const hash=data=>createHash('sha256').update(data).digest('hex')
 const wf='.github/workflows/compose-acceptance.yml'
 const source=execFileSync('git',['show',approved+':'+wf],{cwd:repo,encoding:'utf8'})
-assert.equal(hash(source),'d68b5a8f5fc67acbb9158fdded9f0737c446226658bb56fd63d6028146b4baf4','Review changed workflow before host execution')
+assert.equal(hash(source),'41c4ccfe454c7b265aa1b0fe6d0ec4e8964eebc856f1f078cdc2b3eab7b79710','Review changed workflow before host execution')
 assert.equal(git(repo,'rev-parse','HEAD'),approved,'Use the reviewed checkout')
 assert.equal(git(repo,'status','--porcelain'),'','Clean checkout required')
 const {parse,stringify}=createRequire(join(repo,'package.json'))('yaml')
