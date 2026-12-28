@@ -703,17 +703,6 @@ jobs:
             appendFileSync(process.env.GITHUB_OUTPUT,'required=true\n');
           }
           JS
-      - name: Stage P3 production evidence
-        if: always() && steps.amis-p3-options.outputs.required == 'true'
-        run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run" "$GITHUB_WORKSPACE/.work/amis-p3-public"
-      - name: Upload P3 production evidence
-        if: always() && steps.amis-p3-options.outputs.required == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: amis-p3-${{ github.run_id }}-${{ github.run_attempt }}
-          include-hidden-files: true
-          if-no-files-found: error
-          path: .work/amis-p3-public/
       - name: Build P4 production hardening options
         run: |
           node --input-type=module <<'JS'
@@ -744,6 +733,17 @@ jobs:
       - name: Execute P4 production hardening standalone
         if: steps.amis-p3-options.outputs.required != 'true'
         run: node scripts/run-amis-apps-p4.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run-options.json"
+      - name: Stage P3 production evidence
+        if: always() && steps.amis-p3-options.outputs.required == 'true'
+        run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run" "$GITHUB_WORKSPACE/.work/amis-p3-public"
+      - name: Upload P3 production evidence
+        if: always() && steps.amis-p3-options.outputs.required == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: amis-p3-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: .work/amis-p3-public/
       - name: Stage P4 production hardening evidence
         if: always()
         run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run" "$GITHUB_WORKSPACE/.work/amis-p4-public"
