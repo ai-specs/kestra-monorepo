@@ -15,7 +15,7 @@ const json=file=>JSON.parse(readFileSync(file))
 const hash=data=>createHash('sha256').update(data).digest('hex')
 const wf='.github/workflows/compose-acceptance.yml'
 const source=execFileSync('git',['show',approved+':'+wf],{cwd:repo,encoding:'utf8'})
-assert.equal(hash(source),'41c4ccfe454c7b265aa1b0fe6d0ec4e8964eebc856f1f078cdc2b3eab7b79710','Review changed workflow before host execution')
+assert.equal(hash(source),'685476dfd1c7c793377fac15c97c73e8d13f303c53fb443a8950cc4d803f87fb','Review changed workflow before host execution')
 assert.equal(git(repo,'rev-parse','HEAD'),approved,'Use the reviewed checkout')
 assert.equal(git(repo,'status','--porcelain'),'','Clean checkout required')
 const {parse,stringify}=createRequire(join(repo,'package.json'))('yaml')
@@ -32,12 +32,13 @@ for(const k of ['hostExecutable','amisJar','rbacJar','probeJar']) {
   assert.equal(hash(readFileSync(s[k])),s[k+'Sha256'],k)
 }
 assert.equal(s.probeJar,prepared.probeJar)
-if(jobs.some(job=>job!=='amis-p0')||!jobs.length)assert.equal(json(join(repo,'.work/amis-ci-browser/node_modules/playwright/package.json')).version,'1.61.1')
+if(jobs.some(job=>!job.startsWith('amis-'))||!jobs.length)assert.equal(json(join(repo,'.work/amis-ci-browser/node_modules/playwright/package.json')).version,'1.61.1')
 assert.equal(process.versions.node.split('.')[0],'24')
 assert(prepared.prepared && prepared.rootDirectory===repo)
 assert.equal(realpathSync(s.amisReleaseDirectory),join(inputs,'amis-release/release'))
-const names=jobs.length?jobs:['upgrade','amis-p0','compose']
+const names=jobs.length?jobs:['upgrade','amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','compose']
 assert(names.length===new Set(names).size)
+for(const name of names)assert(['upgrade','amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','compose'].includes(name),`Unknown job ${name}`)
 const results={}
 const workflowSha256=hash(source)
 assert(!git(repo,'ls-tree','--name-only',approved,'--','.actrc','.env','.secrets','.vars','.input'),'No local act overrides in source')
@@ -51,20 +52,19 @@ for(const name of names){
    assert.equal(git(to,'rev-parse','HEAD'),sha)
  }
  clone(repo,dir,approved)
- if(name!=='amis-p0')for(const [sub,key]of [['kestra-overlay','hostCommit'],['kestra-plugin-rbac','rbacCommit']]){
+ if(!name.startsWith('amis-'))for(const [sub,key]of [['kestra-overlay','hostCommit'],['kestra-plugin-rbac','rbacCommit']]){
    assert.equal(git(dir,'rev-parse','HEAD:'+sub),s[key]);clone(join(repo,sub),join(dir,sub),s[key])
  }
  const work=join(dir,'.work');mkdirSync(work,{recursive:true})
- if(name==='amis-p0'){
+ if(name.startsWith('amis-')){
    mkdirSync(join(work,'amis-p0-inputs'))
    writeFileSync(join(work,'amis-p0-inputs/runner-options.json'),JSON.stringify({...prepared,rootDirectory:dir,selected:{...s,rootCommit:approved}}),{mode:0o600})
-
  }else{
    cpSync(join(inputs,'public-release'),join(work,'ci'),{recursive:true})
    assert.equal(hash(readFileSync(join(work,'ci/plugin-artifact/build/libs/kestra-rbac-authorizer.jar'))),lock.rbacJarSha256)
  }
  const cacheEnv=[]
- const linux=name==='amis-p0'
+ const linux=name.startsWith('amis-')
  let platform,runnerImage
  if(linux){
    const arch=execFileSync('docker',['info','--format','{{.Architecture}}'],{encoding:'utf8'}).trim()
@@ -75,7 +75,7 @@ for(const name of names){
    execFileSync('bash',[join(dir,'scripts/ci-toolchain/extract.sh'),readFileSync(join(dir,'scripts/ci-toolchain/image.lock'),'utf8').trim(),platform,tools],{stdio:['ignore','stderr','stderr']})
    cacheEnv.push('--env','AMIS_LOCAL_TOOLS='+tools)
  }
- if(name!=='amis-p0'){
+ if(!name.startsWith('amis-')){
    const dir=join(base,'bin');mkdirSync(dir,{recursive:true})
    cpSync(new URL('./act-download.py',import.meta.url),join(dir,'gh'));chmodSync(join(dir,'gh'),0o700)
    cpSync(new URL('./act-docker.py',import.meta.url),join(dir,'docker'));chmodSync(join(dir,'docker'),0o700)
@@ -95,8 +95,8 @@ for(const name of names){
  const steps=[]
  for(const step of job.steps){
   const title=step.name||step.uses
-  if(step.uses)assert(/^actions\/(checkout|setup-java|setup-node|cache\/(?:restore|save)|upload-artifact)@v4$/.test(step.uses))
-  if(['actions/upload-artifact@v4','actions/cache/restore@v4','actions/cache/save@v4'].includes(step.uses) || /^(Checkout private|Authenticate )/.test(title)){
+  if(step.uses)assert(/^actions\/(checkout|setup-java|setup-node|cache\/(?:restore|save)|upload-artifact|download-artifact)@v4$/.test(step.uses))
+  if(['actions/upload-artifact@v4','actions/download-artifact@v4','actions/cache/restore@v4','actions/cache/save@v4'].includes(step.uses) || /^(Checkout private|Authenticate )/.test(title)){
    remoteOnly.push(title);continue
   }
   if(step.uses || /^(Install fixed Chromium driver|Select and download independently|Prepare formal plugin Actions)/.test(title)){
@@ -117,14 +117,14 @@ for(const name of names){
   }
   delete step.env?.GH_TOKEN
   step.run='cd "$LOCAL_DIR"\nexport GITHUB_WORKSPACE="$LOCAL_DIR"\n'+step.run
-  if(name!=='amis-p0')step.run='export PATH="$LOCAL_BIN:$PATH"\n'+step.run
+  if(!name.startsWith('amis-'))step.run='export PATH="$LOCAL_BIN:$PATH"\n'+step.run
   step.run='export TMPDIR="$LOCAL_DIR/.work"\n'+step.run
   steps.push(step)
  }
  if(job.env){delete job.env.GH_TOKEN;if(job.env.ADMIN_UI_REPORT_DIR)job.env.ADMIN_UI_REPORT_DIR=join(work,'admin-ui')}
  job.steps=steps
  const yaml=join(base,name+'.yml');writeFileSync(yaml,stringify({name:'Local '+name,on:'push',jobs:{[name]:job}},{lineWidth:0}))
- assert(steps.some(step=>step.run.includes({compose:'blackbox-application-projects.mjs --run',upgrade:'upstream-upgrade-rehearsal.mjs --run','amis-p0':'run-amis-apps-p0.mjs'}[name])))
+ assert(steps.some(step=>step.run.includes({compose:'blackbox-application-projects.mjs --run',upgrade:'upstream-upgrade-rehearsal.mjs --run','amis-p0':'run-amis-apps-p0.mjs','amis-p1':'run-amis-apps-p1.mjs','amis-p2':'run-amis-apps-p2.mjs','amis-p3':'run-amis-apps-p3.mjs','amis-p4':'run-amis-apps-p4.mjs'}[name])))
  const fd=openSync(join(base,name+'.log'),'wx',0o600)
  const [runner,...args]=process.platform==='darwin'?['/usr/bin/caffeinate','-i','act']:['act']
  const executor=linux?['-P','ubuntu-24.04='+runnerImage,'--container-architecture',platform,'--network','host','--pull=false',

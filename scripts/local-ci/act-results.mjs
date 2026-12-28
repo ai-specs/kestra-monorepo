@@ -17,14 +17,16 @@ export function verify(dir, name, approved, lock) {
     execFileSync('node',['scripts/check-application-project-report.mjs',join(work,'ci/application-projects/report.json'),
       lock.hostImage,lock.rbacJarSha256,approved,lock.hostCommit,lock.rbacCommit],{cwd:dir})
   } else {
-    assert.equal(name,'amis-p0')
-    for(const [i,passed] of [44,24,24,19,14].entries()) {
-      const r=read(`amis-p${i}-run/report.json`)
-      assert.equal(r.completed,true);assert.equal(r.synthetic,false);assert.equal(r.stage,'P'+i)
-      assert.equal(r.inputs.rootCommit,approved)
-      for(const k of ['hostCommit','amisCommit','rbacCommit','hostImage','amisJarSha256','rbacJarSha256'])assert.equal(r.inputs[k],lock[k])
-      assert.deepEqual(r.summary,{passed,failed:0,skipped:0,notRun:0})
-      assert.equal(r.cases.length,passed);assert(r.cases.every(c=>c.status==='passed'))
-    }
+    // Each AMIS stage job verifies exactly its own stage report; P0-P4
+    // case counts mirror the formal selection matrix.
+    const stages = { 'amis-p0':0, 'amis-p1':1, 'amis-p2':2, 'amis-p3':3, 'amis-p4':4 }
+    assert(stages[name]!==undefined, `unknown amis job ${name}`)
+    const passed = [44,24,24,19,14][stages[name]]
+    const r=read(`amis-p${stages[name]}-run/report.json`)
+    assert.equal(r.completed,true);assert.equal(r.synthetic,false);assert.equal(r.stage,'P'+stages[name])
+    assert.equal(r.inputs.rootCommit,approved)
+    for(const k of ['hostCommit','amisCommit','rbacCommit','hostImage','amisJarSha256','rbacJarSha256'])assert.equal(r.inputs[k],lock[k])
+    assert.deepEqual(r.summary,{passed,failed:0,skipped:0,notRun:0})
+    assert.equal(r.cases.length,passed);assert(r.cases.every(c=>c.status==='passed'))
   }
 }

@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process'
 import {readFileSync,writeFileSync,mkdirSync,mkdtempSync,rmSync,readdirSync,statSync,symlinkSync,existsSync} from 'node:fs'
 import {dirname,join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {createRequire} from 'node:module'
 
 // Offline workflow regression only. Node/Python execute generated options and
 // publication staging against synthetic files; never run Docker, gh or browsers.
@@ -56,11 +57,44 @@ test('existing jobs retain their exact baseline apart from the explicit pinned Y
   assert.equal(baseline.split(install).length-1,2)
   assert.equal(job.split(install).length-1,0)
   assert.equal(hash(baseline.replaceAll(install,'')),'d1415807f23bbb6099e60caba6dcecdc600eeaf7ad2c61b402cf2c0149d9f1de')
-  assert.equal((job.match(/^  [a-z][a-z0-9-]+:\s*$/gm)??[]).length,1)
+  assert.equal((job.match(/^  [a-z][a-z0-9-]+:\s*$/gm)??[]).length,5)
+})
+test('AMIS stages run as parallel jobs that only depend on the P0 inputs artifact',()=>{
+  const require=createRequire(join(root,'package.json'))
+  const {parse}=require('yaml')
+  const plan=parse(workflow)
+  const amisJobs=['amis-p0','amis-p1','amis-p2','amis-p3','amis-p4']
+  assert.deepEqual(Object.keys(plan.jobs).slice(-amisJobs.length),amisJobs)
+  for(const name of amisJobs.slice(1)){
+    const j=plan.jobs[name]
+    assert.equal(j.needs,'amis-p0',name+' must depend only on the P0 preparation job')
+    assert.equal(j.steps[0].uses,'actions/checkout@v4')
+    const download=j.steps.find(s=>s.name==='Download AMIS P0 inputs from the preparation job')
+    assert.equal(download.uses,'actions/download-artifact@v4')
+    assert.equal(download.with.name,'amis-p0-inputs-${{ github.run_id }}-${{ github.run_attempt }}')
+    assert.equal(download.with.path,'.work/amis-p0-inputs')
+    assert(!j.steps.some(s=>s.name&&/^(Prepare formal plugin|Execute real AMIS P0)/.test(s.name)),name+' must not re-run preparation or P0')
+  }
+  const p0=plan.jobs['amis-p0']
+  const uploadStep=p0.steps.find(s=>s.name==='Upload AMIS P0 inputs for parallel stage jobs')
+  assert.equal(uploadStep.uses,'actions/upload-artifact@v4')
+  assert.equal(uploadStep.with.path,'.work/amis-p0-inputs/')
+  assert.equal(uploadStep.with['if-no-files-found'],'error')
+  // The inputs upload happens only after the P0 matrix succeeded, so stage
+  // jobs never start from an unregressed P0 preparation.
+  const names=p0.steps.map(s=>s.name||s.uses)
+  assert(names.indexOf('Upload AMIS P0 inputs for parallel stage jobs')>names.indexOf('Execute real AMIS P0 production matrix'))
+  for(const name of ['amis-p1','amis-p2','amis-p3','amis-p4']){
+    const digit=name.slice(-1)
+    const run=plan.jobs[name].steps.find(s=>s.name&&s.name.startsWith('Execute')&&s.name.includes('P'+digit))
+    assert(run,name+' must execute its own stage runner')
+  }
 })
 test('AMIS CI uses root-only checkout, fixed JDK/Node/Playwright and read-only formal artifact inputs',()=>{
-  assert.equal((job.match(/uses: actions\/checkout@/g)??[]).length,1)
+  assert.equal((job.match(/uses: actions\/checkout@/g)??[]).length,5)
   for(const text of ['submodules: false','persist-credentials: false','bash scripts/ci-toolchain/restore.sh','packages: read','actions: read','GH_TOKEN: ${{ github.token }}','--password-stdin','timeout-minutes: 125'])assert(job.includes(text),text)
+  for(const name of ['amis-p1','amis-p2','amis-p3','amis-p4'])assert(job.includes('  '+name+':'))
+  assert((job.match(/timeout-minutes: 40\n/g)??[]).length===4,'Each stage job gets a bounded 40 minute timeout')
   assert(!/submodule update|kestra-plugin-amis-apps\.git|select-amis-apps-release\.py|OVERLAY_READ_DEPLOY_KEY|RBAC_READ_DEPLOY_KEY/.test(job))
   assert(!/^\s+services:|docker compose|docker run|pg_isready|docker exec/m.test(job),'No independent PostgreSQL/start/cleanup path')
   assert(job.includes('node scripts/run-amis-apps-p0.mjs "$GITHUB_WORKSPACE/.work/amis-p0-run-options.json"'))

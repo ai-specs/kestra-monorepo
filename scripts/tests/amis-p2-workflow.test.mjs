@@ -25,7 +25,7 @@ test('P2 exact same formal release follows P0 and P1 without a second PostgreSQL
  const f=setup(t,'P2');f.run();const path=join(f.area,'.work/amis-p2-run-options.json'),options=JSON.parse(readFileSync(path))
  assert.deepEqual(options.selected,f.prepared.selected);assert.equal(options.probeJar,f.prepared.probeJar);assert.equal(statSync(path).mode&0o777,0o600)
  assert.equal(readFileSync(f.output,'utf8'),'required=true\n');assert(text.indexOf('Execute real AMIS P1 production A B matrix')<text.indexOf('Execute real AMIS P2 A B matrix'))
- const upload=text.slice(text.indexOf('      - name: Upload isolated P2 production evidence'),text.indexOf('      - name: Stage only sanitized AMIS evidence'))
+ const upload=text.slice(text.indexOf('      - name: Upload isolated P2 production evidence'),text.indexOf('  amis-p3:'))
  assert(upload.includes('include-hidden-files: true')&&upload.includes('if-no-files-found: error'));assert(upload.includes('path: .work/amis-p2-public/'));assert(!upload.includes('**'))
 })
 for(const stage of ['P0','P1'])test('earlier '+stage+' stage creates no P2 evidence claim',t=>{const f=setup(t,stage);f.run();assert(!existsSync(join(f.area,'.work/amis-p2-run-options.json')));assert.equal(readFileSync(f.output,'utf8'),'')})

@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {verify} from './act-results.mjs'
 const repo=process.cwd(), git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim()
-const head=git('rev-parse','HEAD'), jobs=['amis-p0','upgrade','compose']
+const head=git('rev-parse','HEAD'), jobs=['amis-p0','amis-p1','amis-p2','amis-p3','amis-p4','upgrade','compose']
 const mode=process.argv[2]??'all'
 assert([...jobs,'all','resume','status','push'].includes(mode))
 const root=resolve('.work/local-ci',head), file=join(root,'results.json')
@@ -58,7 +58,7 @@ async function run(name,inputs){
 try{
  load()
  if(mode==='push'){
-  assert(jobs.every(reusable),'必须先通过三项验收')
+  assert(jobs.every(reusable),'必须先通过全部本地验收作业')
   execFileSync('python3',['scripts/local-ci/push_kestra.py',repo,'--local',file,'--push'],{stdio:'inherit'})
  }else{
   const inputs=realpathSync(process.env.LOCAL_INPUTS||'.work/local-ci-inputs')
@@ -68,8 +68,21 @@ try{
   assert([1,2,3].includes(count))
   for(const n of queue)results[n]={verified:false,status:null}
   save()
+  // Local resource guard: each AMIS stage runs a full JVM+PostgreSQL+
+  // Chromium stack in its own Linux container; two of them on one host
+  // miss editor readiness timeouts (measured). AMIS jobs therefore share
+  // one serial chain while upgrade/compose keep parallel workers.
+  let amisChain=Promise.resolve()
+  const enqueue=n=>{
+   if(n.startsWith('amis-')){
+    const p=amisChain.then(()=>run(n,inputs))
+    amisChain=p.catch(()=>{})
+    return p
+   }
+   return run(n,inputs)
+  }
   await Promise.all(Array.from({length:count},async()=>{
-   while(queue.length){try{await run(queue.shift(),inputs)}catch(e){console.error(e);process.exitCode=1}}
+   while(queue.length){try{await enqueue(queue.shift())}catch(e){console.error(e);process.exitCode=1}}
   }))
   assert.equal(git('rev-parse','HEAD'),head)
  }

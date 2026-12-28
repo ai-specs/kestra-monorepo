@@ -607,146 +607,13 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/run-amis-apps-p0.mjs "$GITHUB_WORKSPACE/.work/amis-p0-run-options.json"
-      - name: Build P1 production options from the same formal selection
-        id: amis-p1-options
-        run: |
-          set -euo pipefail
-          node --input-type=module <<'AMIS_P1_OPTIONS_JS'
-          import assert from 'node:assert/strict';
-          import {readFileSync, writeFileSync, realpathSync, appendFileSync} from 'node:fs';
-          import {resolve, join} from 'node:path';
-          const prepared = JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
-          assert.equal(prepared.prepared, true);
-          assert(['P0', 'P1', 'P2', 'P3'].includes(prepared.selected.stage));
-          if (['P1','P2','P3'].includes(prepared.selected.stage)) {
-            const options = {
-              directory: join(process.cwd(), '.work/amis-p1-run'), port: 18139,
-              selected: prepared.selected, probeJar: prepared.probeJar,
-              browser: {driver: 'playwright', playwrightModule: realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}
-            };
-            writeFileSync('.work/amis-p1-run-options.json', JSON.stringify(options), {mode: 0o600, flag: 'wx'});
-            appendFileSync(process.env.GITHUB_OUTPUT, 'required=true\n');
-          }
-          AMIS_P1_OPTIONS_JS
-      - name: Execute real AMIS P1 production A B matrix after P0 regression
-        if: steps.amis-p1-options.outputs.required == 'true'
-        run: |
-          set -euo pipefail
-          node scripts/run-amis-apps-p1.mjs "$GITHUB_WORKSPACE/.work/amis-p1-run-options.json"
-      - name: Stage bounded P1 production evidence
-        id: amis-p1-evidence
-        if: always() && steps.amis-p1-options.outputs.required == 'true'
-        run: |
-          set -euo pipefail
-          node scripts/stage-amis-p1-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p1-run" "$GITHUB_WORKSPACE/.work/amis-p1-public"
-          echo "safe_ready=true" >> "$GITHUB_OUTPUT"
-      - name: Upload isolated P1 production evidence
-        uses: actions/upload-artifact@v4
-        if: always() && steps.amis-p1-options.outputs.required == 'true'
-        with:
-          name: amis-p1-${{ github.run_id }}-${{ github.run_attempt }}
-          include-hidden-files: true
-          if-no-files-found: error
-          path: .work/amis-p1-public/
-      - name: Build P2 options from the same formal selection
-        id: amis-p2-options
-        run: |
-          set -euo pipefail
-          node --input-type=module <<'AMIS_P2_OPTIONS_JS'
-          import assert from 'node:assert/strict';
-          import {readFileSync, writeFileSync, realpathSync, appendFileSync} from 'node:fs';
-          import {resolve, join} from 'node:path';
-          const prepared = JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
-          assert.equal(prepared.prepared, true);
-          assert(['P0', 'P1', 'P2', 'P3'].includes(prepared.selected.stage));
-          if (['P2','P3'].includes(prepared.selected.stage)) {
-            const options = {
-              directory: join(process.cwd(), '.work/amis-p2-run'), port: 18139,
-              selected: prepared.selected, probeJar: prepared.probeJar,
-              browser: {driver: 'playwright', playwrightModule: realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}
-            };
-            writeFileSync('.work/amis-p2-run-options.json', JSON.stringify(options), {mode: 0o600, flag: 'wx'});
-            appendFileSync(process.env.GITHUB_OUTPUT, 'required=true\n');
-          }
-          AMIS_P2_OPTIONS_JS
-      - name: Execute real AMIS P2 A B matrix after P0 and P1 regression
-        if: steps.amis-p2-options.outputs.required == 'true'
-        run: |
-          set -euo pipefail
-          node scripts/run-amis-apps-p2.mjs "$GITHUB_WORKSPACE/.work/amis-p2-run-options.json"
-      - name: Stage bounded P2 production evidence
-        if: always() && steps.amis-p2-options.outputs.required == 'true'
-        run: |
-          set -euo pipefail
-          node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p2-run" "$GITHUB_WORKSPACE/.work/amis-p2-public"
-      - name: Upload isolated P2 production evidence
-        uses: actions/upload-artifact@v4
-        if: always() && steps.amis-p2-options.outputs.required == 'true'
-        with:
-          name: amis-p2-${{ github.run_id }}-${{ github.run_attempt }}
-          include-hidden-files: true
-          if-no-files-found: error
-          path: .work/amis-p2-public/
-      - name: Build P3 options from the formal selection
-        id: amis-p3-options
-        shell: bash
-        run: |
-          node --input-type=module <<'JS'
-          import {readFileSync,writeFileSync,realpathSync,appendFileSync} from 'node:fs';
-          import {resolve,join} from 'node:path';
-          const prepared=JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
-          if(prepared.selected.stage==='P3') {
-            const options={directory:join(process.cwd(),'.work/amis-p3-run'),port:18139,
-              selected:prepared.selected,probeJar:prepared.probeJar,
-              browser:{driver:'playwright',playwrightModule:realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}};
-            writeFileSync('.work/amis-p3-run-options.json',JSON.stringify(options),{mode:0o600,flag:'wx'});
-            appendFileSync(process.env.GITHUB_OUTPUT,'required=true\n');
-          }
-          JS
-      - name: Execute P3 production integration after prior stage regression
-        if: steps.amis-p3-options.outputs.required == 'true'
-        run: node scripts/run-amis-apps-p3.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run-options.json"
-      - name: Stage P3 production evidence
-        if: always() && steps.amis-p3-options.outputs.required == 'true'
-        run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run" "$GITHUB_WORKSPACE/.work/amis-p3-public"
-      - name: Upload P3 production evidence
-        if: always() && steps.amis-p3-options.outputs.required == 'true'
+      - name: Upload AMIS P0 inputs for parallel stage jobs
         uses: actions/upload-artifact@v4
         with:
-          name: amis-p3-${{ github.run_id }}-${{ github.run_attempt }}
+          name: amis-p0-inputs-${{ github.run_id }}-${{ github.run_attempt }}
           include-hidden-files: true
           if-no-files-found: error
-          path: .work/amis-p3-public/
-      - name: Build P4 production hardening options
-        run: |
-          node --input-type=module <<'JS'
-          import {readFileSync,writeFileSync,realpathSync} from 'node:fs';
-          import {resolve} from 'node:path';
-          import {amisP4EditorFaultExpectations} from './scripts/amis-apps-p4-cases.mjs';
-          const prepared=JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
-          const expected=JSON.parse(readFileSync('scripts/amis-apps-expected-http.json'));
-          expected.editorFaultCases=amisP4EditorFaultExpectations();
-          expected.invalidConfigStatus=500;
-          expected.invalidConfigContentType='application/problem+json';
-          writeFileSync('.work/amis-p4-run-options.json',JSON.stringify({
-            directory:resolve('.work/amis-p4-run'),port:18139,selected:prepared.selected,
-            probeJar:prepared.probeJar,expected,
-            browser:{driver:'playwright',playwrightModule:realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}
-          }),{mode:0o600,flag:'wx'});
-          JS
-      - name: Execute P4 production hardening after P0 through P3
-        run: node scripts/run-amis-apps-p4.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run-options.json"
-      - name: Stage P4 production hardening evidence
-        if: always()
-        run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run" "$GITHUB_WORKSPACE/.work/amis-p4-public"
-      - name: Upload P4 production hardening evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: amis-p4-${{ github.run_id }}-${{ github.run_attempt }}
-          include-hidden-files: true
-          if-no-files-found: error
-          path: .work/amis-p4-public/
+          path: .work/amis-p0-inputs/
       - name: Stage only sanitized AMIS evidence
         id: amis-evidence
         if: always()
@@ -931,3 +798,287 @@ jobs:
           const summary = JSON.parse(readFileSync('.work/amis-p0-public/evidence/staging-summary.json', 'utf8'));
           assert.equal(summary.status, 'passed', 'AMIS evidence required isolation; safe failure artifact has been retained');
           AMIS_ENFORCE_JS
+  amis-p1:
+    needs: amis-p0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    # One runner per stage reuses the locked tools and the P0 inputs artifact.
+    # The stage gate (required output) preserves the formal selection semantics.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Authenticate read-only artifact pulls
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Restore locked AMIS JDK and Chromium tools
+        run: bash scripts/ci-toolchain/restore.sh
+      - name: Check AMIS formal consumer inputs and workflow regression
+        run: |
+          set -euo pipefail
+          test -f deployment/amis-apps-release.json
+          test -f scripts/amis-apps-expected-http.json
+          node --test scripts/tests/prepare-amis-apps-acceptance.test.mjs scripts/tests/amis-p0-workflow.test.mjs
+      - name: Download AMIS P0 inputs from the preparation job
+        uses: actions/download-artifact@v4
+        with:
+          name: amis-p0-inputs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .work/amis-p0-inputs
+          include-hidden-files: true
+      - name: Build P1 production options from the same formal selection
+        id: amis-p1-options
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'AMIS_P1_OPTIONS_JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync, writeFileSync, realpathSync, appendFileSync} from 'node:fs';
+          import {resolve, join} from 'node:path';
+          const prepared = JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
+          assert.equal(prepared.prepared, true);
+          assert(['P0', 'P1', 'P2', 'P3'].includes(prepared.selected.stage));
+          if (['P1','P2','P3'].includes(prepared.selected.stage)) {
+            const options = {
+              directory: join(process.cwd(), '.work/amis-p1-run'), port: 18139,
+              selected: prepared.selected, probeJar: prepared.probeJar,
+              browser: {driver: 'playwright', playwrightModule: realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}
+            };
+            writeFileSync('.work/amis-p1-run-options.json', JSON.stringify(options), {mode: 0o600, flag: 'wx'});
+            appendFileSync(process.env.GITHUB_OUTPUT, 'required=true\n');
+          }
+          AMIS_P1_OPTIONS_JS
+      - name: Execute real AMIS P1 production A B matrix after P0 regression
+        if: steps.amis-p1-options.outputs.required == 'true'
+        run: |
+          set -euo pipefail
+          node scripts/run-amis-apps-p1.mjs "$GITHUB_WORKSPACE/.work/amis-p1-run-options.json"
+      - name: Stage bounded P1 production evidence
+        id: amis-p1-evidence
+        if: always() && steps.amis-p1-options.outputs.required == 'true'
+        run: |
+          set -euo pipefail
+          node scripts/stage-amis-p1-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p1-run" "$GITHUB_WORKSPACE/.work/amis-p1-public"
+          echo "safe_ready=true" >> "$GITHUB_OUTPUT"
+      - name: Upload isolated P1 production evidence
+        uses: actions/upload-artifact@v4
+        if: always() && steps.amis-p1-options.outputs.required == 'true'
+        with:
+          name: amis-p1-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: .work/amis-p1-public/
+  amis-p2:
+    needs: amis-p0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    # One runner per stage reuses the locked tools and the P0 inputs artifact.
+    # The stage gate (required output) preserves the formal selection semantics.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Authenticate read-only artifact pulls
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Restore locked AMIS JDK and Chromium tools
+        run: bash scripts/ci-toolchain/restore.sh
+      - name: Check AMIS formal consumer inputs and workflow regression
+        run: |
+          set -euo pipefail
+          test -f deployment/amis-apps-release.json
+          test -f scripts/amis-apps-expected-http.json
+          node --test scripts/tests/prepare-amis-apps-acceptance.test.mjs scripts/tests/amis-p0-workflow.test.mjs
+      - name: Download AMIS P0 inputs from the preparation job
+        uses: actions/download-artifact@v4
+        with:
+          name: amis-p0-inputs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .work/amis-p0-inputs
+          include-hidden-files: true
+      - name: Build P2 options from the same formal selection
+        id: amis-p2-options
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'AMIS_P2_OPTIONS_JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync, writeFileSync, realpathSync, appendFileSync} from 'node:fs';
+          import {resolve, join} from 'node:path';
+          const prepared = JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
+          assert.equal(prepared.prepared, true);
+          assert(['P0', 'P1', 'P2', 'P3'].includes(prepared.selected.stage));
+          if (['P2','P3'].includes(prepared.selected.stage)) {
+            const options = {
+              directory: join(process.cwd(), '.work/amis-p2-run'), port: 18139,
+              selected: prepared.selected, probeJar: prepared.probeJar,
+              browser: {driver: 'playwright', playwrightModule: realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}
+            };
+            writeFileSync('.work/amis-p2-run-options.json', JSON.stringify(options), {mode: 0o600, flag: 'wx'});
+            appendFileSync(process.env.GITHUB_OUTPUT, 'required=true\n');
+          }
+          AMIS_P2_OPTIONS_JS
+      - name: Execute real AMIS P2 A B matrix after P0 and P1 regression
+        if: steps.amis-p2-options.outputs.required == 'true'
+        run: |
+          set -euo pipefail
+          node scripts/run-amis-apps-p2.mjs "$GITHUB_WORKSPACE/.work/amis-p2-run-options.json"
+      - name: Stage bounded P2 production evidence
+        if: always() && steps.amis-p2-options.outputs.required == 'true'
+        run: |
+          set -euo pipefail
+          node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p2-run" "$GITHUB_WORKSPACE/.work/amis-p2-public"
+      - name: Upload isolated P2 production evidence
+        uses: actions/upload-artifact@v4
+        if: always() && steps.amis-p2-options.outputs.required == 'true'
+        with:
+          name: amis-p2-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: .work/amis-p2-public/
+  amis-p3:
+    needs: amis-p0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    # One runner per stage reuses the locked tools and the P0 inputs artifact.
+    # The stage gate (required output) preserves the formal selection semantics.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Authenticate read-only artifact pulls
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Restore locked AMIS JDK and Chromium tools
+        run: bash scripts/ci-toolchain/restore.sh
+      - name: Check AMIS formal consumer inputs and workflow regression
+        run: |
+          set -euo pipefail
+          test -f deployment/amis-apps-release.json
+          test -f scripts/amis-apps-expected-http.json
+          node --test scripts/tests/prepare-amis-apps-acceptance.test.mjs scripts/tests/amis-p0-workflow.test.mjs
+      - name: Download AMIS P0 inputs from the preparation job
+        uses: actions/download-artifact@v4
+        with:
+          name: amis-p0-inputs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .work/amis-p0-inputs
+          include-hidden-files: true
+      - name: Build P3 options from the formal selection
+        id: amis-p3-options
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,writeFileSync,realpathSync,appendFileSync} from 'node:fs';
+          import {resolve,join} from 'node:path';
+          const prepared=JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
+          if(prepared.selected.stage==='P3') {
+            const options={directory:join(process.cwd(),'.work/amis-p3-run'),port:18139,
+              selected:prepared.selected,probeJar:prepared.probeJar,
+              browser:{driver:'playwright',playwrightModule:realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}};
+            writeFileSync('.work/amis-p3-run-options.json',JSON.stringify(options),{mode:0o600,flag:'wx'});
+            appendFileSync(process.env.GITHUB_OUTPUT,'required=true\n');
+          }
+          JS
+      - name: Execute P3 production integration after prior stage regression
+        if: steps.amis-p3-options.outputs.required == 'true'
+        run: node scripts/run-amis-apps-p3.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run-options.json"
+      - name: Stage P3 production evidence
+        if: always() && steps.amis-p3-options.outputs.required == 'true'
+        run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p3-run" "$GITHUB_WORKSPACE/.work/amis-p3-public"
+      - name: Upload P3 production evidence
+        if: always() && steps.amis-p3-options.outputs.required == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: amis-p3-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: .work/amis-p3-public/
+  amis-p4:
+    needs: amis-p0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    # One runner per stage reuses the locked tools and the P0 inputs artifact.
+    # The stage gate (required output) preserves the formal selection semantics.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Authenticate read-only artifact pulls
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Restore locked AMIS JDK and Chromium tools
+        run: bash scripts/ci-toolchain/restore.sh
+      - name: Check AMIS formal consumer inputs and workflow regression
+        run: |
+          set -euo pipefail
+          test -f deployment/amis-apps-release.json
+          test -f scripts/amis-apps-expected-http.json
+          node --test scripts/tests/prepare-amis-apps-acceptance.test.mjs scripts/tests/amis-p0-workflow.test.mjs
+      - name: Download AMIS P0 inputs from the preparation job
+        uses: actions/download-artifact@v4
+        with:
+          name: amis-p0-inputs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .work/amis-p0-inputs
+          include-hidden-files: true
+      - name: Build P4 production hardening options
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,writeFileSync,realpathSync} from 'node:fs';
+          import {resolve} from 'node:path';
+          import {amisP4EditorFaultExpectations} from './scripts/amis-apps-p4-cases.mjs';
+          const prepared=JSON.parse(readFileSync('.work/amis-p0-inputs/runner-options.json'));
+          const expected=JSON.parse(readFileSync('scripts/amis-apps-expected-http.json'));
+          expected.editorFaultCases=amisP4EditorFaultExpectations();
+          expected.invalidConfigStatus=500;
+          expected.invalidConfigContentType='application/problem+json';
+          writeFileSync('.work/amis-p4-run-options.json',JSON.stringify({
+            directory:resolve('.work/amis-p4-run'),port:18139,selected:prepared.selected,
+            probeJar:prepared.probeJar,expected,
+            browser:{driver:'playwright',playwrightModule:realpathSync(resolve('.work/amis-ci-browser/node_modules/playwright/index.mjs'))}
+          }),{mode:0o600,flag:'wx'});
+          JS
+      - name: Execute P4 production hardening after P0 through P3
+        run: node scripts/run-amis-apps-p4.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run-options.json"
+      - name: Stage P4 production hardening evidence
+        if: always()
+        run: node scripts/stage-amis-p2-evidence.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run" "$GITHUB_WORKSPACE/.work/amis-p4-public"
+      - name: Upload P4 production hardening evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amis-p4-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: .work/amis-p4-public/
