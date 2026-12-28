@@ -71,15 +71,15 @@ try{
   // Local resource guard: each AMIS stage runs a full JVM+PostgreSQL+
   // Chromium stack in its own Linux container; two of them on one host
   // miss editor readiness timeouts (measured). AMIS jobs therefore share
-  // one serial chain while upgrade/compose keep parallel workers.
-  let amisChain=Promise.resolve()
+  // one serial chain while the host-side upgrade+compose chain runs in
+  // parallel: the measured onboarding restart counters fail when an AMIS
+  // container overlaps the compose stack on this hardware.
+  const chain={amis:Promise.resolve(),host:Promise.resolve()}
   const enqueue=n=>{
-   if(n.startsWith('amis-')){
-    const p=amisChain.then(()=>run(n,inputs))
-    amisChain=p.catch(()=>{})
-    return p
-   }
-   return run(n,inputs)
+   const lane=n.startsWith('amis-')?'amis':'host'
+   const p=chain[lane].then(()=>run(n,inputs))
+   chain[lane]=p.catch(()=>{})
+   return p
   }
   await Promise.all(Array.from({length:count},async()=>{
    while(queue.length){try{await enqueue(queue.shift())}catch(e){console.error(e);process.exitCode=1}}
