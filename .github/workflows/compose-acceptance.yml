@@ -736,7 +736,7 @@ jobs:
           cat .work/amis-p3-driver.log
           test $P3_RC -eq 0 -a $P4_RC -eq 0
       - name: Execute P4 production hardening standalone
-        if: steps.amis-p3-options.outputs.required == ''
+        if: steps.amis-p3-options.outputs.required != 'true'
         run: node scripts/run-amis-apps-p4.mjs "$GITHUB_WORKSPACE/.work/amis-p4-run-options.json"
       - name: Stage P3 production evidence
         if: always() && steps.amis-p3-options.outputs.required == 'true'
