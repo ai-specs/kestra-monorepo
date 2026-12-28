@@ -43,8 +43,9 @@ test('parallel jobs reserve distinct loopback ports including secondary Compose 
   const upgrade=readFileSync('scripts/prepare-upstream-upgrade-config.mjs','utf8')
   const base=Number(compose.match(/options\['--port'\]\?\?(\d+)/)[1])
   const ports=[...job.matchAll(/port:\s*(\d+)/g)].map(m=>Number(m[1]))
-  assert.deepEqual(ports,Array(5).fill(18139))
-  assert.equal(new Set([base,base+1,base+2,ports[0],Number(upgrade.match(/appPort:(\d+)/)[1])]).size,5)
+  // P3 and P4 run in parallel: distinct loopback ports 18139/18140.
+  assert.deepEqual(ports,[18139,18139,18139,18139,18140])
+  assert.equal(new Set([base,base+1,base+2,ports[0],ports[4],Number(upgrade.match(/appPort:(\d+)/)[1])]).size,6)
   assert(!workflow.includes('test -z "$(docker ps -q)"'))
   assert(workflow.includes('UPGRADE_RUN_ID="${GITHUB_RUN_ID}-$(openssl rand -hex 8)"'))
 })
