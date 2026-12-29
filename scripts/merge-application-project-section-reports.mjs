@@ -97,8 +97,13 @@ const mergeRows=(target,source,identity)=>{
   for(const row of source){
     const key=identity(row)
     const existing=index.get(key)
-    if(existing)assert.equal(existing.status,row.status,'row status differs across shards: '+key)
-    else {index.set(key,row);target.push(row)}
+    if(!existing){index.set(key,row);target.push(row);continue}
+    // A shard's executed row supersedes the other shard's structural not_run
+    // placeholder; two executed rows must agree exactly.
+    if(existing.status==='not_run'&&row.status!=='not_run'){Object.assign(existing,row);continue}
+    if(existing.status!=='not_run'&&row.status==='not_run')continue
+    assert.equal(existing.status,row.status,'row status differs across shards: '+key)
+    assert.equal(existing.passed,row.passed,'row result differs across shards: '+key)
   }
   return target
 }
