@@ -39,8 +39,8 @@ async function run(name,inputs){
  if(name==='compose-merge'){
   const main=results['compose-main'],security=results['compose-security']
   assert(main?.verified&&security?.verified,'本地合并作业需要两个分片作业先通过')
-  process.env.LOCAL_MAIN_REPORT=join(main.dir,'.work/ci/application-projects/report.json')
-  process.env.LOCAL_SECURITY_REPORT=join(security.dir,'.work/ci/application-projects/report.json')
+  process.env.LOCAL_MAIN_REPORT=join(main.dir,'compose-main','.work/ci/application-projects/report.json')
+  process.env.LOCAL_SECURITY_REPORT=join(security.dir,'compose-security','.work/ci/application-projects/report.json')
  }
  const r=results[name]={started:new Date().toISOString(),verified:false}
  save()
