@@ -255,6 +255,30 @@ jobs:
           assert not failed, 'Acceptance resource cleanup failed'
           PY
           docker logout ghcr.io
+      - name: Verify shard inputs and cleanup independently
+        run: |
+          set -euo pipefail
+          python3 - <<'PYSHARD'
+          import hashlib, json, pathlib, subprocess
+          report_path = pathlib.Path('.work/ci/application-projects/report.json')
+          report = json.loads(report_path.read_text())
+          assert report['finishedAt'] and report['resources']['cleaned'] is True
+          assert report['resources']['containersCreated'] is True
+          root_commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          image = pathlib.Path('.work/ci/image').read_text().strip()
+          release = json.loads(pathlib.Path('.work/ci/release-evidence.json').read_text())
+          jar = pathlib.Path('.work/ci/plugin-artifact/build/libs/kestra-rbac-authorizer.jar')
+          jar_hash = hashlib.sha256(jar.read_bytes()).hexdigest()
+          assert jar_hash == release['jarSha256'], 'Actual downloaded jar differs from selected formal release'
+          inputs = {'image': image, 'jarSha256': jar_hash, 'rootCommit': root_commit}
+          for name, path in [('overlay', 'kestra-overlay'), ('plugin', 'kestra-plugin-rbac')]:
+              tree = subprocess.check_output(['git', 'ls-tree', root_commit, '--', path], text=True).split()
+              assert tree[:2] == ['160000', 'commit'] and tree[3] == path
+              actual = subprocess.check_output(['git', '-C', path, 'rev-parse', 'HEAD'], text=True).strip()
+              assert actual == tree[2], 'Checkout differs from root gitlink'
+              inputs[name + 'Commit'] = actual
+          assert report['inputs'] == inputs, 'Shard report does not match independently selected final inputs'
+          PYSHARD
       - name: Sanitize artifact text even after diagnostic cleanup failure
         id: sanitize
         if: always()
@@ -555,6 +579,30 @@ jobs:
           assert not failed, 'Acceptance resource cleanup failed'
           PY
           docker logout ghcr.io
+      - name: Verify shard inputs and cleanup independently
+        run: |
+          set -euo pipefail
+          python3 - <<'PYSHARD'
+          import hashlib, json, pathlib, subprocess
+          report_path = pathlib.Path('.work/ci/application-projects/report.json')
+          report = json.loads(report_path.read_text())
+          assert report['finishedAt'] and report['resources']['cleaned'] is True
+          assert report['resources']['containersCreated'] is True
+          root_commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          image = pathlib.Path('.work/ci/image').read_text().strip()
+          release = json.loads(pathlib.Path('.work/ci/release-evidence.json').read_text())
+          jar = pathlib.Path('.work/ci/plugin-artifact/build/libs/kestra-rbac-authorizer.jar')
+          jar_hash = hashlib.sha256(jar.read_bytes()).hexdigest()
+          assert jar_hash == release['jarSha256'], 'Actual downloaded jar differs from selected formal release'
+          inputs = {'image': image, 'jarSha256': jar_hash, 'rootCommit': root_commit}
+          for name, path in [('overlay', 'kestra-overlay'), ('plugin', 'kestra-plugin-rbac')]:
+              tree = subprocess.check_output(['git', 'ls-tree', root_commit, '--', path], text=True).split()
+              assert tree[:2] == ['160000', 'commit'] and tree[3] == path
+              actual = subprocess.check_output(['git', '-C', path, 'rev-parse', 'HEAD'], text=True).strip()
+              assert actual == tree[2], 'Checkout differs from root gitlink'
+              inputs[name + 'Commit'] = actual
+          assert report['inputs'] == inputs, 'Shard report does not match independently selected final inputs'
+          PYSHARD
       - name: Sanitize artifact text even after diagnostic cleanup failure
         id: sanitize
         if: always()
@@ -717,6 +765,7 @@ jobs:
             "$main_report" "$security_report" \
             .work/ci/application-projects/report.json
       - name: Sanitize merged acceptance report
+        id: sanitize
         if: always()
         run: |
           set -euo pipefail

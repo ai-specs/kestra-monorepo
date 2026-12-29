@@ -216,6 +216,8 @@ export async function runAmisP2(options) {
   for(const [path,key]of [['kestra-overlay','hostCommit'],['kestra-plugin-amis-apps','amisCommit'],['kestra-plugin-rbac','rbacCommit']])assert.equal(execFileSync('git',['ls-tree','HEAD','--',path],{cwd:root,encoding:'utf8'}).trim().split(/\s+/)[2],selected[key])
   // The independent root reader verifies the exact published P2 matrix and provenance.
   await (options.verifyPublishedRelease??(selected=>validateAmisPublishedRelease(selected.amisReleaseDirectory,{...selected,expectedTests:selected.expectedJavaTests,uiUnitTests:selected.uiUnitTests})))(selected)
+  assert.equal(hash(readFileSync(selected.amisJar)),selected.amisJarSha256);assert.equal(hash(readFileSync(selected.rbacJar)),selected.rbacJarSha256)
+  assert.equal(hash(readFileSync(options.probeJar)),selected.probeJarSha256)
   const examples=loadAmisP2Examples(selected.amisReleaseDirectory,{'company.p2':'company.amis.a','company.p2other':'company.amis.b'})
   assert.deepEqual(examples.scenarios.map(x=>x.id),['multi-app','other-app','other-namespace'])
   environment=createAmisProductionEnvironment({directory:join(area,'environment'),rootDirectory:root,selected,port:options.port??18139,probeJar:options.probeJar,pollTimeoutMs:15000})

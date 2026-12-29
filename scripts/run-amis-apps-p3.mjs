@@ -53,6 +53,8 @@ export async function runAmisP3(options, {diagnosticSubset = false} = {}) {
       assert.equal(execFileSync('git', ['ls-tree', 'HEAD', '--', path], {cwd: root, encoding: 'utf8'}).trim().split(/\s+/)[2], selected[key])
     }
     validateAmisPublishedRelease(selected.amisReleaseDirectory, {...selected, expectedTests: selected.expectedJavaTests})
+    assert.equal(hash(readFileSync(selected.amisJar)),selected.amisJarSha256);assert.equal(hash(readFileSync(selected.rbacJar)),selected.rbacJarSha256)
+    assert.equal(hash(readFileSync(options.probeJar)),selected.probeJarSha256)
     const examples = loadAmisP3Examples(selected.amisReleaseDirectory, {'company.p3.team': 'company.amis.a'})
     assert.equal(examples.scenarios.length, 1)
     environment = createAmisProductionEnvironment({directory: join(area, 'environment'), rootDirectory: root, selected,
