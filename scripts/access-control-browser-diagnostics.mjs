@@ -138,6 +138,15 @@ export function classifyAccessControlDiagnostics({events,base,requests=[],expect
       const feed=event.method==='GET'&&event.url.startsWith('https://api.kestra.io/v1/feeds?')
       const next=navigation.find(next=>order.get(next.id)>order.get(original.id)&&next.frameId===original.frameId&&next.documentId!==event.documentId)
       if((read||query||feed)&&next&&Math.abs(at(next)-at(event))<=1000){add(event,'cancelled-read-on-document-unload',{requestId:event.requestId,documentId:event.documentId,nextDocumentId:next.documentId,navigationEventId:next.id});continue}
+      // A transient denial page can issue its read-only capability probe
+      // without any recorded request event: the navigation away cancels the
+      // in-flight fetch before the request event is observed. Require the
+      // denial page itself, a same-frame departure navigation within 1s, and
+      // an API read target, mirroring the proven unload-cancellation proof.
+      if(original===undefined&&event.method==='GET'&&url.origin===base&&path.startsWith('/api/v1/')) {
+        const departure=events.find(row=>row.kind==='document-navigation'&&row.frameId===event.frameId&&row.documentId!==event.documentId&&order.get(row.id)>order.get(event.id)&&Math.abs(at(row)-at(event))<=1000&&new URL(row.documentUrl).pathname==='/ui/access-denied'===false)
+        if(departure&&new URL(event.documentUrl).pathname==='/ui/access-denied'){add(event,'cancelled-denial-page-transient-read',{requestId:event.requestId,documentId:event.documentId,navigationEventId:departure.id});continue}
+      }
       if(event.method==='GET'&&event.url===base+'/ui-extensions/main/manifest') {
         const route=(byDocument.get(event.documentId)??[]).find(route=>route.kind==='document-route'&&order.get(route.id)>order.get(event.id)&&at(route)-at(event)<=1000&&route.url!==original.documentUrl)
         const replacement=(byDocument.get(event.documentId)??[]).find(response=>response.kind==='http-response'&&response.url===event.url&&response.status===200&&response.requestId!==event.requestId&&order.get(response.id)>order.get(event.id)&&at(response)-at(event)<=1000)
