@@ -54,9 +54,9 @@ test('existing jobs retain their exact baseline apart from the explicit pinned Y
   assert(start>0)
   const install='      - name: Install pinned composition YAML reader\n        run: npm ci --ignore-scripts --no-audit --no-fund\n'
   const baseline=workflow.slice(0,start)
-  assert.equal(baseline.split(install).length-1,3)
+  assert.equal(baseline.split(install).length-1,4)
   assert.equal(job.split(install).length-1,0)
-  assert.equal(hash(baseline.replaceAll(install,'')),'9dfd808d0a7cad6d06b76e201bd9b72c4f475aae3582aa3cd92efb45eca7824a')
+  assert.equal(hash(baseline.replaceAll(install,'')),'c4fa84b2c0e2c375d97f47f6e536a670aefc8af7194da08c49254623d5e05945')
   assert.equal((job.match(/^  [a-z][a-z0-9-]+:\s*$/gm)??[]).length,5)
 })
 test('AMIS stages run as parallel jobs that only depend on the P0 inputs artifact',()=>{

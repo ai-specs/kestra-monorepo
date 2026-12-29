@@ -634,6 +634,56 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+      - name: Checkout private submodules at root gitlinks using repository read-only keys
+        env:
+          OVERLAY_KEY: ${{ secrets.OVERLAY_READ_DEPLOY_KEY }}
+          RBAC_KEY: ${{ secrets.RBAC_READ_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$OVERLAY_KEY" || { echo 'Missing OVERLAY_READ_DEPLOY_KEY'; exit 1; }
+          test -n "$RBAC_KEY" || { echo 'Missing RBAC_READ_DEPLOY_KEY'; exit 1; }
+          area=$(mktemp -d "$RUNNER_TEMP/monorepo-read-keys.XXXXXXXX")
+          export MONOREPO_KEY_AREA="$area"
+          cleanup_keys() {
+            python3 - <<'PYKEY'
+          import os, pathlib, shutil
+          root = pathlib.Path(os.environ['RUNNER_TEMP']).resolve()
+          area = pathlib.Path(os.environ['MONOREPO_KEY_AREA'])
+          assert area.parent.resolve() == root and area.name.startswith('monorepo-read-keys.') and not area.is_symlink()
+          shutil.rmtree(area)
+          PYKEY
+          }
+          trap cleanup_keys EXIT
+          chmod 700 "$area"
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$area/known_hosts"
+          test -s "$area/known_hosts"
+          checkout_pin() {
+            local repo="$1" key="$2" commit mode type name
+            read -r mode type commit name < <(git ls-tree HEAD -- "$repo")
+            test "$mode" = 160000 && test "$type" = commit && test "$name" = "$repo"
+            [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+            printf '%s\n' "$key" > "$area/key"
+            chmod 600 "$area/key"
+            git init "$repo"
+            git -C "$repo" remote add origin "git@github.com:ai-specs/$repo.git"
+            GIT_SSH_COMMAND="ssh -i $area/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$area/known_hosts" git -C "$repo" fetch --depth=1 origin "$commit"
+            git -C "$repo" checkout --detach "$commit"
+            test "$(git -C "$repo" rev-parse HEAD)" = "$commit"
+            rm "$area/key"
+          }
+          checkout_pin kestra-overlay "$OVERLAY_KEY"
+          checkout_pin kestra-plugin-rbac "$RBAC_KEY"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned composition YAML reader
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify root acceptance observer and browser-adapter regressions
+        run: |
+          set -euo pipefail
+          mkdir -p .work/ci
+          node --test scripts/tests/*.test.mjs scripts/upstream-upgrade-rehearsal.test.mjs > .work/ci/root-observer-adapter-tests.log 2>&1
       - name: Download the sharded acceptance reports
         uses: actions/download-artifact@v4
         with:
