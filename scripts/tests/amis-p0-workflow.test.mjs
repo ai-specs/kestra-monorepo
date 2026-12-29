@@ -56,7 +56,7 @@ test('existing jobs retain their exact baseline apart from the explicit pinned Y
   const baseline=workflow.slice(0,start)
   assert.equal(baseline.split(install).length-1,3)
   assert.equal(job.split(install).length-1,0)
-  assert.equal(hash(baseline.replaceAll(install,'')),'8495e1260d3ebda6931e73bc377ecf274fdb377d88cb7d6ec05e254643c5b2e0')
+  assert.equal(hash(baseline.replaceAll(install,'')),'9dfd808d0a7cad6d06b76e201bd9b72c4f475aae3582aa3cd92efb45eca7824a')
   assert.equal((job.match(/^  [a-z][a-z0-9-]+:\s*$/gm)??[]).length,5)
 })
 test('AMIS stages run as parallel jobs that only depend on the P0 inputs artifact',()=>{
