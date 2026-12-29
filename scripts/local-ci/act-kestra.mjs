@@ -98,18 +98,18 @@ for(const name of names){
  const steps=[]
  for(const step of job.steps){
   const title=step.name||step.uses
+  if(name==='compose-merge' && title==='Download the sharded acceptance reports'){
+   assert(process.env.LOCAL_MAIN_REPORT&&process.env.LOCAL_SECURITY_REPORT,'local merge needs both shard report paths')
+   delete step.uses;delete step.with
+   step.run='mkdir -p "$LOCAL_DIR/.work/shards/compose-main-report/application-projects" "$LOCAL_DIR/.work/shards/compose-security-report/application-projects"\ncp "$LOCAL_MAIN_REPORT" "$LOCAL_DIR/.work/shards/compose-main-report/application-projects/report.json"\ncp "$LOCAL_SECURITY_REPORT" "$LOCAL_DIR/.work/shards/compose-security-report/application-projects/report.json"'
+   adapted.push(title)
+  }
   if(step.uses)assert(/^actions\/(checkout|setup-java|setup-node|cache\/(?:restore|save)|upload-artifact|download-artifact)@v4$/.test(step.uses))
   if(['actions/upload-artifact@v4','actions/download-artifact@v4','actions/cache/restore@v4','actions/cache/save@v4'].includes(step.uses) || /^(Checkout private|Authenticate )/.test(title)){
    remoteOnly.push(title);continue
   }
   if(step.uses || /^(Install fixed Chromium driver|Select and download independently|Prepare formal plugin Actions)/.test(title)){
    adapted.push(title);continue
-  }
-  if(name==='compose-merge' && title==='Download the sharded acceptance reports'){
-   assert(process.env.LOCAL_MAIN_REPORT&&process.env.LOCAL_SECURITY_REPORT,'local merge needs both shard report paths')
-   delete step.uses;delete step.with
-   step.run='mkdir -p "$LOCAL_DIR/.work/shards/compose-main-report/application-projects" "$LOCAL_DIR/.work/shards/compose-security-report/application-projects"\ncp "$LOCAL_MAIN_REPORT" "$LOCAL_DIR/.work/shards/compose-main-report/application-projects/report.json"\ncp "$LOCAL_SECURITY_REPORT" "$LOCAL_DIR/.work/shards/compose-security-report/application-projects/report.json"'
-   adapted.push(title)
   }
   if(title==='Install CI headless browser'){
    step.run=`echo "NODE_PATH=$LOCAL_REPO/.work/amis-ci-browser/node_modules" >> "$GITHUB_ENV"`;adapted.push(title)
