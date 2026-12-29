@@ -36,10 +36,13 @@ test('workflow merges shards and the merger passes the report file to the unchan
   // 极少行，因此仅当 merge 行齐全时才可能通过。这里用一个合成 initial
   // 证据模块替代真实行集（驱动真实路径由本地/远端完整运行覆盖）。
   const fakeIntegration=join(directory,'application-project-integration-cases.mjs')
+  const fakeGates=join(directory,'access-control-v3-gates.mjs')
+  await writeFile(fakeGates,'export function derive(){return []}\n')
   await writeFile(fakeIntegration,'export const initialEvidence=()=>({checks:[{id:"mcp-row"},{id:"security-row"}],ui:[]})\n')
   const merger=join(directory,'merge.mjs')
   await writeFile(merger,(await readFile('scripts/merge-application-project-section-reports.mjs','utf8'))
-    .replace(/application-project-integration-cases\.mjs/,'./application-project-integration-cases.mjs'))
+    .replace(/application-project-integration-cases\.mjs/,'./application-project-integration-cases.mjs')
+    .replace(/access-control-v3-gates\.mjs/,'./access-control-v3-gates.mjs'))
   execFileSync('node',[merger,
     join(directory,'shards','main','application-projects','report.json'),
     join(directory,'shards','security','application-projects','report.json'),
