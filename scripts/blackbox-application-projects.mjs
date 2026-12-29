@@ -1288,7 +1288,7 @@ export async function main(argv=process.argv.slice(2),runtime={}) {
       if(runtime.inspectFixture){assert.equal(report.nonFinal,true,'fixture inspection is development only');await runtime.inspectFixture({base:planned.base,fixture,planned,report})}
       await runIntegration(report.resources.base,fixture,null,report,persist)
       assert.equal(report.fragments.rest?.completed,true,'REST matrix did not complete successfully')
-      assert.equal(report.fragments.mcp?.completed,true,'MCP checks did not complete successfully; inspect preserved fragment')
+      if(sections===null||sections.has('mcp'))assert.equal(report.fragments.mcp?.completed,true,'MCP checks did not complete successfully; inspect preserved fragment')
       return {restRows:report.matrix.length,restCompleted:true,mcpCompleted:report.fragments.mcp?.completed??false,uiCompleted:report.fragments.ui?.completed??false}
     })
     if(report.nonFinal){report.development.outcome='implemented-checks-finished-non-final';await persist();return {exitCode:2,reportPath,nonFinal:true}}
