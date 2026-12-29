@@ -26,8 +26,19 @@ assert.equal(security.uiProfile,main.uiProfile)
 assert.equal(security.schemaVersion,main.schemaVersion)
 
 // Section ownership: complementary fragment sets, no overlap.
-const sharedPreparation=new Set(['frozenUiBaseline','provisioning','onboarding','normalOnboarding','missingExtensionSetup','featureDisabled','missingExtensionRest','legacyAuditComparison','provisioning-failure'])
-const fragmentOwner=fragment=>fragment==='security'?'security':(sharedPreparation.has(fragment)||fragment.startsWith('legacy')?'either':(fragment==='uiPreparation'||fragment==='uiPreparationFailure'?'either':'main'))
+// Fragment ownership measured from real sharded runs. Security owns its own
+// checks and recovery evidence; main owns MCP/UI/aggregate fragments; the
+// rest are preparation or runtime diagnostics both shards reproduce.
+const securityOwned=new Set(['security','securityHostRecovery'])
+const mainOwned=new Set(['mcp','aggregates','ui','uiPreparation','uiPreparationFailure','uiControls','uiAuditCapability','confidentialClientPreparation','missingExtensionRest'])
+const sharedEquivalence=new Set(['frozenUiBaseline','provisioning','onboarding','normalOnboarding','maintenance','frozenPreparation','rest','featureDisabled'])
+const runtimeDiagnostics=new Set(['hostHealth','hostRuntimeState','hostMcpDiagnostics','hostFatalDiagnostics','hostExitDiagnostics'])
+const fragmentOwner=fragment=>{
+  if(securityOwned.has(fragment))return 'security'
+  if(mainOwned.has(fragment))return 'main'
+  if(sharedEquivalence.has(fragment)||runtimeDiagnostics.has(fragment))return 'either'
+  assert.fail('unknown fragment name in shard report: '+fragment)
+}
 const ownership={}
 const claim=report=>{
   for(const [name,fragment] of Object.entries(report.fragments||{})){
@@ -39,13 +50,12 @@ const claim=report=>{
   }
 }
 claim(main);claim(security)
-const securityOwned=['security']
 for(const name of securityOwned)assert(ownership[name]==='security','security shard did not claim '+name)
 assert(main.fragments.security===undefined,'main shard must not carry the security fragment')
 
 // Shared preparation fragments must be equivalent: frozen UI baseline and
 // provisioning describe the same preparation, so require pass equivalence.
-for(const name of ['frozenUiBaseline','provisioning','onboarding','normalOnboarding','legacyAuditComparison']){
+for(const name of sharedEquivalence){
   const a=main.fragments?.[name],b=security.fragments?.[name]
   if(a!==undefined||b!==undefined){
     assert(a!==undefined&&b!==undefined,'shared fragment '+name+' missing from one shard')
@@ -79,6 +89,9 @@ delete merged.completed
 merged.fragments={...(main.fragments||{})}
 for(const [name,fragment] of Object.entries(security.fragments||{}))
   if(fragmentOwner(name)==='security')merged.fragments[name]=fragment
+// Runtime diagnostics from the security shard describe its own host; the
+// merged report keeps the main shard's diagnostics and the security checks.
+assert(security.fragments.securityHostRecovery===undefined||security.fragments.securityHostRecovery.completed!==false,'security host recovery incomplete')
 merged.fragments.security=sec
 merged.stages=[...stageById.values()]
 const mergeRows=(target,source,identity)=>{
