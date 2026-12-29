@@ -647,6 +647,22 @@ jobs:
           security_report=$(find .work/shards -path '*compose-security-report*/application-projects/report.json' | head -1)
           test -n "$main_report" && test -n "$security_report"
           mkdir -p .work/ci/application-projects
+          # The final checker reads immutable browser/onboarding diagnostic
+          # files referenced by the reports; both shards upload their own
+          # copies with UUID-unique filenames, so a plain directory union is
+          # lossless. report.json files are excluded from the copy.
+          for shard in "$main_report" "$security_report"; do
+            for entry in "$(dirname "$shard")"/*; do
+              name=$(basename "$entry")
+              test "$name" = report.json && continue
+              if test -d "$entry"; then
+                mkdir -p ".work/ci/application-projects/$name"
+                cp -R "$entry"/. ".work/ci/application-projects/$name/"
+              else
+                cp -R "$entry" ".work/ci/application-projects/"
+              fi
+            done
+          done
           node scripts/merge-application-project-section-reports.mjs \
             "$main_report" "$security_report" \
             .work/ci/application-projects/report.json
