@@ -87,7 +87,13 @@ export function classifyP3Diagnostics(diagnostics,{base,requests=[],browser}){
  const events=diagnostics.events,classifications=[],errors=[]
  const shared=classifyAccessControlDiagnostics({events,base}).classifications
  const nativeDenials=new Set(shared.filter(row=>row.reason==='native-menu-management-capability-denial').map(row=>row.id))
+ // Shared unload-cancellation classifications are proven with the full event
+ // neighbourhood (navigation departure, same-frame checks) and are not
+ // P3-native; they are adopted as-is so their events do not resurface as
+ // unexplained errors.
+ const sharedUnloadCancellation=new Set(['cancelled-read-on-document-unload','cancelled-denial-page-transient-read'])
  for(const row of shared)if(nativeDenials.has(row.id)
+   ||sharedUnloadCancellation.has(row.reason)
    ||['native-menu-refused-response-body-cancelled','network-console-for-classified-request'].includes(row.reason)&&nativeDenials.has(row.evidence.responseEventId))
   classifications.push({id:row.id,kind:row.reason,...row.evidence})
  const same=(left,right)=>left.requestId===right.requestId&&left.documentId===right.documentId&&left.url===right.url

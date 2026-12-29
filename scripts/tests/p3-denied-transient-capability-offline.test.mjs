@@ -23,3 +23,15 @@ test('denial page transient capability probe cancelled by navigation is classifi
   assert(['cancelled-read-on-document-unload','cancelled-denial-page-transient-read'].includes(classification.reason))
   assert(!(out.errors||[]).some(row=>row.id==='event:706'),'event:706 must not remain an unexplained error')
 })
+
+test('the P3 driver adopts shared unload-cancellation classifications so transient probes stay explained',async()=>{
+  const {classifyP3Diagnostics}=await import(resolve(root,'scripts/amis-apps-p3-browser-driver.mjs'))
+  for(const name of ['p3-denied-transient-capability-events.json','p3-denied-transient-capability-events-r2.json']) {
+    const {events,integrity}=JSON.parse(readFileSync(resolve(root,'scripts/tests/fixtures/'+name),'utf8'))
+    const out=classifyP3Diagnostics({events,integrity},{base})
+    const classification=(out.classifications||[]).find(row=>row.id==='event:706')
+    assert(classification,'event:706 must be adopted into P3 classifications in '+name)
+    assert(['cancelled-read-on-document-unload','cancelled-denial-page-transient-read'].includes(classification.kind))
+    assert(!(out.errors||[]).some(row=>row.id==='event:706'),'event:706 must not be an unexplained P3 error in '+name)
+  }
+})
