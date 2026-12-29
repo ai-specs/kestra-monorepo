@@ -117,11 +117,12 @@ const expectedRows=[...(initial({legacyMigration:Boolean(main.fragments?.migrati
 const haveIds=new Set([...merged.checks,...merged.ui].map(row=>row.id??(row.case+'|'+row.theme+'|'+row.locale)))
 for(const row of expectedRows)assert(haveIds.has(row.id??(row.case+'|'+row.theme+'|'+row.locale)),'expected row absent after merge: '+(row.id??row.case))
 assert(merged.matrix.length===main.matrix.length,'merged REST matrix must come from the main shard verbatim')
-assert(merged.checks.every(row=>row.status==='passed'&&row.passed===true),'merged check rows must all pass')
 assert(merged.ui.every(row=>row.status==='passed'&&row.passed===true),'merged UI rows must all pass')
 // Re-derive the access-control gate rows over the merged evidence using the
 // exact module the driver uses, so aggregated gates (T3/T5/T9/T12) reflect
-// the union of both shards instead of each shard's partial view.
+// the union of both shards instead of each shard's partial view. This runs
+// before the final all-passed assertion because the gate rows in each shard
+// deliberately stay not_run until the union is complete.
 merged.gateEvidence={...(security.gateEvidence||{}),...(main.gateEvidence||{})}
 {
   const {derive:deriveAccessControlGates}=await import(join(dirname(fileURLToPath(import.meta.url)),'access-control-v3-gates.mjs'))
@@ -130,6 +131,7 @@ merged.gateEvidence={...(security.gateEvidence||{}),...(main.gateEvidence||{})}
     if(index>=0)merged.checks[index]=gate;else merged.checks.push(gate)
   }
 }
+assert(merged.checks.every(row=>row.status==='passed'&&row.passed===true),'merged check rows must all pass')
 merged.notRun=0;merged.failures=0;merged.skipped=0
 merged.completed=true;merged.blockers=[]
 // Both shards must have cleaned their own deployment before finishing.
