@@ -6,6 +6,14 @@ on:
         description: Reviewed main commit
         required: true
         type: string
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/acceptance-report-checkpoint-store.mjs'
+      - 'scripts/acceptance-report-persistence.mjs'
+      - 'scripts/tests/acceptance-report-checkpoint-store.test.mjs'
+      - 'scripts/tests/acceptance-report-persistence.test.mjs'
+      - '.github/workflows/checkpoint-store-short.yml'
 permissions:
   contents: read
 jobs:
@@ -22,7 +30,7 @@ jobs:
           node-version: '24'
       - name: Verify expected main SHA
         env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          EXPECTED_SHA: ${{ inputs.expected_sha || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - name: Offline fail-closed, memory-bound and dual-write byte-identity regression
         run: node --test scripts/tests/acceptance-report-checkpoint-store.test.mjs scripts/tests/acceptance-report-persistence.test.mjs

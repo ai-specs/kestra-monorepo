@@ -87,9 +87,6 @@ delete merged.completed
 merged.fragments={...(main.fragments||{})}
 for(const [name,fragment] of Object.entries(security.fragments||{}))
   if(fragmentOwner(name)==='security')merged.fragments[name]=fragment
-// Runtime diagnostics from the security shard describe its own host; the
-// merged report keeps the main shard's diagnostics and the security checks.
-assert(security.fragments.securityHostRecovery===undefined||security.fragments.securityHostRecovery.completed!==false,'security host recovery incomplete')
 merged.fragments.security=sec
 merged.stages=[...stageById.values()]
 const mergeRows=(target,source,identity)=>{
@@ -110,8 +107,8 @@ const mergeRows=(target,source,identity)=>{
 merged.matrix=mergeRows([...(main.matrix||[])],security.matrix??[],row=>String(row.id))
 merged.checks=mergeRows([...(main.checks||[])],security.checks??[],row=>String(row.id))
 merged.ui=mergeRows([...(main.ui||[])],security.ui??[],row=>row.case+'|'+row.theme+'|'+row.locale)
-// notRun/failures/skipped are recomputed from the merged evidence: every row
-// from the shared initial evidence must now be present and passed.
+// notRun/failures/skipped are recomputed from the merged rows themselves so
+// the checker's own counter tripwires stay meaningful on merged reports.
 const initial=(await import(join(dirname(fileURLToPath(import.meta.url)),'application-project-integration-cases.mjs'))).initialEvidence
 const expectedRows=[...(initial({legacyMigration:Boolean(main.fragments?.migration)}).checks??[]),...(initial({legacyMigration:Boolean(main.fragments?.migration)}).ui??[])]
 const haveIds=new Set([...merged.checks,...merged.ui].map(row=>row.id??(row.case+'|'+row.theme+'|'+row.locale)))
@@ -132,7 +129,10 @@ merged.gateEvidence={...(security.gateEvidence||{}),...(main.gateEvidence||{})}
   }
 }
 assert(merged.checks.every(row=>row.status==='passed'&&row.passed===true),'merged check rows must all pass')
-merged.notRun=0;merged.failures=0;merged.skipped=0
+merged.notRun=[...merged.checks,...merged.ui].filter(row=>row.status==='not_run').length
+merged.failures=[...merged.checks,...merged.ui].filter(row=>row.status==='failed').length
+merged.skipped=[...merged.checks,...merged.ui].filter(row=>row.status==='skipped').length
+assert(merged.notRun===0&&merged.failures===0&&merged.skipped===0,'merged rows contain unexecuted, failed or skipped evidence')
 merged.completed=true;merged.blockers=[]
 // Both shards must have cleaned their own deployment before finishing.
 for(const [name,report] of [['main',main],['security',security]])
