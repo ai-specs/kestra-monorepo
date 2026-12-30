@@ -735,14 +735,18 @@ jobs:
       - name: Download the sharded acceptance reports
         uses: actions/download-artifact@v4
         with:
-          pattern: compose-*-report-${{ github.run_id }}-${{ github.run_attempt }}
+          # Attempt wildcard: a failed-attempt rerun keeps untouched jobs'
+          # artifacts under their original attempt numbers, so pin only the
+          # run id and let the merge find step pick the newest copy of each.
+          pattern: compose-*-report-${{ github.run_id }}-*
           path: .work/shards
           include-hidden-files: true
       - name: Merge sharded reports and run the unchanged final checker
         run: |
           set -euo pipefail
-          main_report=$(find .work/shards -path '*compose-main-report*/application-projects/report.json' | head -1)
-          security_report=$(find .work/shards -path '*compose-security-report*/application-projects/report.json' | head -1)
+          newest() { find "$1" -path "$2" -print0 | xargs -0 ls -t 2>/dev/null | head -1; }
+          main_report=$(newest .work/shards '*compose-main-report*/application-projects/report.json')
+          security_report=$(newest .work/shards '*compose-security-report*/application-projects/report.json')
           test -n "$main_report" && test -n "$security_report"
           mkdir -p .work/ci/application-projects
           # The final checker reads immutable browser/onboarding diagnostic

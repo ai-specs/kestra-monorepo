@@ -44,7 +44,7 @@ test('the merge job depends on both shards and owns the final checker with a rea
   assert.deepEqual([...job.needs].sort(),['compose-main','compose-security'])
   const download=job.steps.find(step=>step.name==='Download the sharded acceptance reports')
   assert.equal(download.uses,'actions/download-artifact@v4')
-  assert.equal(download.with.pattern,'compose-*-report-${{ github.run_id }}-${{ github.run_attempt }}')
+  assert.equal(download.with.pattern,'compose-*-report-${{ github.run_id }}-*')
   const merge=job.steps.find(step=>step.name==='Merge sharded reports and run the unchanged final checker')
   assert(merge.run.includes('merge-application-project-section-reports.mjs'))
   assert(merge.run.includes('cp -R "$entry"/.'),'merge unions diagnostic directory contents')
