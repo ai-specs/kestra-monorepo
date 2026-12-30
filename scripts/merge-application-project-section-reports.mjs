@@ -129,9 +129,12 @@ merged.gateEvidence={...(security.gateEvidence||{}),...(main.gateEvidence||{})}
   }
 }
 assert(merged.checks.every(row=>row.status==='passed'&&row.passed===true),'merged check rows must all pass')
-merged.notRun=[...merged.checks,...merged.ui].filter(row=>row.status==='not_run').length
-merged.failures=[...merged.checks,...merged.ui].filter(row=>row.status==='failed').length
-merged.skipped=[...merged.checks,...merged.ui].filter(row=>row.status==='skipped').length
+// Counter scope mirrors the driver definition exactly: matrix + checks +
+// ui rows, plus failed stages for failures.
+const countedRows=[...merged.matrix,...merged.checks,...merged.ui]
+merged.notRun=countedRows.filter(row=>row.status==='not_run').length
+merged.failures=countedRows.filter(row=>row.status==='failed').length+merged.stages.filter(row=>row.status==='failed').length
+merged.skipped=countedRows.filter(row=>row.status==='skipped').length
 assert(merged.notRun===0&&merged.failures===0&&merged.skipped===0,'merged rows contain unexecuted, failed or skipped evidence')
 merged.completed=true;merged.blockers=[]
 // Both shards must have cleaned their own deployment before finishing.

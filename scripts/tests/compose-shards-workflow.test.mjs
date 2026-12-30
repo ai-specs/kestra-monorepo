@@ -58,9 +58,10 @@ test('the merge job depends on both shards and owns the final checker with a rea
 
 test('the merge script recomputes row counters instead of zeroing them',()=>{
   const script=readFileSync(join(root,'scripts/merge-application-project-section-reports.mjs'),'utf8')
-  assert(script.includes("merged.notRun=[...merged.checks,...merged.ui].filter(row=>row.status==='not_run').length"),'notRun must be recomputed from merged rows')
-  assert(script.includes("merged.failures=[...merged.checks,...merged.ui].filter(row=>row.status==='failed').length"),'failures must be recomputed from merged rows')
-  assert(script.includes("merged.skipped=[...merged.checks,...merged.ui].filter(row=>row.status==='skipped').length"),'skipped must be recomputed from merged rows')
+  assert(script.includes('const countedRows=[...merged.matrix,...merged.checks,...merged.ui]'),'counters must cover matrix+checks+ui like the driver')
+  assert(script.includes("merged.notRun=countedRows.filter(row=>row.status==='not_run').length"),'notRun must be recomputed from merged rows')
+  assert(script.includes("merged.failures=countedRows.filter(row=>row.status==='failed').length+merged.stages.filter(row=>row.status==='failed').length"),'failures must include failed stages like the driver')
+  assert(script.includes("merged.skipped=countedRows.filter(row=>row.status==='skipped').length"),'skipped must be recomputed from merged rows')
   assert(!/merged\.notRun=0/.test(script),'counters must not be hard-zeroed')
   assert(!/securityHostRecovery===undefined/.test(script),'no unreachable securityHostRecovery branch')
 })
