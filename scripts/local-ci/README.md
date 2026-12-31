@@ -11,9 +11,15 @@ node scripts/prepare-amis-apps-acceptance.mjs .work/local-prepare.json
 
 也可用 LOCAL_INPUTS 指向本仓已有的准备目录，LOCAL_ARCHIVES 指向可选的 Actions 压缩包缓存。发布锁、准备程序或探针变化时重新准备。工作流摘要变化时先审查适配，不可只刷新摘要。
 
-`npm run ci:local` 默认三项并行。Compose 使用 18128–18130（含辅助实例），AMIS 使用 18139，Upgrade 使用 18199。各作业只操作自己的数据库、网络、容器和卷。外部容器不必停止；端口被占用时不要清理其他项目。可设 LOCAL_COMPOSE_PORT 指定另外三个连续端口的起点。资源不足可设 LOCAL_JOBS=2 或 1。各作业独立克隆和日志；远端专属检出鉴权、上传不计分，环境安装及产物获取使用本机工具和校验过的输入。保留正式验收命令。`npm run ci:local:status` 查看各项时间和路径。异常中断后先确认无遗留进程，再移除`.work/local-ci/active` 空目录。
+`npm run ci:local` 按两条泳道调度：AMIS 链（p0 → p1–p4）串行，host 链（upgrade → compose-main → compose-security → merge）按队列顺序，worker 数由 LOCAL_JOBS 决定（默认 3）。本机实测（2026-12-31）：worker=3 时 p3、upgrade、compose-main 同机重叠，三者同时失败——AMIS 编辑器就绪超时、Compose onboarding 重启计数 2≠0、gh 超时——`ci:local:resume` 串行补跑后全部通过。本机跑完整验收用 `LOCAL_JOBS=1`；compose 两个分片在本地 host 泳道串行（约 82 分钟），远端并行（run 52926387391：compose 链 38 分钟）。Compose 使用 18128–18130（含辅助实例），AMIS 使用 18139，Upgrade 使用 18199。各作业只操作自己的数据库、网络、容器和卷。外部容器不必停止；端口被占用时不要清理其他项目。可设 LOCAL_COMPOSE_PORT 指定另外三个连续端口的起点。资源不足可设 LOCAL_JOBS=2 或 1。各作业独立克隆和日志；远端专属检出鉴权、上传不计分，环境安装及产物获取使用本机工具和校验过的输入。保留正式验收命令。`npm run ci:local:status` 查看各项时间和路径。异常中断后先确认无遗留进程，再移除`.work/local-ci/active` 空目录。
 
-`npm run ci:local:amis`、`:upgrade`、`:compose` 只复查对应作业。`npm run ci:local:resume` 重新验报告，补跑未通过项。仅在授权推送时运行 `npm run ci:local:push`，检查本地报告和远端前序作业后推送 main；它不拦截直接 git push。正式结果按主仓接续规则核对。用 `python3 scripts/local-ci/iterations.py --help` 查看相邻成功间隔统计方法。
+`npm run ci:local:amis`、`:upgrade`、`:compose` 只复查对应作业。`npm run ci:local:resume` 重新验报告，补跑未通过项。仅在授权推送时运行 `npm run ci:local:push`，检查本地报告和远端前序作业后推送 main；它不拦截直接 git push。正式结果按主仓接续规则核对。
+
+开跑前三个子模块必须处于锁的 gitlink（`source-inputs` 断言候选提交干净）：先 `git submodule status` 记下原检出，`git submodule update --init` 后再跑，跑完恢复。prepare 期间 `git fetch --depth 1 origin <SHA>` 会被 osxkeychain 凭证助手挂住，用 `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=` 只对本次进程禁用（远端为 SSH，推送不受影响）。GitHub 资产 CDN 慢时（实测 40 KB/s）prepare 会在 `formal-amis-release` 长时间无输出，先测 `release-assets.githubusercontent.com` 吞吐再判断是挂起还是慢。
+
+`ci:local:push` 要求本地全部作业报告通过，且远端 main 头部有已完成并通过的验收 run。纯文档提交在远端没有 run，脚本会拒绝：人工核对前一个绿 run 到待推提交的 diff 只含文档和锁，再 `git push origin main`。
+
+本机已知现象（2026-12-31）：`ui-native-filter-permissions-and` 在本地 3/3 同签名失败（AND 行字段下拉打开后自行关闭，Playwright 点击 "Permission key" 30 秒超时），同一 jar 在远端 run 52926387391 通过。已核实并排除：失败窗口内零后端请求（页面加载后 0.5 秒内全部 API 返回）、新旧 jar 的 `ui-extensions/rbac/*` 字节相同、harness／act 镜像／Playwright／用例顺序／数据集相同、无其他负载、VM 内存与时钟正常。本地失败而证据排除产物时以远端 run 为准，交付记录写明排除项；该现象的本机根因尚未定位。用 `python3 scripts/local-ci/iterations.py --help` 查看相邻成功间隔统计方法。
 
 AMIS 正式本地入口仍为 `npm run ci:local:amis`（全量入口 `npm run ci:local` 同样生效）。AMIS 使用 Linux act 容器，按 Docker 服务端架构选择 amd64/arm64，从和远端相同的 digest 提取工具；Compose、upgrade 保持 host executor。仅对已审查的干净提交运行：AMIS 容器由 act 接入 Docker socket，以便管理验收专用 Compose，不应用于不可信 PR。它使用 host 网络保留原有 loopback URL，并将验证后的输入以只读、同绝对路径挂载。Docker Desktop 平台需保证 Linux 作业的 loopback 能访问同引擎发布的验收端口。`ci:local:amis:linux-smoke` 是非正式的短验证，不计作 AMIS P0–P4 通过。
 
