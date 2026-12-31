@@ -208,9 +208,47 @@ CI 失败需要修复或正式交付前，才再次触发。轮询间隔按该�
 空转查询。预交付期间 CI 失败时，不得用预交付可用掩盖失败；必须记录失败状态、原因和
 处理计划。
 
-独立仓的文档-only 提交没有生成新的正式运行产物时，根仓不得只为同步文档提交更新
-gitlink。根仓 gitlink 必须继续指向部署选择文件中的正式产物提交；否则组合验收会在
-root-selection 阶段失败。待下一次有代码或产物变更并完成正式发布后，再同步该 gitlink。
+#### 版本锁钉什么：最后一次产物变更
+
+`deployment/amis-apps-release.json` 的 `hostCommit`／`amisCommit`／`rbacCommit` 与根仓
+gitlink 钉的是各仓**最后一次产物变更**的提交，不是子仓 HEAD。只有产物变更并完成正式
+发布后才同步锁与 gitlink；文档、CI、测试等不改变产物的提交不 bump，子仓 HEAD 领先于锁
+是正常状态，不视为漂移。这是有意的：避免每条文档或 CI 提交都触发一轮发布和组合验收。
+gitlink 不得偏离锁：组合验收在 root-selection 阶段按锁核对 gitlink，不一致即失败，
+所以也不得为了“跟上 HEAD”把 gitlink 指向一个没有正式发布的提交。
+
+产物变更指使该仓正式 Release 的 jar／bundle 字节或其发布清单发生变化的提交：
+
+| 仓 | 产物路径（以各仓 build 文件的 `inputs.*` 声明为准；新增输入时同步更新本表） |
+|---|---|
+| `kestra-plugin-rbac` | `src/main/**`、`ui/src/**`、`ui/scripts/**`、`ui/package.json`、`ui/package-lock.json`、`ui/vite.config.js`、`build.gradle`、`settings.gradle`、`gradle/**`、`host-contract.properties` |
+| `kestra-plugin-amis-apps` | `src/main/**`、`ui/src/**`、`ui/scripts/**`、`ui/index.html`、`ui/vite*.mjs`、`ui/package*.json`、`ui/.npmrc`、`editor/src/**`、`editor/scripts/**`、`editor/index.html`、`editor/vite*.mjs`、`editor/package*.json`、`editor/.npmrc`、`build.gradle.kts`、`settings.gradle.kts`、`gradle/**`、`host-contract.properties` |
+| `kestra-overlay` | `patches/**/*.patch`、`patches/BASE`、`scripts/build.sh`、`scripts/build-extensions.sh` |
+
+`host-contract.properties` 单独变更时 jar 字节不变，但发布清单记录宿主镜像与可执行文件
+摘要，根仓 `hostImage`／`hostExecutableSha256` 断言依赖它，因此按产物变更处理。
+其余路径（`docs/**`、`*.md`、`.github/**`、`src/test/**`、`ui/tests/**`、`ui/test/**`、
+`ui/browser/**`、`**/playwright*.mjs`、`scripts/tests/**`）的提交可以领先于锁，不入锁。
+
+##### 哪一半是机械的
+
+- 文档：机械排除。两个插件的 build 工作流对 `docs/**`、`*.md` 做 `paths-ignore`，文档 push
+  不跑 build，不触发 `publish.yml`，没有 Release，自然无可入锁。
+- CI／测试：人工判断。`.github/**`、`src/test/**`、`ui/tests/**` 的 push 仍会跑 build 并发布
+  `commit-<sha>` Release，只是不入锁。判断依据是上表的产物路径，不是提交说明。
+
+##### 不变量与交付前核对
+
+锁可以落后子仓 HEAD，但只能落后在非产物提交上。交付前对三个仓各跑一次，输出必须为空：
+
+```bash
+git -C kestra-plugin-rbac log --format=%h "$(node -p "require('./deployment/amis-apps-release.json').rbacCommit.slice(0,7)")"..HEAD -- src/main ui/src ui/scripts ui/package.json ui/package-lock.json ui/vite.config.js build.gradle settings.gradle gradle host-contract.properties
+git -C kestra-plugin-amis-apps log --format=%h "$(node -p "require('./deployment/amis-apps-release.json').amisCommit.slice(0,7)")"..HEAD -- src/main ui/src ui/scripts ui/index.html 'ui/vite*.mjs' 'ui/package*.json' ui/.npmrc editor/src editor/scripts editor/index.html 'editor/vite*.mjs' 'editor/package*.json' editor/.npmrc build.gradle.kts settings.gradle.kts gradle host-contract.properties
+git -C kestra-overlay log --format=%h "$(node -p "require('./deployment/amis-apps-release.json').hostCommit.slice(0,7)")"..HEAD -- 'patches/*.patch' patches/BASE scripts/build.sh scripts/build-extensions.sh
+```
+
+输出非空说明锁落后了一个产物提交：先完成该提交的正式发布，再同步锁与 gitlink；不得为了
+清空输出把锁 bump 到一个纯 CI／文档提交，也不得漏掉一个产物提交。核对结果写入交付记录。
 
 ### 迭代验证的停止与清理（本地 act / 远端 CI）
 
@@ -346,7 +384,7 @@ root-selection 阶段失败。待下一次有代码或产物变更并完成正�
 同一版本和 hash 信息不另建重复文件。确需机器读取的文件时，必须有实际消费者和独立用途。
 文档不得把已完成事项继续标为待完成，也不得把局部成功写成全部成功。
 
-遵守各仓提交规则。独立仓提交和推送后，本仓再更新 submodule 指针。
+遵守各仓提交规则。独立仓的**产物变更**提交推送并完成正式发布后，本仓再更新 submodule 指针与版本锁；文档、CI、测试等非产物提交推送后不更新指针（见“版本锁钉什么”）。
 最终核对各仓 Git 状态、远端提交和 CI 结果。说明未处理的用户改动或真实阻塞。
 每次上游升级交付前，必须检查三仓 README、部署示例、manifest、机制和验收文档的
 时效性。当前版本、正式输入和发布状态必须与实际证据一致；旧候选段落必须标为历史。

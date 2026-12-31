@@ -199,11 +199,14 @@ Compose 默认关闭上游匿名用量与 UI 事件上报，使用
 `kestra.anonymous-usage-report.enabled: false` 和
 `kestra.ui-anonymous-usage-report.enabled: false`。这两个配置不影响 RBAC 授权或生产登录。
 
-本仓当前选定插件提交 `f47fac8`，成功源 CI `46821997337`、发布 CI `46824973049`，正式 jar SHA-256：
-`dc4fd08151603b38675dc3d45c3797c2227c39d0b482edbaac3e33957da5f101`。
+本仓当前选定的插件提交、成功 CI 与正式 jar SHA-256 以版本锁
+`deployment/amis-apps-release.json` 为准，本页不再手抄；下文命令均从锁读取。
 先安装并登录 GitHub CLI（`gh auth login`），账号须能读取插件仓 Release。
 下方 macOS/Linux 命令还需要 Node.js 24 读取版本锁；Windows PowerShell 使用其 JSON 命令。
 当前选择的完整 tag 由版本锁读取，不使用 latest。四项资产用途见 Release 发布文字。
+`docker-compose.yml` 把整个 `deployment/libs/` 只读挂载进宿主，目录里每个 jar 都会被加载。
+复制新 jar 前，先把旧版本移出该目录，包括异名的历史 jar（如 `kestra-amis-apps-rbac-*.jar`），
+避免两个版本同时装载。
 
 ```bash
 # macOS / Linux；在本仓根目录执行
@@ -220,6 +223,10 @@ cp .work/rbac-release/kestra-rbac-authorizer.jar deployment/libs/kestra-rbac-aut
 shasum -a 256 deployment/libs/kestra-rbac-authorizer.jar
 # Linux
 sha256sum deployment/libs/kestra-rbac-authorizer.jar
+# 与版本锁比对，不匹配则命令失败；macOS
+test "$(shasum -a 256 deployment/libs/kestra-rbac-authorizer.jar | cut -d' ' -f1)" = "$(node -p "require('./deployment/amis-apps-release.json').rbacJarSha256")"
+# Linux
+test "$(sha256sum deployment/libs/kestra-rbac-authorizer.jar | cut -d' ' -f1)" = "$(node -p "require('./deployment/amis-apps-release.json').rbacJarSha256")"
 ```
 
 ```powershell
@@ -235,10 +242,14 @@ Get-Content .work/rbac-release/SHA256SUMS | ForEach-Object {
   if ($ActualHash -ne $ExpectedHash) { throw "Checksum mismatch: $AssetName" }
 }
 Copy-Item .work/rbac-release/kestra-rbac-authorizer.jar deployment/libs/kestra-rbac-authorizer.jar
-(Get-FileHash deployment/libs/kestra-rbac-authorizer.jar -Algorithm SHA256).Hash.ToLower()
+$InstalledHash = (Get-FileHash deployment/libs/kestra-rbac-authorizer.jar -Algorithm SHA256).Hash.ToLower()
+if ($InstalledHash -ne $RbacSelection.rbacJarSha256) { throw "Installed jar differs from the version lock: $InstalledHash" }
+$InstalledHash
 ```
 
-将命令输出与上方 SHA-256 比较；不匹配时不要启动。下载目录已存在文件时，先确认它们
+将命令输出与版本锁中的 `rbacJarSha256` 比较（macOS/Linux：
+`node -p "require('./deployment/amis-apps-release.json').rbacJarSha256"`；PowerShell 块已自动比对），
+不匹配时不要启动。下载目录已存在文件时，先确认它们
 是否属于同一正式 Release，不覆盖其他版本。已有部署替换 jar 前保留旧正式文件和数据备份。
 自动化部署和完整证据校验使用[维护者选择器与验收入口](docs/compose-acceptance.md)，固定 ID 和资产摘要；
 手动 checksum 不能代替成功 CI、来源与根仓组合验收。
@@ -264,7 +275,9 @@ RBAC 首装授权、权限表达式、账号生命周期和管理页面行为由
 
 已经完成安装的数据库不会再次开放首装或自动补授管理员。不得删除安装凭据或清空用户来重复首装；已有部署按插件公开维护流程处理，先保护原数据。
 
-> 当前正式宿主与 RBAC 插件由 `deployment/amis-apps-release.json` 固定。
+> 当前正式宿主与 RBAC 插件由 `deployment/amis-apps-release.json` 固定。锁钉的是各仓
+> **最后一次产物变更**的提交，不是子仓 HEAD；之后的文档、CI、测试提交可以领先于锁，不入锁。
+> 产物路径、机械化边界与交付前核对命令见 [AGENTS.md](AGENTS.md#版本锁钉什么最后一次产物变更)。
 > 根仓 CI 独立验证生产流程、授权范围与副作用；独立仓发布不等于 Compose 验收通过。
 > 本轮发布证据见[缺陷评审裁决与处置记录](docs/defect-review-rulings-2026-12.md#8-交付与验证记录2026-12-10)。
 > AI 入口需要显式租户 READ/EXECUTE；普通资源的全域读取不隐含执行、输出或租户级功能授权。
