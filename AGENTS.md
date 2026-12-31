@@ -258,6 +258,12 @@ git -C kestra-overlay log --format=%h "$(node -p "require('./deployment/amis-app
 接受。纯锁 bump 不碰 `.github/`，记录里写明本次 run 两条链的耗时即可。本地 act 的耗时不是
 CI 耗时，不得混入对比。
 
+根仓 `compose-acceptance.yml` 的 `paths-ignore` 是 `docs/**`、`*.md`、`README.md`；`*.md` 不匹配
+子目录下的文件（如 `scripts/local-ci/README.md`），这类提交 push 会点燃整轮验收（2026-12-31
+6abbbd6 实测触发，run 52933453377 已在 1 分钟内取消）。不改变验收结果的提交（文档、CI 脚本、
+测试）一律带 `[skip ci]`，推送后核对 `gh run list` 无新 run；下一次锁 bump 推送时
+`push_kestra.py` 需加 `--reviewed 52933453377`。
+
 ### 迭代验证的停止与清理（本地 act / 远端 CI）
 
 - 用户要求短验证时，不得默认触发完整工作流（包括推送自动触发）；优先单作业/单阶段，先以本地 act 复现远端快速失败，复现需继承同样的环境变量与工具。预先写明预算、目标步骤与退出条件。若只能借用完整工作流，先说明并盯住目标步骤，明确成功或失败后立即取消剩余无关作业；不能因整轮日志暂不可读而等其他作业跑完。先记 run/job/step 和已有证据，取消后再取日志。
